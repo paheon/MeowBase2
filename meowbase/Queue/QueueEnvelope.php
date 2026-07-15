@@ -35,8 +35,13 @@ class QueueEnvelope implements JsonSerializable {
      */
     public function __construct(string $id, string $type, string $service, array $data = [], array $stamps = []) {
         $id = trim($id);
-        if ($id === '') {
-            throw new InvalidArgumentException('Queue envelope id cannot be empty');
+        if (
+            preg_match('/\A[A-Za-z0-9._-]+\z/', $id) !== 1
+            || str_contains($id, '..')
+        ) {
+            throw new InvalidArgumentException(
+                'Queue envelope id must use only letters, digits, dots, underscores, and hyphens, without ".."'
+            );
         }
         $this->id = $id;
         $this->type = trim($type);

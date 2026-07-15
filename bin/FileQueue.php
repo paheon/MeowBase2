@@ -12,6 +12,13 @@
  *   --max=N      Stop after N jobs (0 = unlimited)
  *   --sleep=N    Seconds to sleep when idle in daemon mode (default 1)
  *
+ * Handler resolution:
+ *   The type-handler map is empty by design because registrations are local to
+ *   this process. Jobs therefore use the Container service fallback: each
+ *   envelope "service" must name a container binding that implements
+ *   QueueEnvelopeHandlerInterface. Applications that customize this script may
+ *   register type handlers on $manager before the worker loop starts.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT

@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use InvalidArgumentException;
 use Paheon\MeowBase2\Queue\FileQueueTransport;
 use Paheon\MeowBase2\Queue\MemoryQueueTransport;
 use Paheon\MeowBase2\Queue\QueueEnvelope;
@@ -11,7 +10,6 @@ use Paheon\MeowBase2\Queue\QueueManager;
 use Paheon\MeowBase2\Queue\QueueWorker;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
-use RuntimeException;
 
 final class QueueTest extends TestCase {
 
@@ -29,6 +27,11 @@ final class QueueTest extends TestCase {
     public function testEnvelopeRejectsEmptyId(): void {
         $this->expectException(InvalidArgumentException::class);
         new QueueEnvelope('  ', 't', 's');
+    }
+
+    public function testEnvelopeRejectsUnsafeId(): void {
+        $this->expectException(InvalidArgumentException::class);
+        new QueueEnvelope('../x', 't', 's');
     }
 
     protected function tearDown(): void {
