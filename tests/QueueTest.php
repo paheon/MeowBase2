@@ -57,7 +57,7 @@ final class QueueTest extends TestCase {
         $transport = new MemoryQueueTransport();
         $worker = new QueueWorker($transport, $this->containerWithHandler('svc', false));
         $fromType = false;
-        $worker->registerHandler('job.x', static function () use (&$fromType): void {
+        $worker->registerHandler('job.x', static function (QueueEnvelope $envelope) use (&$fromType): void {
             $fromType = true;
         });
         $transport->dispatch(new QueueEnvelope('id-job-x', 'job.x', 'svc', ['v' => 1]));
@@ -88,7 +88,7 @@ final class QueueTest extends TestCase {
         $transport = new MemoryQueueTransport();
         $worker = new QueueWorker($transport);
         $tries = 0;
-        $worker->registerHandler('job.fail', static function () use (&$tries): void {
+        $worker->registerHandler('job.fail', static function (QueueEnvelope $envelope) use (&$tries): void {
             $tries++;
             throw new RuntimeException('boom');
         });
@@ -127,7 +127,7 @@ final class QueueTest extends TestCase {
         $manager->dispatch('file.ok', 'svc', ['k' => 'z']);
         self::assertSame(1, $worker->run());
         self::assertSame([], glob($transport->getPendingDir() . DIRECTORY_SEPARATOR . '*.json') ?: []);
-        $worker->registerHandler('file.bad', static function (): void {
+        $worker->registerHandler('file.bad', static function (QueueEnvelope $envelope): void {
             throw new RuntimeException('nope');
         });
         $manager->dispatch('file.bad', 'svc', [], ['retry' => 0]);
@@ -140,7 +140,7 @@ final class QueueTest extends TestCase {
         $transport = new MemoryQueueTransport();
         $manager = new QueueManager($transport);
         $called = false;
-        $manager->registerHandler('shared', static function () use (&$called): void {
+        $manager->registerHandler('shared', static function (QueueEnvelope $envelope) use (&$called): void {
             $called = true;
         });
         $worker = new QueueWorker($transport);
