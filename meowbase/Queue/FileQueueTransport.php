@@ -48,7 +48,7 @@ class FileQueueTransport implements QueueTransportInterface {
         $files = $this->listJsonFiles($this->pendingDir);
         if ($files === []) {
             if ($timeoutSec !== null && $timeoutSec > 0) {
-                usleep((int)min($timeoutSec, 0.05) * 1_000_000);
+                usleep((int)(min($timeoutSec, 0.05) * 1_000_000));
                 $files = $this->listJsonFiles($this->pendingDir);
             }
             if ($files === []) {
