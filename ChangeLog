@@ -1,0 +1,7 @@
+v2.0.0
+- First version of Meowbase 2
+- Queue: QueueOrder envelope, QueueManager/Worker dispatch-consume, Memory + File transports (extensible)
+- Rename Tools\PHP class to Tools\PHPTools
+- PropertyCtrl: opSuccess flag drives massGetter/massSetter (replaces lastError checks)
+- CsvDB: orderBy(string|array, asc) sorts keyList via array_multisort (SQL-style multi-column)
+- CachedDBCSV: ORDER/LIMIT uses array_multisort; supports string, list, and Medoo map ORDER forms

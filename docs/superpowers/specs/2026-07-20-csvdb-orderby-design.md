@@ -25,11 +25,13 @@
 
 ## Approach
 
-**Reorder `$keyList` only** (same model as `sortByRowID`).
+**Reorder `$keyList` only** (same model as `sortByRowID`), using PHP built-in sort APIs — not a hand-rolled comparator loop.
 
 - `$data` remains keyed by rowID
 - Iterator / `save()` already walk `$keyList`, so sorted iteration and persisted write order follow automatically
-- Comparison uses spaceship (`<=>`) against `$this->data[$rowID][$field]`, consistent with `search()`
+- Prefer `array_multisort()` so single- and multi-column cases share one path (SQL-style columns as parallel arrays)
+- Direction maps to `SORT_ASC` / `SORT_DESC`; value flags use `SORT_REGULAR` (closest to PHP’s default `<=>` / `search()` comparison)
+- Fallback to custom `usort` only if a future requirement cannot be expressed with built-ins (not planned now)
 
 ## API
 
@@ -64,38 +66,64 @@ Align with `search()` / `getMin()` / `getMax()`:
 - Calls `$this->rewind()` after sorting
 - Does not clear queue, does not auto-save
 
-## Comparison algorithm
+## Sorting algorithm (PHP built-ins)
 
 ```
 normalize columns to list C[]
 validate each C[i] in header
-usort/uasort keyList by:
-  for each field in C:
-    cmp = data[a][field] <=> data[b][field]
-    if cmp != 0: return asc ? cmp : -cmp
-  return 0
+dir = asc ? SORT_ASC : SORT_DESC
+
+// Build parallel value arrays aligned with keyList indices
+for each field in C:
+  values[field] = []
+  for each rowID in keyList (by index):
+    values[field][index] = data[rowID][field]
+
+// Native multi-column sort; last array is reordered in lockstep
+array_multisort(
+  values[C0], dir, SORT_REGULAR,
+  values[C1], dir, SORT_REGULAR,
+  ...
+  keyList
+)
 rewind()
 ```
 
-Tie on all sort columns: relative order among equal keys is not guaranteed (PHP `usort` is not stable across all versions/engines). Document this; do not add a hidden rowID tie-breaker unless a later requirement asks for it.
+Example shape for `orderBy(['lastName', 'firstName'], true)`:
+
+```php
+array_multisort($lastName, SORT_ASC, SORT_REGULAR, $firstName, SORT_ASC, SORT_REGULAR, $this->keyList);
+```
+
+This mirrors `sortByRowID()`’s use of `sort()` / `rsort()`: rely on PHP’s sort engine; only extract column vectors ourselves.
+
+Tie on all sort columns: relative order among equal keys is not guaranteed (`array_multisort` is not documented as stable). Do not add a hidden rowID tie-breaker unless a later requirement asks for it.
+
+`array_multisort` reindexes numeric keys on `$keyList` — acceptable and consistent with `sort($this->keyList)` in `sortByRowID()`.
+
+## Related updates
+
+- `CsvDB::search($criteria, $field, $asc)` uses `array_multisort` for the optional result sort
+- `CachedDBCSV::applyOrderLimit()` uses `array_multisort` + `normalizeOrder()` for Medoo-style `ORDER` (`string`, list, or `field => ASC|DESC` map) and `LIMIT`
+- Demo section 8.6 covers `orderBy`; CachedDB demo 9.5 checks `ORDER`/`LIMIT`
+- PHPUnit: `tests/CsvDBTest.php`, `tests/CachedDBCSVTest.php`
 
 ## Testing
 
-Add focused PHPUnit coverage (new or existing CsvDB test harness):
-
-1. Single-column ASC / DESC
-2. Multi-column: primary equal, secondary decides order
-3. Invalid column throws / sets `lastError`
-4. After `orderBy`, foreach iteration order matches expected column order
-5. `sortByRowID` still works independently (no regression)
-
-Optional: small demo subtest next to existing `sortByRowID` demo section.
+1. Single-column ASC / DESC (`orderBy`)
+2. Multi-column tie-break
+3. Invalid / empty column sets `lastError`
+4. `sortByRowID` regression
+5. `search()` field sort via `array_multisort`
+6. CachedDBCSV `ORDER` string / list / map + `LIMIT`
 
 ## Alternatives considered
 
 1. **Rebuild `$data` physically** — more invasive; risks breaking rowID-as-key assumptions  
 2. **Concatenate columns into one string** — rejected; user chose SQL-style multi-key  
-3. **Per-column direction now** — deferred; keep signature simple
+3. **Per-column direction now** — deferred; keep signature simple  
+4. **Custom `usort` with `<=>` loop** — works, but reinventing multi-key sort; prefer `array_multisort`  
+5. **`SORT_STRING` / `SORT_NUMERIC` flags** — deferred; `SORT_REGULAR` matches current `search()` comparison style
 
 ## Open follow-ups (out of scope)
 
