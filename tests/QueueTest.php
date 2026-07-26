@@ -16,12 +16,19 @@ final class QueueTest extends TestCase {
     private string $tempDir = '';
 
     public function testEnvelopeRoundTripIncludesId(): void {
-        $env = new QueueEnvelope('id-1', 't', 's', ['a' => 1], ['retry' => 2]);
+        $id = '550e8400-e29b-41d4-a716-446655440000';
+        $env = new QueueEnvelope($id, 't', 's', ['a' => 1], ['retry' => 2]);
         $copy = QueueEnvelope::fromArray($env->toArray());
-        self::assertSame('id-1', $copy->getId());
-        self::assertSame('t', $copy->getType());
+        self::assertSame($id, $copy->id);
+        self::assertSame('t', $copy->type);
         self::assertSame(1, $copy->getDataValue('a'));
-        self::assertSame(2, $copy->getStamp('retry'));
+        self::assertSame(2, $copy->stamps['retry']);
+    }
+
+    public function testEnvelopeAcceptsMixedCaseUuid(): void {
+        $id = '550E8400-E29B-41D4-A716-446655440000';
+        $env = new QueueEnvelope($id, 't', 's');
+        self::assertSame($id, $env->id);
     }
 
     public function testEnvelopeRejectsEmptyId(): void {
@@ -29,9 +36,19 @@ final class QueueTest extends TestCase {
         new QueueEnvelope('  ', 't', 's');
     }
 
-    public function testEnvelopeRejectsUnsafeId(): void {
+    public function testEnvelopeRejectsNonUuidId(): void {
         $this->expectException(InvalidArgumentException::class);
         new QueueEnvelope('../x', 't', 's');
+    }
+
+    public function testEnvelopeRejectsWrongVersion(): void {
+        $this->expectException(InvalidArgumentException::class);
+        new QueueEnvelope('550e8400-e29b-61d4-a716-446655440000', 't', 's');
+    }
+
+    public function testEnvelopeRejectsWrongVariant(): void {
+        $this->expectException(InvalidArgumentException::class);
+        new QueueEnvelope('550e8400-e29b-41d4-c716-446655440000', 't', 's');
     }
 
     protected function tearDown(): void {
@@ -53,7 +70,7 @@ final class QueueTest extends TestCase {
         $processed = $worker->run();
         self::assertSame(1, $processed);
         self::assertSame(['hello'], $seen);
-        self::assertSame(0, $transport->pendingCount());
+        self::assertCount(0, $transport->pending);
     }
 
     public function testTypeHandlerPreferredOverContainerService(): void {
@@ -63,7 +80,7 @@ final class QueueTest extends TestCase {
         $worker->registerHandler('job.x', static function (QueueEnvelope $envelope) use (&$fromType): void {
             $fromType = true;
         });
-        $transport->dispatch(new QueueEnvelope('id-job-x', 'job.x', 'svc', ['v' => 1]));
+        $transport->dispatch(new QueueEnvelope('11111111-1111-4111-8111-111111111111', 'job.x', 'svc', ['v' => 1]));
         $worker->run(1);
         self::assertTrue($fromType);
     }
@@ -82,7 +99,7 @@ final class QueueTest extends TestCase {
             public function has(string $id): bool { return $id === 'demo.service'; }
         };
         $worker = new QueueWorker($transport, $container);
-        $transport->dispatch(new QueueEnvelope('id-svc', 'unknown.type', 'demo.service', []));
+        $transport->dispatch(new QueueEnvelope('22222222-2222-4222-8222-222222222222', 'unknown.type', 'demo.service', []));
         $worker->run(1);
         self::assertTrue($handler->called);
     }
@@ -98,25 +115,25 @@ final class QueueTest extends TestCase {
         $manager = new QueueManager($transport);
         $manager->dispatch('job.fail', 'x', [], ['retry' => 2]);
         self::assertSame(1, $worker->run(1));
-        self::assertSame(1, $transport->pendingCount());
+        self::assertCount(1, $transport->pending);
         self::assertSame(1, $worker->run(1));
-        self::assertSame(1, $transport->pendingCount());
+        self::assertCount(1, $transport->pending);
         self::assertSame(1, $worker->run(1));
-        self::assertSame(0, $transport->pendingCount());
+        self::assertCount(0, $transport->pending);
         self::assertSame(3, $tries);
-        $failed = $transport->getFailed();
+        $failed = $transport->failed;
         self::assertCount(1, $failed);
-        self::assertSame(3, (int)$failed[0]->getStamp('attempts'));
-        self::assertNotNull($failed[0]->getStamp('error'));
+        self::assertSame(3, (int)$failed[0]->stamps['attempts']);
+        self::assertNotNull($failed[0]->stamps['error'] ?? null);
     }
 
     public function testMissingHandlerGoesToFailedWithoutRetry(): void {
         $transport = new MemoryQueueTransport();
         $worker = new QueueWorker($transport);
-        $transport->dispatch(new QueueEnvelope('id-miss', 'no.handler', 'missing', [], ['retry' => 5]));
+        $transport->dispatch(new QueueEnvelope('33333333-3333-4333-8333-333333333333', 'no.handler', 'missing', [], ['retry' => 5]));
         $worker->run(1);
-        self::assertSame(0, $transport->pendingCount());
-        self::assertCount(1, $transport->getFailed());
+        self::assertCount(0, $transport->pending);
+        self::assertCount(1, $transport->failed);
     }
 
     public function testFileTransportRoundTripAndFailDir(): void {
@@ -129,13 +146,13 @@ final class QueueTest extends TestCase {
         });
         $manager->dispatch('file.ok', 'svc', ['k' => 'z']);
         self::assertSame(1, $worker->run());
-        self::assertSame([], glob($transport->getPendingDir() . DIRECTORY_SEPARATOR . '*.json') ?: []);
+        self::assertSame([], glob($transport->pendingDir . DIRECTORY_SEPARATOR . '*.json') ?: []);
         $worker->registerHandler('file.bad', static function (QueueEnvelope $envelope): void {
             throw new RuntimeException('nope');
         });
         $manager->dispatch('file.bad', 'svc', [], ['retry' => 0]);
         $worker->run(1);
-        $failedFiles = glob($transport->getFailedDir() . DIRECTORY_SEPARATOR . '*.json') ?: [];
+        $failedFiles = glob($transport->failedDir . DIRECTORY_SEPARATOR . '*.json') ?: [];
         self::assertCount(1, $failedFiles);
     }
 

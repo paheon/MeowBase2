@@ -14,34 +14,35 @@ declare(strict_types=1);
 namespace Paheon\MeowBase2\Queue;
 
 use Paheon\MeowBase2\Trait\PropertyCtrl;
+use Paheon\MeowBase2\Trait\ErrorCtrl;
 use InvalidArgumentException;
 use JsonSerializable;
 
 class QueueEnvelope implements JsonSerializable {
 
     use PropertyCtrl;
+    use ErrorCtrl;
 
-    protected string $id;
-    protected string $type;
-    protected string $service;
+    protected string $id = '';
+    protected string $type = '';
+    protected string $service = '';
     /** @var array<string, mixed> */
-    protected array $data;
+    protected array $data = [];
     /** @var array<string, mixed> */
-    protected array $stamps;
+    protected array $stamps = [];
 
     /**
      * @param array<string, mixed> $data
      * @param array<string, mixed> $stamps
      */
     public function __construct(string $id, string $type, string $service, array $data = [], array $stamps = []) {
+        $this->denyWrite = array_merge($this->denyWrite, ['id', 'type', 'service', 'stamps']);
         $id = trim($id);
-        if (
-            preg_match('/\A[A-Za-z0-9._-]+\z/', $id) !== 1
-            || str_contains($id, '..')
-        ) {
-            throw new InvalidArgumentException(
-                'Queue envelope id must use only letters, digits, dots, underscores, and hyphens, without ".."'
-            );
+        if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $id) !== 1) {
+            $this->lastError = 'Queue envelope id must be an RFC 4122 UUID';
+            $this->exceptionClass = InvalidArgumentException::class;
+            $this->useException = true;
+            $this->throwException($this->lastError, 1);
         }
         $this->id = $id;
         $this->type = trim($type);
@@ -50,26 +51,12 @@ class QueueEnvelope implements JsonSerializable {
         $this->stamps = $stamps;
     }
 
-    public function getId(): string { return $this->id; }
-    public function getType(): string { return $this->type; }
-    public function getService(): string { return $this->service; }
-
-    /** @return array<string, mixed> */
-    public function getData(): array { return $this->data; }
-
-    /** @return array<string, mixed> */
-    public function getStamps(): array { return $this->stamps; }
-
     public function getDataValue(string $key, mixed $default = null): mixed {
         return $this->data[$key] ?? $default;
     }
 
     public function hasStamp(string $name): bool {
         return array_key_exists($name, $this->stamps);
-    }
-
-    public function getStamp(string $name): mixed {
-        return $this->stamps[$name] ?? null;
     }
 
     public function withStamp(string $name, mixed $value): self {
