@@ -44,10 +44,6 @@ class QueueWorker {
         $this->handlers = $handlers;
     }
 
-    public function getTransport(): QueueTransportInterface {
-        return $this->transport;
-    }
-
     /**
      * @param QueueEnvelopeHandlerInterface|callable(QueueEnvelope):void $handler
      */
@@ -63,7 +59,7 @@ class QueueWorker {
      * Share handlers registered on a manager (type map).
      */
     public function useHandlersFrom(QueueManager $manager): void {
-        foreach ($manager->getHandlers() as $type => $handler) {
+        foreach ($manager->handlers as $type => $handler) {
             $this->handlers[$type] = $handler;
         }
     }
@@ -77,7 +73,7 @@ class QueueWorker {
         $processed = 0;
 
         while ($maxJobs === 0 || $processed < $maxJobs) {
-            $envelope = $this->transport->receive($timeoutSec);
+            $envelope = $this->transport->receive(QueueTransportInterface::CHANNEL_REQUEST, $timeoutSec);
             if ($envelope === null) {
                 break;
             }
@@ -90,38 +86,39 @@ class QueueWorker {
     }
 
     public function processEnvelope(QueueEnvelope $envelope): void {
-        $attempts = (int)($envelope->getStamp('attempts') ?? 0) + 1;
-        $retry = (int)($envelope->getStamp('retry') ?? 0);
+        $attempts = (int)($envelope->stamps['attempts'] ?? 0) + 1;
+        $retry = (int)($envelope->stamps['retry'] ?? 0);
         $envelope = $envelope->withStamp('attempts', $attempts);
+        $channel = QueueTransportInterface::CHANNEL_REQUEST;
 
         try {
             $this->dispatchToHandler($envelope);
-            $this->transport->ack($envelope);
+            $this->transport->ack($envelope, $channel);
         } catch (Throwable $e) {
             $this->log('Queue job failed: ' . $e->getMessage(), LogLevel::ERROR, [
-                'type' => $envelope->getType(),
-                'service' => $envelope->getService(),
+                'type' => $envelope->type,
+                'service' => $envelope->service,
                 'attempts' => $attempts,
                 'retry' => $retry,
             ]);
 
             // Permanent: missing / invalid handler
             if ($e instanceof InvalidArgumentException) {
-                $this->transport->fail($envelope, $e->getMessage());
+                $this->transport->fail($envelope, $e->getMessage(), $channel);
                 return;
             }
 
             if ($attempts <= $retry) {
-                $this->transport->nack($envelope, true);
+                $this->transport->nack($envelope, true, $channel);
                 return;
             }
 
-            $this->transport->fail($envelope, $e->getMessage());
+            $this->transport->fail($envelope, $e->getMessage(), $channel);
         }
     }
 
     protected function dispatchToHandler(QueueEnvelope $envelope): void {
-        $type = $envelope->getType();
+        $type = $envelope->type;
 
         if (isset($this->handlers[$type])) {
             $handler = $this->handlers[$type];
@@ -139,7 +136,7 @@ class QueueWorker {
             );
         }
 
-        $serviceId = $envelope->getService();
+        $serviceId = $envelope->service;
         if ($serviceId === '' || !$this->container->has($serviceId)) {
             throw new InvalidArgumentException(
                 "No handler for type \"{$type}\" and service \"{$serviceId}\" is not in the container"

@@ -25,14 +25,21 @@ class QueueManager {
 
     protected int $defaultRetry = 0;
 
+    /**
+     * @param QueueTransportInterface $transport
+     * @param int $defaultRetry
+     */
     public function __construct(QueueTransportInterface $transport, int $defaultRetry = 0) {
         $this->denyWrite = array_merge($this->denyWrite, ['transport', 'handlers']);
         $this->transport = $transport;
         $this->defaultRetry = max(0, $defaultRetry);
     }
 
-    public function getTransport(): QueueTransportInterface {
-        return $this->transport;
+    /**
+     * @param int $defaultRetry
+     */
+    public function setDefaultRetry(int $defaultRetry): void {
+        $this->defaultRetry = max(0, $defaultRetry);
     }
 
     /**
@@ -47,13 +54,6 @@ class QueueManager {
     }
 
     /**
-     * @return array<string, QueueEnvelopeHandlerInterface|callable>
-     */
-    public function getHandlers(): array {
-        return $this->handlers;
-    }
-
-    /**
      * @param array<string, mixed> $data
      * @param array<string, mixed> $stamps
      */
@@ -65,9 +65,14 @@ class QueueManager {
             $stamps['attempts'] = 0;
         }
 
-        $envelope = new QueueEnvelope($this->generateId(), $type, $service, $data, $stamps);
+        $this->transport->init();
+        if (!$this->transport->detect()) {
+            throw new \RuntimeException('Transport not detected');
+        }
 
-        return $this->transport->dispatch($envelope);
+        $envelope = new QueueEnvelope($this->genID(), $type, $service, $data, $stamps);
+
+        return $this->transport->dispatch($envelope, QueueTransportInterface::CHANNEL_REQUEST);
     }
 
     public function dispatchEnvelope(QueueEnvelope $envelope): string {
@@ -78,10 +83,14 @@ class QueueManager {
             $envelope = $envelope->withStamp('attempts', 0);
         }
 
-        return $this->transport->dispatch($envelope);
+        return $this->transport->dispatch($envelope, QueueTransportInterface::CHANNEL_REQUEST);
     }
 
-    protected function generateId(): string {
-        return date('YmdHis') . '-' . bin2hex(random_bytes(8));
+    /** Generate an RFC 4122 version 4 UUID. */
+    protected function genID(): string {
+        $data = random_bytes(16);
+        $data[6] = chr((ord($data[6]) & 0x0f) | 0x40);
+        $data[8] = chr((ord($data[8]) & 0x3f) | 0x80);
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
     }
 }
