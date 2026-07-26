@@ -12,5 +12,8 @@ declare(strict_types=1);
 namespace Paheon\MeowBase2\Queue;
 
 interface QueueEnvelopeHandlerInterface {
-    public function handle(QueueEnvelope $envelope): void;
+    /**
+     * @return array<string, mixed>|null Response payload; null treated as empty array on success
+     */
+    public function handle(QueueEnvelope $envelope): ?array;
 }

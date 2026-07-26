@@ -96,8 +96,9 @@ final class QueueTest extends TestCase {
         $manager = new QueueManager($transport);
         $worker = new QueueWorker($transport);
         $seen = [];
-        $worker->registerHandler('demo.echo', static function (QueueEnvelope $envelope) use (&$seen): void {
+        $worker->registerHandler('demo.echo', static function (QueueEnvelope $envelope) use (&$seen): array {
             $seen[] = $envelope->getDataValue('msg');
+            return [];
         });
         $manager->dispatch('demo.echo', 'unused', ['msg' => 'hello']);
         $processed = $worker->run();
@@ -110,8 +111,9 @@ final class QueueTest extends TestCase {
         $transport = new MemoryQueueTransport();
         $worker = new QueueWorker($transport, $this->containerWithHandler('svc', false));
         $fromType = false;
-        $worker->registerHandler('job.x', static function (QueueEnvelope $envelope) use (&$fromType): void {
+        $worker->registerHandler('job.x', static function (QueueEnvelope $envelope) use (&$fromType): array {
             $fromType = true;
+            return [];
         });
         $transport->dispatch(new QueueEnvelope('11111111-1111-4111-8111-111111111111', 'job.x', 'svc', ['v' => 1]));
         $worker->run(1);
@@ -122,8 +124,9 @@ final class QueueTest extends TestCase {
         $transport = new MemoryQueueTransport();
         $handler = new class implements QueueEnvelopeHandlerInterface {
             public bool $called = false;
-            public function handle(QueueEnvelope $envelope): void {
+            public function handle(QueueEnvelope $envelope): ?array {
                 $this->called = true;
+                return [];
             }
         };
         $container = new class($handler) implements ContainerInterface {
@@ -141,7 +144,7 @@ final class QueueTest extends TestCase {
         $transport = new MemoryQueueTransport();
         $worker = new QueueWorker($transport);
         $tries = 0;
-        $worker->registerHandler('job.fail', static function (QueueEnvelope $envelope) use (&$tries): void {
+        $worker->registerHandler('job.fail', static function (QueueEnvelope $envelope) use (&$tries): array {
             $tries++;
             throw new RuntimeException('boom');
         });
@@ -192,13 +195,14 @@ final class QueueTest extends TestCase {
         $transport = new FileQueueTransport($this->tempDir);
         $manager = new QueueManager($transport);
         $worker = new QueueWorker($transport);
-        $worker->registerHandler('file.ok', static function (QueueEnvelope $envelope): void {
+        $worker->registerHandler('file.ok', static function (QueueEnvelope $envelope): array {
             self::assertSame('z', $envelope->getDataValue('k'));
+            return [];
         });
         $manager->dispatch('file.ok', 'svc', ['k' => 'z']);
         self::assertSame(1, $worker->run());
         self::assertSame([], glob($transport->pendingDir . DIRECTORY_SEPARATOR . '*.json') ?: []);
-        $worker->registerHandler('file.bad', static function (QueueEnvelope $envelope): void {
+        $worker->registerHandler('file.bad', static function (QueueEnvelope $envelope): array {
             throw new RuntimeException('nope');
         });
         $manager->dispatch('file.bad', 'svc', [], ['retry' => 0]);
@@ -211,8 +215,9 @@ final class QueueTest extends TestCase {
         $transport = new MemoryQueueTransport();
         $manager = new QueueManager($transport);
         $called = false;
-        $manager->registerHandler('shared', static function (QueueEnvelope $envelope) use (&$called): void {
+        $manager->registerHandler('shared', static function (QueueEnvelope $envelope) use (&$called): array {
             $called = true;
+            return [];
         });
         $worker = new QueueWorker($transport);
         $worker->useHandlersFrom($manager);
@@ -224,10 +229,11 @@ final class QueueTest extends TestCase {
     private function containerWithHandler(string $id, bool $calledExpected): ContainerInterface {
         $handler = new class($calledExpected) implements QueueEnvelopeHandlerInterface {
             public function __construct(private bool $shouldNotRun) {}
-            public function handle(QueueEnvelope $envelope): void {
+            public function handle(QueueEnvelope $envelope): ?array {
                 if ($this->shouldNotRun === false) {
                     TestCase::fail('Container service should not be called when type handler exists');
                 }
+                return [];
             }
         };
         return new class($id, $handler) implements ContainerInterface {

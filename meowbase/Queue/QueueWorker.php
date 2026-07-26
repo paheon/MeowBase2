@@ -45,7 +45,7 @@ class QueueWorker {
     }
 
     /**
-     * @param QueueEnvelopeHandlerInterface|callable(QueueEnvelope):void $handler
+     * @param QueueEnvelopeHandlerInterface|callable(QueueEnvelope):(?array) $handler
      */
     public function registerHandler(string $type, QueueEnvelopeHandlerInterface|callable $handler): void {
         $type = trim($type);
@@ -66,34 +66,43 @@ class QueueWorker {
 
     /**
      * Process jobs until empty or $maxJobs reached (0 = until empty).
+     * Interim: acks successful jobs without sending a response (until QueueReceiver owns the loop).
      *
      * @return int Number of jobs processed (attempted)
      */
     public function run(int $maxJobs = 0, ?float $timeoutSec = null): int {
         $processed = 0;
+        $channel = QueueTransportInterface::CHANNEL_REQUEST;
 
         while ($maxJobs === 0 || $processed < $maxJobs) {
-            $envelope = $this->transport->receive(QueueTransportInterface::CHANNEL_REQUEST, $timeoutSec);
+            $envelope = $this->transport->receive($channel, $timeoutSec);
             if ($envelope === null) {
                 break;
             }
 
-            $this->processEnvelope($envelope);
+            $payload = $this->processEnvelope($envelope);
+            if ($payload !== null) {
+                $this->transport->ack($envelope, $channel);
+            }
             $processed++;
         }
 
         return $processed;
     }
 
-    public function processEnvelope(QueueEnvelope $envelope): void {
+    /**
+     * @return array<string, mixed>|null Payload on success; null when nack/fail already applied
+     */
+    public function processEnvelope(QueueEnvelope $envelope): ?array {
         $attempts = (int)($envelope->stamps['attempts'] ?? 0) + 1;
         $retry = (int)($envelope->stamps['retry'] ?? 0);
         $envelope = $envelope->withStamp('attempts', $attempts);
         $channel = QueueTransportInterface::CHANNEL_REQUEST;
 
         try {
-            $this->dispatchToHandler($envelope);
-            $this->transport->ack($envelope, $channel);
+            $payload = $this->dispatchToHandler($envelope);
+
+            return $payload ?? [];
         } catch (Throwable $e) {
             $this->log('Queue job failed: ' . $e->getMessage(), LogLevel::ERROR, [
                 'type' => $envelope->type,
@@ -102,32 +111,34 @@ class QueueWorker {
                 'retry' => $retry,
             ]);
 
-            // Permanent: missing / invalid handler
             if ($e instanceof InvalidArgumentException) {
                 $this->transport->fail($envelope, $e->getMessage(), $channel);
-                return;
+                return null;
             }
 
             if ($attempts <= $retry) {
                 $this->transport->nack($envelope, true, $channel);
-                return;
+                return null;
             }
 
             $this->transport->fail($envelope, $e->getMessage(), $channel);
+            return null;
         }
     }
 
-    protected function dispatchToHandler(QueueEnvelope $envelope): void {
+    /**
+     * @return array<string, mixed>|null
+     */
+    protected function dispatchToHandler(QueueEnvelope $envelope): ?array {
         $type = $envelope->type;
 
         if (isset($this->handlers[$type])) {
             $handler = $this->handlers[$type];
             if ($handler instanceof QueueEnvelopeHandlerInterface) {
-                $handler->handle($envelope);
-                return;
+                return $handler->handle($envelope);
             }
-            ($handler)($envelope);
-            return;
+
+            return ($handler)($envelope);
         }
 
         if ($this->container === null) {
@@ -150,7 +161,7 @@ class QueueWorker {
             );
         }
 
-        $service->handle($envelope);
+        return $service->handle($envelope);
     }
 
     /**
