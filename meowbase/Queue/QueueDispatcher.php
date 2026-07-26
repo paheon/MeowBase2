@@ -1,6 +1,6 @@
 <?php
 /**
- * QueueManager - Dispatch envelopes onto a transport
+ * QueueDispatcher - Dispatch request envelopes and receive responses
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -12,45 +12,24 @@ declare(strict_types=1);
 namespace Paheon\MeowBase2\Queue;
 
 use Paheon\MeowBase2\Trait\PropertyCtrl;
-use InvalidArgumentException;
+use RuntimeException;
 
-class QueueManager {
+class QueueDispatcher {
 
     use PropertyCtrl;
 
     protected QueueTransportInterface $transport;
 
-    /** @var array<string, QueueEnvelopeHandlerInterface|callable> */
-    protected array $handlers = [];
-
     protected int $defaultRetry = 0;
 
-    /**
-     * @param QueueTransportInterface $transport
-     * @param int $defaultRetry
-     */
     public function __construct(QueueTransportInterface $transport, int $defaultRetry = 0) {
-        $this->denyWrite = array_merge($this->denyWrite, ['transport', 'handlers']);
+        $this->denyWrite = array_merge($this->denyWrite, ['transport']);
         $this->transport = $transport;
         $this->defaultRetry = max(0, $defaultRetry);
     }
 
-    /**
-     * @param int $defaultRetry
-     */
     public function setDefaultRetry(int $defaultRetry): void {
         $this->defaultRetry = max(0, $defaultRetry);
-    }
-
-    /**
-     * @param QueueEnvelopeHandlerInterface|callable(QueueEnvelope):void $handler
-     */
-    public function registerHandler(string $type, QueueEnvelopeHandlerInterface|callable $handler): void {
-        $type = trim($type);
-        if ($type === '') {
-            throw new InvalidArgumentException('Handler type cannot be empty');
-        }
-        $this->handlers[$type] = $handler;
     }
 
     /**
@@ -65,11 +44,7 @@ class QueueManager {
             $stamps['attempts'] = 0;
         }
 
-        $this->transport->init();
-        if (!$this->transport->detect()) {
-            throw new \RuntimeException('Transport not detected');
-        }
-
+        $this->ensureReady();
         $envelope = new QueueEnvelope($this->genID(), $type, $service, $data, $stamps);
 
         return $this->transport->dispatch($envelope, QueueTransportInterface::CHANNEL_REQUEST);
@@ -83,7 +58,27 @@ class QueueManager {
             $envelope = $envelope->withStamp('attempts', 0);
         }
 
+        $this->ensureReady();
+
         return $this->transport->dispatch($envelope, QueueTransportInterface::CHANNEL_REQUEST);
+    }
+
+    public function receiveResponse(string $id, ?float $timeoutSec = null): ?QueueEnvelope {
+        $channel = QueueTransportInterface::CHANNEL_RESPONSE;
+        $envelope = $this->transport->receiveById($id, $channel, $timeoutSec);
+        if ($envelope === null) {
+            return null;
+        }
+        $this->transport->ack($envelope, $channel);
+
+        return $envelope;
+    }
+
+    protected function ensureReady(): void {
+        $this->transport->init();
+        if (!$this->transport->detect()) {
+            throw new RuntimeException('Transport not detected');
+        }
     }
 
     /** Generate an RFC 4122 version 4 UUID. */
@@ -91,6 +86,7 @@ class QueueManager {
         $data = random_bytes(16);
         $data[6] = chr((ord($data[6]) & 0x0f) | 0x40);
         $data[8] = chr((ord($data[8]) & 0x3f) | 0x80);
+
         return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
     }
 }

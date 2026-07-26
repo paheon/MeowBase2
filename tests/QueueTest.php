@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 use Paheon\MeowBase2\Queue\FileQueueTransport;
 use Paheon\MeowBase2\Queue\MemoryQueueTransport;
+use Paheon\MeowBase2\Queue\QueueDispatcher;
 use Paheon\MeowBase2\Queue\QueueEnvelope;
 use Paheon\MeowBase2\Queue\QueueEnvelopeHandlerInterface;
-use Paheon\MeowBase2\Queue\QueueManager;
+use Paheon\MeowBase2\Queue\QueueReceiver;
 use Paheon\MeowBase2\Queue\QueueTransportInterface;
 use Paheon\MeowBase2\Queue\QueueWorker;
 use PHPUnit\Framework\TestCase;
@@ -91,32 +92,59 @@ final class QueueTest extends TestCase {
         self::assertSame('11111111-1111-4111-8111-111111111111', $out->id);
     }
 
-    public function testMemoryDispatchAndConsumeWithTypeHandler(): void {
+    public function testDispatcherReceiverRoundTripSameId(): void {
         $transport = new MemoryQueueTransport();
-        $manager = new QueueManager($transport);
+        $dispatcher = new QueueDispatcher($transport);
         $worker = new QueueWorker($transport);
-        $seen = [];
-        $worker->registerHandler('demo.echo', static function (QueueEnvelope $envelope) use (&$seen): array {
-            $seen[] = $envelope->getDataValue('msg');
-            return [];
+        $receiver = new QueueReceiver($transport, $worker);
+        $receiver->registerHandler('demo.echo', static function (QueueEnvelope $e): array {
+            return ['msg' => $e->getDataValue('msg')];
         });
-        $manager->dispatch('demo.echo', 'unused', ['msg' => 'hello']);
-        $processed = $worker->run();
-        self::assertSame(1, $processed);
-        self::assertSame(['hello'], $seen);
-        self::assertCount(0, $transport->pending[QueueTransportInterface::CHANNEL_REQUEST]);
+        $id = $dispatcher->dispatch('demo.echo', 'unused', ['msg' => 'hello']);
+        self::assertSame(1, $receiver->run(1));
+        $resp = $dispatcher->receiveResponse($id);
+        self::assertNotNull($resp);
+        self::assertSame($id, $resp->id);
+        self::assertSame('hello', $resp->getDataValue('msg'));
+        self::assertSame($id, $resp->stamps['replyTo'] ?? null);
+    }
+
+    public function testDispatcherReceiverCorrelationId(): void {
+        $transport = new MemoryQueueTransport();
+        $dispatcher = new QueueDispatcher($transport);
+        $worker = new QueueWorker($transport);
+        $receiver = new QueueReceiver($transport, $worker);
+        $receiver->registerHandler('demo.echo', static fn (): array => ['ok' => 1]);
+        $corr = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+        $id = $dispatcher->dispatch('demo.echo', 'svc', [], ['correlationId' => $corr]);
+        $receiver->run(1);
+        $resp = $dispatcher->receiveResponse($corr);
+        self::assertNotNull($resp);
+        self::assertNotSame($id, $resp->id);
+        self::assertSame($corr, $resp->stamps['correlationId'] ?? null);
+    }
+
+    public function testMissingHandlerProducesNoResponse(): void {
+        $transport = new MemoryQueueTransport();
+        $dispatcher = new QueueDispatcher($transport);
+        $receiver = new QueueReceiver($transport, new QueueWorker($transport));
+        $id = $dispatcher->dispatch('no.handler', 'missing', [], ['retry' => 5]);
+        $receiver->run(1);
+        self::assertNull($dispatcher->receiveResponse($id));
+        self::assertCount(1, $transport->failed[QueueTransportInterface::CHANNEL_REQUEST]);
     }
 
     public function testTypeHandlerPreferredOverContainerService(): void {
         $transport = new MemoryQueueTransport();
         $worker = new QueueWorker($transport, $this->containerWithHandler('svc', false));
+        $receiver = new QueueReceiver($transport, $worker);
         $fromType = false;
-        $worker->registerHandler('job.x', static function (QueueEnvelope $envelope) use (&$fromType): array {
+        $receiver->registerHandler('job.x', static function (QueueEnvelope $envelope) use (&$fromType): array {
             $fromType = true;
             return [];
         });
         $transport->dispatch(new QueueEnvelope('11111111-1111-4111-8111-111111111111', 'job.x', 'svc', ['v' => 1]));
-        $worker->run(1);
+        $receiver->run(1);
         self::assertTrue($fromType);
     }
 
@@ -135,41 +163,35 @@ final class QueueTest extends TestCase {
             public function has(string $id): bool { return $id === 'demo.service'; }
         };
         $worker = new QueueWorker($transport, $container);
+        $receiver = new QueueReceiver($transport, $worker);
         $transport->dispatch(new QueueEnvelope('22222222-2222-4222-8222-222222222222', 'unknown.type', 'demo.service', []));
-        $worker->run(1);
+        $receiver->run(1);
         self::assertTrue($handler->called);
     }
 
     public function testRetryThenFail(): void {
         $transport = new MemoryQueueTransport();
         $worker = new QueueWorker($transport);
+        $receiver = new QueueReceiver($transport, $worker);
         $tries = 0;
-        $worker->registerHandler('job.fail', static function (QueueEnvelope $envelope) use (&$tries): array {
+        $receiver->registerHandler('job.fail', static function (QueueEnvelope $envelope) use (&$tries): array {
             $tries++;
             throw new RuntimeException('boom');
         });
-        $manager = new QueueManager($transport);
-        $manager->dispatch('job.fail', 'x', [], ['retry' => 2]);
-        self::assertSame(1, $worker->run(1));
+        $dispatcher = new QueueDispatcher($transport);
+        $id = $dispatcher->dispatch('job.fail', 'x', [], ['retry' => 2]);
+        self::assertSame(1, $receiver->run(1));
         self::assertCount(1, $transport->pending[QueueTransportInterface::CHANNEL_REQUEST]);
-        self::assertSame(1, $worker->run(1));
+        self::assertSame(1, $receiver->run(1));
         self::assertCount(1, $transport->pending[QueueTransportInterface::CHANNEL_REQUEST]);
-        self::assertSame(1, $worker->run(1));
+        self::assertSame(1, $receiver->run(1));
         self::assertCount(0, $transport->pending[QueueTransportInterface::CHANNEL_REQUEST]);
         self::assertSame(3, $tries);
         $failed = $transport->failed[QueueTransportInterface::CHANNEL_REQUEST];
         self::assertCount(1, $failed);
         self::assertSame(3, (int)$failed[0]->stamps['attempts']);
         self::assertNotNull($failed[0]->stamps['error'] ?? null);
-    }
-
-    public function testMissingHandlerGoesToFailedWithoutRetry(): void {
-        $transport = new MemoryQueueTransport();
-        $worker = new QueueWorker($transport);
-        $transport->dispatch(new QueueEnvelope('33333333-3333-4333-8333-333333333333', 'no.handler', 'missing', [], ['retry' => 5]));
-        $worker->run(1);
-        self::assertCount(0, $transport->pending[QueueTransportInterface::CHANNEL_REQUEST]);
-        self::assertCount(1, $transport->failed[QueueTransportInterface::CHANNEL_REQUEST]);
+        self::assertNull($dispatcher->receiveResponse($id));
     }
 
     public function testFileTransportInitCreatesChannelDirsAndRoundTrip(): void {
@@ -193,37 +215,26 @@ final class QueueTest extends TestCase {
     public function testFileTransportRoundTripAndFailDir(): void {
         $this->tempDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'meow-queue-' . uniqid('', true);
         $transport = new FileQueueTransport($this->tempDir);
-        $manager = new QueueManager($transport);
+        $dispatcher = new QueueDispatcher($transport);
         $worker = new QueueWorker($transport);
-        $worker->registerHandler('file.ok', static function (QueueEnvelope $envelope): array {
+        $receiver = new QueueReceiver($transport, $worker);
+        $receiver->registerHandler('file.ok', static function (QueueEnvelope $envelope): array {
             self::assertSame('z', $envelope->getDataValue('k'));
-            return [];
+            return ['k' => $envelope->getDataValue('k')];
         });
-        $manager->dispatch('file.ok', 'svc', ['k' => 'z']);
-        self::assertSame(1, $worker->run());
+        $id = $dispatcher->dispatch('file.ok', 'svc', ['k' => 'z']);
+        self::assertSame(1, $receiver->run());
         self::assertSame([], glob($transport->pendingDir . DIRECTORY_SEPARATOR . '*.json') ?: []);
-        $worker->registerHandler('file.bad', static function (QueueEnvelope $envelope): array {
+        $resp = $dispatcher->receiveResponse($id);
+        self::assertNotNull($resp);
+        self::assertSame('z', $resp->getDataValue('k'));
+        $receiver->registerHandler('file.bad', static function (QueueEnvelope $envelope): array {
             throw new RuntimeException('nope');
         });
-        $manager->dispatch('file.bad', 'svc', [], ['retry' => 0]);
-        $worker->run(1);
+        $dispatcher->dispatch('file.bad', 'svc', [], ['retry' => 0]);
+        $receiver->run(1);
         $failedFiles = glob($transport->failedDir . DIRECTORY_SEPARATOR . '*.json') ?: [];
         self::assertCount(1, $failedFiles);
-    }
-
-    public function testManagerSharesHandlersWithWorker(): void {
-        $transport = new MemoryQueueTransport();
-        $manager = new QueueManager($transport);
-        $called = false;
-        $manager->registerHandler('shared', static function (QueueEnvelope $envelope) use (&$called): array {
-            $called = true;
-            return [];
-        });
-        $worker = new QueueWorker($transport);
-        $worker->useHandlersFrom($manager);
-        $manager->dispatch('shared', 'svc');
-        $worker->run(1);
-        self::assertTrue($called);
     }
 
     private function containerWithHandler(string $id, bool $calledExpected): ContainerInterface {

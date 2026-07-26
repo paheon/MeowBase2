@@ -56,17 +56,8 @@ class QueueWorker {
     }
 
     /**
-     * Share handlers registered on a manager (type map).
-     */
-    public function useHandlersFrom(QueueManager $manager): void {
-        foreach ($manager->handlers as $type => $handler) {
-            $this->handlers[$type] = $handler;
-        }
-    }
-
-    /**
      * Process jobs until empty or $maxJobs reached (0 = until empty).
-     * Interim: acks successful jobs without sending a response (until QueueReceiver owns the loop).
+     * Prefer QueueReceiver::run for request/response flows.
      *
      * @return int Number of jobs processed (attempted)
      */
