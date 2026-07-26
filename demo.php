@@ -29,9 +29,10 @@ use Paheon\MeowBase2\Profiler\ProfilerFile;
 use Paheon\MeowBase2\Profiler\ProfilerInterface;
 use Paheon\MeowBase2\Queue\FileQueueTransport;
 use Paheon\MeowBase2\Queue\MemoryQueueTransport;
+use Paheon\MeowBase2\Queue\QueueDispatcher;
 use Paheon\MeowBase2\Queue\QueueEnvelope;
 use Paheon\MeowBase2\Queue\QueueFactory;
-use Paheon\MeowBase2\Queue\QueueManager;
+use Paheon\MeowBase2\Queue\QueueReceiver;
 use Paheon\MeowBase2\Queue\QueueTransportInterface;
 use Paheon\MeowBase2\Queue\QueueWorker;
 use Paheon\MeowBase2\Router\RouteHandler;
@@ -2746,22 +2747,22 @@ guideSection(
         check($csv->save() === 0, 'CsvDB::save() after genEmptyRec row');
     });
 
-    subtestRun('8.6 sortByRowID, orderBy and properties', static function () use ($csvPath, $header): void {
+    subtestRun('8.6 orderByRowID, orderBy and properties', static function () use ($csvPath, $header): void {
         code(
-            '$csv->sortByRowID(false);' . "\n"
+            '$csv->orderByRowID(false);' . "\n"
             . '$csv->orderBy("name");' . "\n"
-            . '$csv->orderBy(["status", "name"], false);'
+            . '$csv->orderBy(["status" => "DESC", "name" => "ASC"]);'
         );
         $csv = new CsvDB($csvPath, $header);
         $csv->load();
 
         demoVar('seperator property', $csv->seperator);
-        $csv->sortByRowID(false);
-        demoCsvIterate($csv, 'sortByRowID DESC');
-        $csv->sortByRowID(true);
-        demoCsvIterate($csv, 'sortByRowID ASC');
+        $csv->orderByRowID(false);
+        demoCsvIterate($csv, 'orderByRowID DESC');
+        $csv->orderByRowID(true);
+        demoCsvIterate($csv, 'orderByRowID ASC');
 
-        $csv->orderBy('name', true);
+        $csv->orderBy('name');
         $namesAsc = [];
         foreach ($csv as $row) {
             $namesAsc[] = $row['name'] ?? '';
@@ -2771,7 +2772,7 @@ guideSection(
         sort($sortedAsc);
         check($namesAsc === $sortedAsc, 'CsvDB::orderBy(name) ASC');
 
-        $csv->orderBy(['status', 'name'], true);
+        $csv->orderBy(['status', 'name']);
         $pairs = [];
         foreach ($csv as $row) {
             $pairs[] = ($row['status'] ?? '') . '|' . ($row['name'] ?? '');
@@ -2780,6 +2781,21 @@ guideSection(
         $sortedPairs = $pairs;
         sort($sortedPairs);
         check($pairs === $sortedPairs, 'CsvDB::orderBy([status, name]) ASC');
+
+        $csv->orderBy(['status' => 'DESC', 'name' => 'ASC']);
+        $medooPairs = [];
+        foreach ($csv as $row) {
+            $medooPairs[] = ($row['status'] ?? '') . '|' . ($row['name'] ?? '');
+        }
+        demoCsvIterate($csv, 'orderBy([status => DESC, name => ASC])');
+        $expectedMedoo = $pairs;
+        usort($expectedMedoo, static function (string $a, string $b): int {
+            [$statusA, $nameA] = explode('|', $a, 2);
+            [$statusB, $nameB] = explode('|', $b, 2);
+            $statusCmp = strcmp($statusB, $statusA);
+            return $statusCmp !== 0 ? $statusCmp : strcmp($nameA, $nameB);
+        });
+        check($medooPairs === $expectedMedoo, 'CsvDB::orderBy([status => DESC, name => ASC])');
 
         $csv->orderBy('no_such_column');
         demoVar('lastError after bad orderBy', $csv->lastError);
@@ -3801,17 +3817,19 @@ guideSection(
     });
 
     subtestRun('15.3 chkDisabledFunction and isCLI', static function (): void {
-        code('PHPTools::chkDisabledFunction("strlen");' . "\n" . 'PHPTools::isCLI();');
+        code('PHPTools::chkDisabledFunction("strlen");' . "\n" . 'PHPTools::isCLI();' . "\n" . 'PHPTools::isWeb();');
         demoVar('chkDisabledFunction("strlen")', PHPTools::chkDisabledFunction('strlen'));
         demoVar('isCLI()', PHPTools::isCLI() ? 'true' : 'false');
+        demoVar('isWeb()', PHPTools::isWeb() ? 'true' : 'false');
         check(PHPTools::chkDisabledFunction('strlen') === 0, 'PHPTools::chkDisabledFunction() finds existing function');
         check(PHPTools::isCLI() === (PHP_SAPI === 'cli'), 'PHPTools::isCLI() matches PHP_SAPI');
+        check(PHPTools::isWeb() === (PHP_SAPI !== 'cli'), 'PHPTools::isWeb() matches PHP_SAPI');
     });
 
     subtestRun('15.4 getSessionInfo', static function (): void {
         code('PHPTools::getSessionInfo();');
         $info = PHPTools::getSessionInfo();
-        demoVar('session keys', array_keys($info));
+        demoDump('session', $info);
         check(isset($info['php_sapi'], $info['session_status']), 'PHPTools::getSessionInfo() returns session metadata');
     });
 
@@ -3920,6 +3938,7 @@ guideSection(
             foreach ($casesFromB as [$path, $shouldFind, $expectedPath]) {
                 $found = $nodeB->findByPath($path);
                 $label = "findByPath('$path')";
+                demoVar($label . ' result', $found?->getPath());
                 if ($shouldFind) {
                     check($found !== null && $found->getPath() === $expectedPath, "$label locates $expectedPath");
                 } else {
@@ -3928,12 +3947,16 @@ guideSection(
             }
 
             $fromRoot = $sample['tree']->findByPath('B/B2/B2Y');
+            demoVar("tree->findByPath('B/B2/B2Y') result", $fromRoot?->getPath());
             check($fromRoot?->getPath() === '/B/B2/B2Y', "tree->findByPath('B/B2/B2Y') locates nested node from root");
 
             demoVar('navigation from', $nodeB2X->getPath());
             $parent = $nodeB2X->findByPath('..');
             $grandparent = $nodeB2X->findByPath('../..');
             $sibling = $nodeB2X->findByPath('../../B1');
+            demoVar("findByPath('..') result", $parent?->getPath());
+            demoVar("findByPath('../..') result", $grandparent?->getPath());
+            demoVar("findByPath('../../B1') result", $sibling?->getPath());
             check($parent?->getPath() === '/B/B2', "findByPath('..') reaches parent");
             check($grandparent?->getPath() === '/B', "findByPath('../..') reaches grandparent");
             check($sibling?->getPath() === '/B/B1', "findByPath('../../B1') reaches sibling");
@@ -3989,29 +4012,39 @@ guideSection(
             $sample = demoDTreeSample();
             $nodeA = $sample['nodeA'];
             $nodeB = $sample['nodeB'];
+            demoVar('nodeA children (before)', array_keys($nodeA->children));
+            demoVar('nodeB children (before)', array_keys($nodeB->children));
 
             $dupRejected = $nodeA->createNode(['name' => 'A1', 'data' => 'New A1', 'replace' => false]);
             check($dupRejected === null, 'createNode() with replace=false rejects duplicate');
             check(str_contains($nodeA->lastError, 'already exists'), 'duplicate createNode() sets lastError');
+            demoVar('nodeA children (after duplicate reject)', array_keys($nodeA->children));
 
             $replaced = $nodeA->createNode(['name' => 'A1', 'data' => 'Replaced A1', 'replace' => true]);
             check($replaced !== null && $nodeA->getChild('A1')->data === 'Replaced A1', 'createNode() with replace=true overwrites data');
+            demoVar('A1 data after replace=true', $nodeA->getChild('A1')?->data);
 
             check($nodeA->delNode('A2'), 'delNode() removes existing child');
             check($nodeA->getChild('A2') === null, 'delNode() clears child slot');
+            demoVar('nodeA children (after delNode A2)', array_keys($nodeA->children));
 
             $copy = $nodeA->copyNode('A1', $nodeA, 'A1-copy');
             check($copy instanceof DTree && $nodeA->getChild('A1-copy') === $copy, 'copyNode() creates sibling copy');
+            demoVar('nodeA children (after copyNode)', array_keys($nodeA->children));
 
             check($nodeA->renameNode('A1', 'A1-renamed'), 'renameNode() rekeys child');
             check($nodeA->getChild('A1-renamed') !== null && $nodeA->getChild('A1') === null, 'renameNode() removes old key');
+            demoVar('nodeA children (after renameNode)', array_keys($nodeA->children));
 
             $dup = $nodeA->dupNode('A1-renamed', $nodeA, 'A1-dup');
             check($dup instanceof DTree && $nodeA->getChild('A1-dup') === $dup, 'dupNode() duplicates under same parent when dstNode is current node');
+            demoVar('nodeA children (after dupNode)', array_keys($nodeA->children));
 
             $moved = $nodeA->moveNode('A1-renamed', $nodeB);
             check($moved instanceof DTree && $nodeB->getChild('A1-renamed') === $moved, 'moveNode() transfers child to destination');
             check($nodeA->getChild('A1-renamed') === null, 'moveNode() removes child from source');
+            demoVar('nodeA children (after moveNode)', array_keys($nodeA->children));
+            demoVar('nodeB children (after moveNode)', array_keys($nodeB->children));
         });
 
         subtestRun('16.6 sortNode and findByData', static function (): void {
@@ -4324,6 +4357,13 @@ guideSection(
     }, 'Use continueLogin() to restore session on a new request without re-authenticating.');
 
     subtestRun('17.6 Logout and change password while logged in', static function () use ($cache, $log, $meow, $engines, &$sqlCleanup, &$csvCleanup): void {
+        code(
+            '$manager->login($seed["loginName"], $seed["plainPassword"]);' . "\n"
+            . '$manager->changePassword($newPlain, $seed["plainPassword"]);' . "\n"
+            . '$manager->logout();' . "\n"
+            . '$manager->login($seed["loginName"], $seed["plainPassword"]);   // expect false' . "\n"
+            . '$manager->login($seed["loginName"], $newPlain);                 // expect true'
+        );
         foreach ($engines as $engine) {
             demoUserCtrlEngineTimed($meow, $engine, '17.6 logout and change password', static function () use ($engine, $cache, $log, $meow, &$sqlCleanup, &$csvCleanup): void {
                 demo('--- logout / change password: ' . $engine . ' ---');
@@ -4689,69 +4729,74 @@ guideSection(
     'Async',
     'queue',
     'Queue',
-    'QueueEnvelope + Memory/File transport: dispatch, consume, Factory / Container wiring.',
-    'QueueManager dispatches envelopes; QueueWorker consumes by type handler or container service.',
+    'QueueEnvelope + Memory/File transport: request/response via Dispatcher / Receiver.',
+    'QueueDispatcher sends request envelopes; QueueReceiver runs handlers and returns response envelopes.',
     static function () use ($meow, $container): void {
     subtestRun('20.1 QueueEnvelope round-trip', static function (): void {
         code(
-            '$env = new QueueEnvelope("id-1", "demo.echo", "svc", ["msg" => "hi"], ["retry" => 1]);' . "\n"
+            '$env = new QueueEnvelope("550e8400-e29b-41d4-a716-446655440000", "demo.echo", "svc", ["msg" => "hi"], ["retry" => 1]);' . "\n"
             . '$copy = QueueEnvelope::fromArray($env->toArray());'
         );
-        $env = new QueueEnvelope('id-demo-1', 'demo.echo', 'svc', ['msg' => 'hi'], ['retry' => 1]);
+        $env = new QueueEnvelope('550e8400-e29b-41d4-a716-446655440000', 'demo.echo', 'svc', ['msg' => 'hi'], ['retry' => 1]);
         $copy = QueueEnvelope::fromArray($env->toArray());
-        demoVar('envelope id', $copy->getId());
-        demoVar('envelope type', $copy->getType());
+        demoVar('envelope id', $copy->id);
+        demoVar('envelope type', $copy->type);
         demoVar('data.msg', $copy->getDataValue('msg'));
-        check($copy->getId() === 'id-demo-1', 'QueueEnvelope id round-trip');
-        check($copy->getType() === 'demo.echo', 'QueueEnvelope type round-trip');
+        check($copy->id === '550e8400-e29b-41d4-a716-446655440000', 'QueueEnvelope id round-trip');
+        check($copy->type === 'demo.echo', 'QueueEnvelope type round-trip');
         check($copy->getDataValue('msg') === 'hi', 'QueueEnvelope data round-trip');
-        check((int) $copy->getStamp('retry') === 1, 'QueueEnvelope stamp round-trip');
+        check((int) ($copy->stamps['retry'] ?? 0) === 1, 'QueueEnvelope stamp round-trip');
     });
 
     subtestRun('20.2 QueueFactory and Container', static function () use ($meow, $container): void {
         code(
             '$transport = QueueFactory::createTransportFromConfig($config);' . "\n"
-            . '$manager = $container->get(QueueManager::class);'
+            . '$dispatcher = $container->get(QueueDispatcher::class);'
         );
         $fromFactory = QueueFactory::createTransportFromConfig($meow->config);
         demoVar('transport class', $fromFactory::class);
         check($fromFactory instanceof QueueTransportInterface, 'QueueFactory::createTransportFromConfig()');
 
-        $manager = $container->get(QueueManager::class);
+        $dispatcher = $container->get(QueueDispatcher::class);
+        $receiver = $container->get(QueueReceiver::class);
         $worker = $container->get(QueueWorker::class);
-        check($manager instanceof QueueManager, 'Container resolves QueueManager');
+        check($dispatcher instanceof QueueDispatcher, 'Container resolves QueueDispatcher');
+        check($receiver instanceof QueueReceiver, 'Container resolves QueueReceiver');
         check($worker instanceof QueueWorker, 'Container resolves QueueWorker');
-        check($manager->getTransport() === $worker->getTransport(), 'Manager and Worker share transport singleton');
+        check($dispatcher->transport === $worker->transport, 'Dispatcher and Worker share transport singleton');
+        check($receiver->transport === $worker->transport, 'Receiver and Worker share transport singleton');
     });
 
-    subtestRun('20.3 Memory transport — dispatch and consume', static function (): void {
+    subtestRun('20.3 Memory transport — dispatch, receive, response', static function (): void {
         code(
-            '$manager->dispatch("demo.echo", "unused", ["msg" => "hello"]);' . "\n"
-            . '$worker->registerHandler("demo.echo", fn ($e) => ...);' . "\n"
-            . '$worker->run();'
+            '$id = $dispatcher->dispatch("demo.echo", "unused", ["msg" => "hello"]);' . "\n"
+            . '$receiver->registerHandler("demo.echo", fn ($e) => ["msg" => $e->getDataValue("msg")]);' . "\n"
+            . '$receiver->run();' . "\n"
+            . '$resp = $dispatcher->receiveResponse($id);'
         );
         $transport = new MemoryQueueTransport();
-        $manager = new QueueManager($transport);
+        $dispatcher = new QueueDispatcher($transport);
         $worker = new QueueWorker($transport);
-        $seen = [];
-        $worker->registerHandler('demo.echo', static function (QueueEnvelope $envelope) use (&$seen): void {
-            $seen[] = $envelope->getDataValue('msg');
+        $receiver = new QueueReceiver($transport, $worker);
+        $receiver->registerHandler('demo.echo', static function (QueueEnvelope $envelope): array {
+            return ['msg' => $envelope->getDataValue('msg')];
         });
-        $id = $manager->dispatch('demo.echo', 'unused', ['msg' => 'hello']);
+        $id = $dispatcher->dispatch('demo.echo', 'unused', ['msg' => 'hello']);
         demoVar('dispatch id', $id);
-        $processed = $worker->run();
+        $processed = $receiver->run();
+        $resp = $dispatcher->receiveResponse($id);
         demoVar('processed', $processed);
-        demoVar('seen messages', $seen);
-        check($processed === 1, 'Memory worker processed 1 job');
-        check($seen === ['hello'], 'Handler received message');
-        check($transport->pendingCount() === 0, 'Memory queue empty after consume');
+        demoVar('response msg', $resp?->getDataValue('msg'));
+        check($processed === 1, 'Memory receiver processed 1 job');
+        check($resp !== null && $resp->getDataValue('msg') === 'hello', 'Dispatcher received response');
+        check(count($transport->pending[QueueTransportInterface::CHANNEL_REQUEST]) === 0, 'Request queue empty after consume');
     });
 
     subtestRun('20.4 File transport — dispatch, consume, cleanup', static function (): void {
         code(
             '$transport = new FileQueueTransport($dir);' . "\n"
-            . '$manager->dispatch("file.ok", "svc", ["k" => "z"]);' . "\n"
-            . '$worker->run();'
+            . '$id = $dispatcher->dispatch("file.ok", "svc", ["k" => "z"]);' . "\n"
+            . '$receiver->run();'
         );
         global $tempQueueDirs;
         $dir = __DIR__ . '/meowbase-data/tmp/demo-queue_' . uniqid('', true);
@@ -4761,19 +4806,24 @@ guideSection(
         $tempQueueDirs[] = $dir;
         demoVar('queue root', $dir);
         $transport = new FileQueueTransport($dir);
-        $manager = new QueueManager($transport);
+        $dispatcher = new QueueDispatcher($transport);
         $worker = new QueueWorker($transport);
+        $receiver = new QueueReceiver($transport, $worker);
         $got = null;
-        $worker->registerHandler('file.ok', static function (QueueEnvelope $envelope) use (&$got): void {
+        $receiver->registerHandler('file.ok', static function (QueueEnvelope $envelope) use (&$got): array {
             $got = $envelope->getDataValue('k');
+            return ['k' => $got];
         });
-        $manager->dispatch('file.ok', 'svc', ['k' => 'z']);
-        $processed = $worker->run();
+        $id = $dispatcher->dispatch('file.ok', 'svc', ['k' => 'z']);
+        $processed = $receiver->run();
+        $resp = $dispatcher->receiveResponse($id);
         demoVar('processed', $processed);
         demoVar('handler value', $got);
-        $pending = glob($transport->getPendingDir() . DIRECTORY_SEPARATOR . '*.json') ?: [];
-        check($processed === 1, 'File worker processed 1 job');
+        demoVar('response k', $resp?->getDataValue('k'));
+        $pending = glob($transport->pendingDir . DIRECTORY_SEPARATOR . '*.json') ?: [];
+        check($processed === 1, 'File receiver processed 1 job');
         check($got === 'z', 'File handler received data');
+        check($resp !== null && $resp->getDataValue('k') === 'z', 'File response received');
         check($pending === [], 'Pending dir empty after ack');
 
         $removed = demoCleanupQueueDirs();
@@ -4782,15 +4832,18 @@ guideSection(
     });
 
     subtestRun('20.5 Edge — missing handler leaves failed queue entry', static function (): void {
-        code('$transport->dispatch(new QueueEnvelope("id-miss", "no.handler", "missing", [], ["retry" => 0]));');
+        code('$dispatcher->dispatch("no.handler", "missing", [], ["retry" => 0]);');
         $transport = new MemoryQueueTransport();
-        $worker = new QueueWorker($transport);
-        $transport->dispatch(new QueueEnvelope('id-miss', 'no.handler', 'missing', [], ['retry' => 0]));
-        $worker->run(1);
-        demoVar('pending count', $transport->pendingCount());
-        demoVar('failed count', count($transport->getFailed()));
-        check($transport->pendingCount() === 0, 'missing handler clears pending queue');
-        check(count($transport->getFailed()) === 1, 'missing handler moves envelope to failed');
+        $dispatcher = new QueueDispatcher($transport);
+        $receiver = new QueueReceiver($transport, new QueueWorker($transport));
+        $id = $dispatcher->dispatch('no.handler', 'missing', [], ['retry' => 0]);
+        $receiver->run(1);
+        demoVar('pending count', count($transport->pending[QueueTransportInterface::CHANNEL_REQUEST]));
+        demoVar('failed count', count($transport->failed[QueueTransportInterface::CHANNEL_REQUEST]));
+        demoVar('response', $dispatcher->receiveResponse($id));
+        check(count($transport->pending[QueueTransportInterface::CHANNEL_REQUEST]) === 0, 'missing handler clears pending queue');
+        check(count($transport->failed[QueueTransportInterface::CHANNEL_REQUEST]) === 1, 'missing handler moves envelope to failed');
+        check($dispatcher->receiveResponse($id) === null, 'missing handler produces no response');
     }, 'Start with Memory transport in dev; use File transport for simple async workers.');
 }
 );
@@ -4839,6 +4892,7 @@ guideSection(
             'REMOTE_ADDR' => '127.0.0.1',
         ]);
         $request = new Request();
+        demoDump('request', $request);
         $_SERVER = $backup;
 
         demoVar('Host', $request->info['Host'] ?? null);
@@ -4985,7 +5039,7 @@ guideSection(
 // Showcase Report & Profiler timing
 // ==========================================
 
-section('=== Report ===');
+section('Showcase & Profiler Report');
 
 // Close overall demo.php timing window //
 $meow->profiler->setGroup('demo.php');

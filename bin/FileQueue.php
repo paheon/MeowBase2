@@ -1,6 +1,6 @@
 <?php
 /**
- * FileQueue.php - MeowBase2 file-queue CLI worker
+ * FileQueue.php - MeowBase2 file-queue CLI receiver
  *
  * Usage:
  *   php bin/FileQueue.php
@@ -17,7 +17,7 @@
  *   this process. Jobs therefore use the Container service fallback: each
  *   envelope "service" must name a container binding that implements
  *   QueueEnvelopeHandlerInterface. Applications that customize this script may
- *   register type handlers on $manager before the worker loop starts.
+ *   register type handlers on $receiver before the loop starts.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -56,13 +56,11 @@ if (!is_array($queueConfig)) {
 }
 $queueConfig['driver'] = QueueFactory::DRIVER_FILE;
 
-// Build a dedicated file-transport worker.
 $transport = QueueFactory::createTransport($queueConfig);
-$manager = QueueFactory::createManager($queueConfig, $transport);
 $worker = QueueFactory::createWorker($queueConfig, $transport, $container, $log);
-$worker->useHandlersFrom($manager);
+$receiver = QueueFactory::createReceiver($queueConfig, $transport, $worker);
 
-$log->sysLogContext('FileQueue worker started', [
+$log->sysLogContext('FileQueue receiver started', [
     'once' => $once,
     'max' => $maxJobs,
     'sleep' => $sleepSec,
@@ -83,7 +81,7 @@ while (true) {
         $limit = $maxJobs - $processedTotal;
     }
 
-    $processed = $worker->run($limit);
+    $processed = $receiver->run($limit);
     $processedTotal += $processed;
 
     if ($once) {
@@ -102,7 +100,7 @@ while (true) {
     }
 }
 
-$log->sysLogContext('FileQueue worker stopped', [
+$log->sysLogContext('FileQueue receiver stopped', [
     'processed' => $processedTotal,
 ], SysLog::INFO);
 
