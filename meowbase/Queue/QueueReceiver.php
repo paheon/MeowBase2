@@ -56,13 +56,22 @@ class QueueReceiver {
                 continue;
             }
 
-            $response = $this->buildResponse($request, $payload);
-            $this->transport->dispatch($response, $resCh);
+            if ($this->expectsResponse($request)) {
+                $response = $this->buildResponse($request, $payload);
+                $this->transport->dispatch($response, $resCh);
+            }
             $this->transport->ack($request, $reqCh);
             $processed++;
         }
 
         return $processed;
+    }
+
+    protected function expectsResponse(QueueEnvelope $request): bool {
+        if (!$request->hasStamp('expectResponse')) {
+            return true;
+        }
+        return (bool)$request->stamps['expectResponse'];
     }
 
     /**
