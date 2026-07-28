@@ -5,6 +5,9 @@ v2.0.0
 - Queue: replace QueueManager with QueueDispatcher + QueueReceiver (request/response channels)
 - QueueTransport: init(), channel param, receiveById(); Memory/File dual-channel
 - Queue handlers return ?array; envelope id must be RFC 4122 UUID
+- Queue: expectResponse stamp (default true); dispatchFireAndForget; ask/waitForResponse
+- QueueReceiver: skip respondEnvelope when expectResponse is false
+- QueueProcessPool + FileQueue --workers / --worker for OS-agnostic worker pool
 - Rename Tools\PHP class to Tools\PHPTools
 - PropertyCtrl: opSuccess flag drives massGetter/massSetter (replaces lastError checks)
 - CsvDB: orderBy(string|array) Medoo-style ORDER (string, list, or field => ASC|DESC map); sorts keyList via array_multisort

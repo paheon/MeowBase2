@@ -4844,7 +4844,35 @@ guideSection(
         check(count($transport->pending[QueueTransportInterface::CHANNEL_REQUEST]) === 0, 'missing handler clears pending queue');
         check(count($transport->failed[QueueTransportInterface::CHANNEL_REQUEST]) === 1, 'missing handler moves envelope to failed');
         check($dispatcher->receiveResponse($id) === null, 'missing handler produces no response');
-    }, 'Start with Memory transport in dev; use File transport for simple async workers.');
+    });
+
+    subtestRun('20.6 Fire-and-forget and waitForResponse', static function (): void {
+        code(
+            '$id = $dispatcher->dispatchFireAndForget("demo.echo", "unused", ["msg" => "ff"]);' . "\n"
+            . '$receiver->run(1);' . "\n"
+            . '// no response expected' . "\n"
+            . '$id2 = $dispatcher->dispatch("demo.echo", "unused", ["msg" => "ask-me"]);' . "\n"
+            . '$receiver->run(1);' . "\n"
+            . '$resp2 = $dispatcher->waitForResponse($id2, 0.5);'
+        );
+        $transport = new MemoryQueueTransport();
+        $dispatcher = new QueueDispatcher($transport);
+        $worker = new QueueWorker($transport);
+        $receiver = new QueueReceiver($transport, $worker);
+        $receiver->registerHandler('demo.echo', static function (QueueEnvelope $envelope): array {
+            return ['msg' => $envelope->getDataValue('msg')];
+        });
+
+        $id = $dispatcher->dispatchFireAndForget('demo.echo', 'unused', ['msg' => 'ff']);
+        $receiver->run(1);
+        check($dispatcher->receiveResponse($id) === null, 'fire-and-forget has no response');
+
+        $id2 = $dispatcher->dispatch('demo.echo', 'unused', ['msg' => 'ask-me']);
+        $receiver->run(1);
+        $resp2 = $dispatcher->waitForResponse($id2, 0.5);
+        demoVar('waitForResponse msg', $resp2?->getDataValue('msg'));
+        check($resp2 !== null && $resp2->getDataValue('msg') === 'ask-me', 'waitForResponse after run');
+    }, 'Start with Memory transport in dev; use File transport + bin/FileQueue.php --workers for production.');
 }
 );
 
