@@ -1,7 +1,7 @@
 # Queue Process Pool & Optional Response Design
 
 **Date:** 2026-07-28  
-**Status:** Draft (pending user review)  
+**Status:** Approved  
 **Scope:** Separate process roles (Dispatcher in main app, Receiver as background service); OS-agnostic worker process pool; optional `respondEnvelope` via `expectResponse` stamp.  
 **Extends:** `2026-07-26-queue-dispatcher-receiver-design.md` (dual-channel Dispatcher / Receiver / Worker / Transport remain the core).  
 **Related:** `bin/FileQueue.php` CLI receiver service.
