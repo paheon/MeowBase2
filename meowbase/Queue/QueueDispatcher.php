@@ -43,6 +43,9 @@ class QueueDispatcher {
         if (!array_key_exists('attempts', $stamps)) {
             $stamps['attempts'] = 0;
         }
+        if (!array_key_exists('expectResponse', $stamps)) {
+            $stamps['expectResponse'] = true;
+        }
 
         $this->ensureReady();
         $envelope = new QueueEnvelope($this->genID(), $type, $service, $data, $stamps);
@@ -57,10 +60,60 @@ class QueueDispatcher {
         if (!$envelope->hasStamp('attempts')) {
             $envelope = $envelope->withStamp('attempts', 0);
         }
+        if (!$envelope->hasStamp('expectResponse')) {
+            $envelope = $envelope->withStamp('expectResponse', true);
+        }
 
         $this->ensureReady();
 
         return $this->transport->dispatch($envelope, QueueTransportInterface::CHANNEL_REQUEST);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $stamps
+     */
+    public function dispatchFireAndForget(string $type, string $service, array $data = [], array $stamps = []): string {
+        $stamps['expectResponse'] = false;
+        return $this->dispatch($type, $service, $data, $stamps);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $stamps
+     */
+    public function ask(
+        string $type,
+        string $service,
+        array $data = [],
+        array $stamps = [],
+        ?float $timeoutSec = 5.0,
+    ): ?QueueEnvelope {
+        $stamps['expectResponse'] = true;
+        $id = $this->dispatch($type, $service, $data, $stamps);
+        return $this->waitForResponse($id, $timeoutSec);
+    }
+
+    public function waitForResponse(string $id, ?float $timeoutSec = 5.0): ?QueueEnvelope {
+        $timeout = $timeoutSec ?? 5.0;
+        if ($timeout <= 0) {
+            return $this->receiveResponse($id, 0.0);
+        }
+        $deadline = microtime(true) + $timeout;
+        do {
+            $remaining = $deadline - microtime(true);
+            if ($remaining <= 0) {
+                break;
+            }
+            $slice = min(0.05, $remaining);
+            $envelope = $this->receiveResponse($id, $slice);
+            if ($envelope !== null) {
+                return $envelope;
+            }
+            usleep((int)($slice * 1_000_000));
+        } while (microtime(true) < $deadline);
+
+        return null;
     }
 
     public function receiveResponse(string $id, ?float $timeoutSec = null): ?QueueEnvelope {

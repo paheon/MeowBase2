@@ -92,6 +92,81 @@ final class QueueTest extends TestCase {
         self::assertSame('11111111-1111-4111-8111-111111111111', $out->id);
     }
 
+    public function testDispatchDefaultsExpectResponseTrue(): void {
+        $transport = new MemoryQueueTransport();
+        $dispatcher = new QueueDispatcher($transport);
+        $id = $dispatcher->dispatch('demo.echo', 'svc', ['msg' => 'x']);
+        $req = $transport->receive(QueueTransportInterface::CHANNEL_REQUEST);
+        self::assertNotNull($req);
+        self::assertSame($id, $req->id);
+        self::assertTrue($req->stamps['expectResponse'] ?? false);
+    }
+
+    public function testDispatchFireAndForgetSetsExpectResponseFalse(): void {
+        $transport = new MemoryQueueTransport();
+        $dispatcher = new QueueDispatcher($transport);
+        $id = $dispatcher->dispatchFireAndForget('demo.echo', 'svc', ['msg' => 'x']);
+        $req = $transport->receive(QueueTransportInterface::CHANNEL_REQUEST);
+        self::assertNotNull($req);
+        self::assertSame($id, $req->id);
+        self::assertFalse($req->stamps['expectResponse'] ?? true);
+    }
+
+    public function testAskReturnsResponseAfterReceiverRuns(): void {
+        $transport = new MemoryQueueTransport();
+        $dispatcher = new QueueDispatcher($transport);
+        $worker = new QueueWorker($transport);
+        $receiver = new QueueReceiver($transport, $worker);
+        $receiver->registerHandler('demo.echo', static fn (QueueEnvelope $e): array => [
+            'msg' => $e->getDataValue('msg'),
+        ]);
+
+        $stamps = ['expectResponse' => true];
+        $id = $dispatcher->dispatch('demo.echo', 'unused', ['msg' => 'hi'], $stamps);
+        $receiver->run(1);
+        $resp = $dispatcher->waitForResponse($id, 0.2);
+        self::assertNotNull($resp);
+        self::assertSame('hi', $resp->getDataValue('msg'));
+    }
+
+    public function testWaitForResponseTimesOut(): void {
+        $transport = new MemoryQueueTransport();
+        $dispatcher = new QueueDispatcher($transport);
+        $id = $dispatcher->dispatch('demo.echo', 'svc', []);
+        self::assertNull($dispatcher->waitForResponse($id, 0.05));
+    }
+
+    public function testFireAndForgetProducesNoResponseEnvelope(): void {
+        $transport = new MemoryQueueTransport();
+        $dispatcher = new QueueDispatcher($transport);
+        $worker = new QueueWorker($transport);
+        $receiver = new QueueReceiver($transport, $worker);
+        $called = false;
+        $receiver->registerHandler('demo.echo', static function (QueueEnvelope $e) use (&$called): array {
+            $called = true;
+            return ['msg' => $e->getDataValue('msg')];
+        });
+
+        $id = $dispatcher->dispatchFireAndForget('demo.echo', 'unused', ['msg' => 'bye']);
+        self::assertSame(1, $receiver->run(1));
+        self::assertTrue($called);
+        self::assertNull($dispatcher->receiveResponse($id));
+        self::assertSame([], $transport->pending[QueueTransportInterface::CHANNEL_RESPONSE] ?? []);
+    }
+
+    public function testFireAndForgetFailureStillNoResponse(): void {
+        $transport = new MemoryQueueTransport();
+        $dispatcher = new QueueDispatcher($transport);
+        $receiver = new QueueReceiver($transport, new QueueWorker($transport));
+        $receiver->registerHandler('job.fail', static function (): array {
+            throw new RuntimeException('boom');
+        });
+        $id = $dispatcher->dispatchFireAndForget('job.fail', 'x', [], ['retry' => 0]);
+        $receiver->run(1);
+        self::assertNull($dispatcher->receiveResponse($id));
+        self::assertCount(1, $transport->failed[QueueTransportInterface::CHANNEL_REQUEST]);
+    }
+
     public function testDispatcherReceiverRoundTripSameId(): void {
         $transport = new MemoryQueueTransport();
         $dispatcher = new QueueDispatcher($transport);
