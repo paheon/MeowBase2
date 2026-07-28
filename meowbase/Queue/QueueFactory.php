@@ -117,6 +117,28 @@ class QueueFactory {
         return self::createReceiver($config->data['Queue'] ?? [], $transport, $worker);
     }
 
+    /**
+     * @param array<string, mixed> $queueConfig
+     */
+    public static function createProcessPool(
+        array $queueConfig,
+        string $scriptPath,
+        ?string $phpBinary = null,
+    ): QueueProcessPool {
+        $workers = (int)($queueConfig['workers'] ?? 1);
+        $idleSleep = (int)($queueConfig['idleSleep'] ?? 1);
+        $args = [];
+        if ($idleSleep > 0) {
+            $args[] = '--sleep=' . $idleSleep;
+        }
+        return new QueueProcessPool(
+            $phpBinary ?? PHP_BINARY,
+            $scriptPath,
+            $workers,
+            $args
+        );
+    }
+
     public static function registerContainerBindings(Container $container): void {
         $container->singleton(
             QueueTransportInterface::class,

@@ -7,6 +7,8 @@ use Paheon\MeowBase2\Queue\MemoryQueueTransport;
 use Paheon\MeowBase2\Queue\QueueDispatcher;
 use Paheon\MeowBase2\Queue\QueueEnvelope;
 use Paheon\MeowBase2\Queue\QueueEnvelopeHandlerInterface;
+use Paheon\MeowBase2\Queue\QueueFactory;
+use Paheon\MeowBase2\Queue\QueueProcessPool;
 use Paheon\MeowBase2\Queue\QueueReceiver;
 use Paheon\MeowBase2\Queue\QueueTransportInterface;
 use Paheon\MeowBase2\Queue\QueueWorker;
@@ -165,6 +167,32 @@ final class QueueTest extends TestCase {
         $receiver->run(1);
         self::assertNull($dispatcher->receiveResponse($id));
         self::assertCount(1, $transport->failed[QueueTransportInterface::CHANNEL_REQUEST]);
+    }
+
+    public function testProcessPoolBuildWorkerCommandIncludesWorkerFlag(): void {
+        $pool = new QueueProcessPool(
+            PHP_BINARY,
+            'C:\\app\\bin\\FileQueue.php',
+            2,
+            ['--sleep=1', '--max=0']
+        );
+        self::assertSame(2, $pool->getWorkers());
+        $cmd = $pool->buildWorkerCommand();
+        self::assertSame(PHP_BINARY, $cmd[0]);
+        self::assertSame('C:\\app\\bin\\FileQueue.php', $cmd[1]);
+        self::assertContains('--worker', $cmd);
+        self::assertContains('--sleep=1', $cmd);
+    }
+
+    public function testFactoryCreateProcessPoolUsesConfigWorkers(): void {
+        $pool = QueueFactory::createProcessPool(
+            ['workers' => 3, 'idleSleep' => 2],
+            __FILE__,
+            PHP_BINARY
+        );
+        self::assertSame(3, $pool->getWorkers());
+        $cmd = $pool->buildWorkerCommand();
+        self::assertContains('--worker', $cmd);
     }
 
     public function testDispatcherReceiverRoundTripSameId(): void {
