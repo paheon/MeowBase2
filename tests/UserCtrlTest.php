@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * UserCtrlTest.php - PHPUnit tests for UserCtrl
+ *
+ * Covers User/UserGroup/UserPerm storage and UserManager login, session, and permission
+ * checks on CachedDB.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Cache\Cache;

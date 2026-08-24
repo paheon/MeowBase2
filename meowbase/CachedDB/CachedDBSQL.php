@@ -1,15 +1,16 @@
 <?php
 /**
- * CachedDB Class
- * 
- * This class is a cache for storing data in memory, Redis, Memcached, the file system,
- * or Symfony array adapter.
- * 
+ * CachedDBSQL.php - CachedDB engine backed by Medoo SQL
+ *
+ * Implements CachedDBInterface over MySQL or PostgreSQL (Medoo). Cache-aside
+ * reads; mutations with autoClear invalidate table tags. Exposes SQL errors for
+ * UserCtrlTrait. Connection settings come from CachedDBFactory / Config.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
- */ 
+ * @package Paheon\MeowBase2\CachedDB
+ */
 namespace Paheon\MeowBase2\CachedDB;
 
 use Medoo\Medoo;

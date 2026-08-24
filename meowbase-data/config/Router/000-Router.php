@@ -1,11 +1,17 @@
 <?php
 /**
- * Router configuration (merged into Config::$data['Router']).
+ * 000-Router.php - Router configuration (merged into Config::$data['Router'])
  *
- * enable: true | false
- * routes: array of route definitions
+ * Route-cache flags used by Router: cacheEnable and cacheExpire (seconds).
+ * When enabled, MeowBase::run() may reuse a cached Model for a hot URL instead of
+ * walking the RouteHandler chain. Route definitions themselves are registered in
+ * application code, not in this file.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
  */
-
 return [
     "cacheEnable" => true, 
     "cacheExpire" => 604800, // 7 days

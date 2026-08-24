@@ -1,18 +1,19 @@
 <?php
 /**
- * Cache configuration (merged into Config::$data['Cache']).
+ * 000-Cache.php - Cache configuration (merged into Config::$data['Cache'])
  *
- * adapter: files | array | memcached | redis
+ * Default CacheFactory settings: enable, lifeTime, adapter, siteID, and
+ * adapterList for files, array, memcached, and redis. The files adapter stores
+ * items under meowbase-data/cache/data. Array is per-request (optional LRU via
+ * maxItems). Memcached/Redis DSNs follow Symfony Cache adapters. siteID is applied
+ * as a tag so environments do not share entries. Missing extensions throw; there
+ * is no silent fallback.
  *
- * - array: in-memory ArrayAdapter (per-request; optional LRU via maxItems)
- * - redis: requires ext-redis or predis/predis
- *   DSN format follows Symfony RedisAdapter:
- *   https://symfony.com/doc/current/components/cache/adapters/redis_adapter.html
- * - memcached: requires ext-memcached (>= 2.2)
- *   DSN format follows Symfony MemcachedAdapter:
- *   https://symfony.com/doc/current/components/cache/adapters/memcached_adapter.html
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
  */
-
 use Paheon\MeowBase2\Cache\Cache;
 
 return [

@@ -1,5 +1,14 @@
 <?php
-
+/**
+ * ProfilerTest.php - PHPUnit tests for in-memory Profiler
+ *
+ * Covers record() tags, duration math, and report output.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 require_once __DIR__ . '/../meowbase/Profiler/ProfilerInterface.php';

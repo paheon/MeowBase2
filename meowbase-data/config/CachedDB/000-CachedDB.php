@@ -1,12 +1,17 @@
 <?php
 /**
- * CachedDB configuration (merged into Config::$data['CachedDB']).
+ * 000-CachedDB.php - CachedDB configuration (merged into Config::$data['CachedDB'])
  *
- * type: csv | mysql | pgsql
+ * Named connection presets used by CachedDBFactory. localDB defaults to CSV
+ * files under the db path. mysql and pgsql entries supply Medoo-style SQL settings
+ * (server, database, credentials, prefix, charset). Application code typically
+ * selects one named connection from this map rather than constructing engines
+ * by hand.
  *
- * - csv: CSV file
- * - mysql: MySQL database
- * - pgsql: PostgreSQL database
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
  */
 return [
     "localDB" => [

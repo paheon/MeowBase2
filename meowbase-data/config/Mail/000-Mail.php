@@ -1,4 +1,18 @@
 <?php
+/**
+ * 000-Mail.php - Mailer and MailBox configuration (merged into Config::$data['Mail'])
+ *
+ * Mailer section: transport mode (smtp / sendmail / mail), host, port,
+ * credentials, encryption, and async. When async is true, Mailer::send() queues
+ * mail.send via QueueDispatcher::fireAndForget instead of talking to SMTP in the
+ * request. MailBox section: default IMAP account, host, protocol, encryption,
+ * timeout, and Webklex PHPIMAP fetch options for inbound mail.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 return [
     "Mailer" => [
         'mode' => 'smtp',

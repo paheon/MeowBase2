@@ -1,6 +1,10 @@
 <?php
 /**
- * SocketQueueTransport - Client transport for the Socket queue broker
+ * SocketQueueTransport.php - TCP/Unix client for the socket broker
+ *
+ * QueueTransportInterface talking JSON lines to SocketQueueBroker. Supports
+ * notify (waitForNotify) for RPC. Pair with bin/queue.php --type=socket --broker
+ * on the server side.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

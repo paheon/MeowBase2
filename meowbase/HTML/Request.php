@@ -1,12 +1,16 @@
 <?php
 /**
- * Request.php - Obtain http request information
- * 
- * The class to obtain http request information from the server.
- * 
+ * Request.php - Normalize the current HTTP request
+ *
+ * Builds an $info array from getallheaders() and $_SERVER (scheme, host, method,
+ * protocol, URI, query, client IP, etc.). getPath() / getURL() / getQuery() feed
+ * Router and application code. Created by MeowBase when webAccess is on. Uses
+ * PropertyCtrl for controlled property access.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
+ * @package Paheon\MeowBase2\HTML
  */
 namespace Paheon\MeowBase2\HTML;
 

@@ -1,14 +1,15 @@
 <?php
 /**
- * User class
- * 
- * This class is used to handle password generation and verification.
- * 
- * @author Vincent Leung <vincent@paheon.com>
+ * Password.php - Generate, validate, and hash passwords
+ *
+ * Builds passwords from strength rules and verifies/hashes them for UserCtrl
+ * and application login flows. Keep hashing parameters consistent with User
+ * storage.
+ *
+ * @author Vincent Leung <meow@paheon.com>
  * @version 1.3.3
  * @license MIT
- * @package Paheon\MeowBase\Tools
- * 
+ * @package Paheon\MeowBase2\Tools
  */
 namespace Paheon\MeowBase2\Tools;
 use Paheon\MeowBase2\Trait\PropertyCtrl;

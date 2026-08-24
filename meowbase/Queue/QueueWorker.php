@@ -1,6 +1,11 @@
 <?php
 /**
- * QueueWorker - Consume and handle queue envelopes
+ * QueueWorker.php - Run handlers against received envelopes
+ *
+ * registerHandler() maps type to a QueueEnvelopeHandlerInterface or callable.
+ * run() loops receive -> processEnvelope -> respond. Handlers may also be resolved
+ * from the container. Logs via SysLog. Used by QueueCliRunner single-worker and
+ * ProcessPool children.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

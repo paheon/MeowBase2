@@ -1,12 +1,16 @@
 <?php
 /**
- * Request.php - Obtain http request information
- * 
- * The class to obtain http request information from the server.
- * 
+ * Router.php - First-match HTTP router to a Model
+ *
+ * Walks registered RouteHandler instances until one returns a Model (early
+ * exit). On miss or throw, RouteException supplies fallback models (404, error).
+ * Optional route cache (Config Router.cacheEnable) is checked from MeowBase::run()
+ * via getModelFromCache() before route(). Does not execute the model.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
+ * @package Paheon\MeowBase2\Router
  */
 namespace Paheon\MeowBase2\Router;
 

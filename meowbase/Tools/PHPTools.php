@@ -1,9 +1,10 @@
 <?php
 /**
- * PHPTools Class
- * 
- * This class stores some useful functions for PHP environment and performance.
- * 
+ * PHPTools.php - PHP environment introspection
+ *
+ * CLI vs web detection, disabled functions, session info, and class dump
+ * helpers. Used by bootstrap and diagnostics instead of ad-hoc sapi checks.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.3.3
  * @license MIT

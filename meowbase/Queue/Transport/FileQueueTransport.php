@@ -1,6 +1,10 @@
 <?php
 /**
- * FileQueueTransport - Directory-based queue (pending / processing / failed per channel)
+ * FileQueueTransport.php - Filesystem spool transport
+ *
+ * Stores envelopes as files under meowbase-data/spool/queue (configurable path).
+ * Cross-process and OS-agnostic. Optional apiKey seals data. Pair with
+ * bin/queue.php --type=file or ProcessPool workers.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

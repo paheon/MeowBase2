@@ -1,8 +1,10 @@
 <?php
 /**
- * MailBox Class
+ * MailBox.php - IMAP client over Webklex PHPIMAP
  *
- * MeowBase2 wrapper around Webklex PHP-IMAP ({@see ClientManager} / {@see Client}).
+ * Connects to one or more IMAP accounts, switches folders, and fetches/parses
+ * messages. Settings come from MailBoxFactory / Config Mail.MailBox. Use when the
+ * application must read inbound mail rather than only send.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

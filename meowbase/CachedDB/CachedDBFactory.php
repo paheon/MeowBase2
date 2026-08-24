@@ -1,13 +1,15 @@
 <?php
 /**
- * CachedDB Factory
+ * CachedDBFactory.php - Create CachedDBCSV or CachedDBSQL from config
  *
- * Builds {@see CachedDBInterface} implementations from {@see Config::$data} (CachedDB section).
+ * Picks csv vs mysql/pgsql from a named Config CachedDB connection, injects
+ * Cache and SysLog, and registers container bindings. Application code should
+ * resolve CachedDBInterface from the container rather than new-ing engines.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\CachedDB
  */
 namespace Paheon\MeowBase2\CachedDB;
 

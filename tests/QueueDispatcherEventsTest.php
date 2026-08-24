@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * QueueDispatcherEventsTest.php - PHPUnit tests for QueueDispatcher non-blocking replies
+ *
+ * Covers onResponse / onAnyResponse / tick, timeouts, and waitForNotify via
+ * FakeNotifyQueueTransport.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 require_once __DIR__ . '/FakeNotifyQueueTransport.php';

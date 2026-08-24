@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * ProcessPoolTest.php - PHPUnit tests for ProcessPool
+ *
+ * Covers spawn/reap, EXIT_HAD_WORK vs EXIT_IDLE scaling, workerMin/workerMax clamps, and
+ * pipe drain.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\ProcessPool\ProcessPool;

@@ -1,6 +1,10 @@
 <?php
 /**
- * QueueEnvelopeHandlerInterface - Handler contract for queue envelopes
+ * QueueEnvelopeHandlerInterface.php - Worker handler contract
+ *
+ * handle(QueueEnvelope): ?array. Return an array to send as a response envelope
+ * when expectResponse is true; return null for fire-and-forget. MailSendHandler
+ * is the built-in mail.send implementation.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

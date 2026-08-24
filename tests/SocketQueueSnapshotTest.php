@@ -1,5 +1,14 @@
 <?php
-
+/**
+ * SocketQueueSnapshotTest.php - PHPUnit tests for SocketQueueSnapshot
+ *
+ * Covers JSON write/read of pending envelopes used by the broker.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Queue\QueueEnvelope;

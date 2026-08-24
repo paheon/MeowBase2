@@ -1,4 +1,16 @@
 <?php
+/**
+ * QueueTransportApiKey.php - Read optional apiKey from driver config
+ *
+ * Helper used by file and keyed transports to pick apiKey from driverList.
+ * Empty key means envelopes are stored in cleartext data; non-empty enables
+ * QueueEnvelopeCrypto seal/open.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2\Queue\Transport
+ */
 declare(strict_types=1);
 
 namespace Paheon\MeowBase2\Queue\Transport;

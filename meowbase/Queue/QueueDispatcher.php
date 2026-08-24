@@ -1,6 +1,12 @@
 <?php
 /**
- * QueueDispatcher - Dispatch request envelopes and receive responses
+ * QueueDispatcher.php - Produce jobs and collect replies
+ *
+ * dispatch(), fireAndForget(), ask() / waitForResponse(), and non-blocking
+ * onResponse / onAnyResponse + tick(). Uses QueueTransportInterface request and
+ * response channels. Transports that implement QueueResponseNotifierInterface
+ * can waitForNotify() instead of polling. defaultRetry is applied to new
+ * envelopes. Uses ErrorCtrl and PropertyCtrl.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

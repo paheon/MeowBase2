@@ -1,13 +1,16 @@
 <?php
 /**
- * CachedDBCSV Class
+ * CachedDBCSV.php - CachedDB engine backed by CsvDB
  *
- * Cached CSV data access via {@see CsvDB}, implementing {@see CachedDBInterface}.
+ * Implements CachedDBInterface over a CSV file via CsvDB. Reads go through Cache
+ * (table tags); writes can auto-clear those tags. ORDER/LIMIT uses array_multisort
+ * and accepts string, list, or Medoo map ORDER forms. Suitable for small datasets
+ * without a SQL server; concurrent web writes should use CsvDB queue methods.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\CachedDB
  */
 namespace Paheon\MeowBase2\CachedDB;
 

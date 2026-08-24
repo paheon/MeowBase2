@@ -1,5 +1,14 @@
 <?php
-
+/**
+ * CachedDBFactoryTest.php - PHPUnit tests for CachedDBFactory
+ *
+ * Covers csv vs SQL engine selection from config and container bindings.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Cache\Cache;

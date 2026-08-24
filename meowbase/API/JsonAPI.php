@@ -1,13 +1,17 @@
 <?php
 /**
- * JsonAPI.php - JSON API Class
- * 
- * A class to handle JSON API requests and responses.
- * 
+ * JsonAPI.php - cURL client and JSON HTTP helper
+ *
+ * Thin wrapper around PHP cURL for calling HTTP JSON APIs and for serving JSON
+ * when MeowBase2 is the provider. Builds URL, method, headers, timeouts, and SSL
+ * options; splits raw body from response headers. response() sets
+ * Content-Type: application/json. Optional getUserApiKey() / compareApiKey() match
+ * incoming keys without a separate auth stack. Uses ErrorCtrl and PropertyCtrl.
+ *
  * @author Vincent Leung <meow@paheon.com>
- * @version 1.3.3
+ * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase\Tools
+ * @package Paheon\MeowBase2\API
  */
 namespace Paheon\MeowBase2\API;
 use Paheon\MeowBase2\Tools\Url;

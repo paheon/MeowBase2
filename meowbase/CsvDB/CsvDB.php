@@ -1,13 +1,17 @@
 <?php
 /**
- * CsvDB Class
- * 
- * This class is used to manage CSV data and provide database-like features.
- * 
+ * CsvDB.php - CSV file as an in-memory table
+ *
+ * Loads a CSV into rows with headers plus built-in csvRowID / csvCreate /
+ * csvUpdate. Search and Medoo-style orderBy (string, list, or field => ASC|DESC).
+ * Direct load/setRow/save is for single-process tools. Concurrent writers should
+ * queueAppend / queueUpdate / queueDelete then runQueue(), which takes an exclusive
+ * file lock, applies the batch, and rewrites the file.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\CsvDB
  */
 namespace Paheon\MeowBase2\CsvDB;
 use Paheon\MeowBase2\Trait\PropertyCtrl;

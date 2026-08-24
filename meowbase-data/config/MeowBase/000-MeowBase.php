@@ -1,9 +1,12 @@
 <?php 
 /**
- * MeowBase Default Configuration
- * 
- * This file is used to configure the MeowBase for the application.
- * 
+ * 000-MeowBase.php - MeowBase core configuration
+ *
+ * Application-wide defaults read during MeowBase bootstrap: debug, timeZone,
+ * sessionName, outputBuffer, htmlHeaderFlush, and default HTML response headers
+ * (Connection, X-Powered-By, X-Frame-Options). These values sit under
+ * Config::data['MeowBase'] after the numbered config files are merged.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT

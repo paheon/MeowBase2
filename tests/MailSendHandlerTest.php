@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * MailSendHandlerTest.php - PHPUnit tests for MailSendHandler
+ *
+ * Covers valid data.email payloads, missing payload errors, and sendFromPayload
+ * success/failure via ErrorCtrl.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Config;

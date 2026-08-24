@@ -1,13 +1,16 @@
 <?php
 /**
- * Cache Factory
+ * CacheFactory.php - Build Cache from Config or container
  *
- * PHP-DI factory wiring {@see Cache} and {@see TagAwareAdapter} from {@see Config::$data} (Cache section) at resolve time.
+ * Creates the Symfony adapter selected by Config Cache.adapter, wraps it in
+ * Cache, and registers PHP-DI definitions. Validates adapter-specific options
+ * (files path, memcached/redis DSN). Throws InvalidArgumentException when an
+ * extension or DSN is missing - no silent fallback.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\Cache
  */
 namespace Paheon\MeowBase2\Cache;
 

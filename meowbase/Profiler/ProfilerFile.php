@@ -1,15 +1,15 @@
 <?php
 /**
- * File-based Profiler Class
+ * ProfilerFile.php - File-backed profiler
  *
- * This class is a profiler for measuring the performance of the application.
- * All data will be stored in file to save memory but the file writing time will affect the time critical application.
- * For general application, please use the Profiler class instead.
+ * Writes records as they happen to recordFile and can emit reportFile. For long
+ * or memory-heavy runs where an in-memory log would grow too large. File I/O
+ * slightly affects measured times.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\Profiler
  */
 namespace Paheon\MeowBase2\Profiler;
 

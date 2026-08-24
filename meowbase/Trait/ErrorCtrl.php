@@ -1,13 +1,15 @@
 <?php
 /**
- * ErrorCtrl.php - MeowBase2 Component Error Control Trait
- * 
- * This trait is used to manage the error and exception control for other classes.
- * 
+ * ErrorCtrl.php - lastError plus optional throwException
+ *
+ * Stores lastError, optional useException, and exceptionClass. throwException()
+ * throws only when useException is true, using the configured class. Queue, Mail,
+ * Router, and UserCtrl use this instead of ad-hoc throws.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2\Class
+ * @package Paheon\MeowBase2\Trait
  */
 namespace Paheon\MeowBase2\Trait;
 

@@ -1,25 +1,26 @@
 <?php
 /**
- * Queue configuration (merged into Config::$data['Queue']).
+ * 000-Queue.php - Queue configuration (merged into Config::$data['Queue'])
  *
- * driver: memory | file | shm | memcached | redis | socket
+ * QueueFactory defaults: enable, driver, defaultRetry, workerMin/workerMax
+ * (and legacy workers alias), idleSleep, and per-driver driverList.
+ * Drivers: memory (in-process tests), file (filesystem spool), shm (APCu; CLI
+ * needs apc.enable_cli=1), memcached, redis, socket (TCP/Unix broker with optional
+ * JSON snapshot persistMode/persistPath). Queue prefixes/db indexes must stay
+ * distinct from Cache. Optional apiKey seals envelope data with AES-256-GCM.
+ * Missing extension or invalid DSN throws InvalidArgumentException - no silent
+ * fallback to file/memory.
  *
- * - memory: in-process arrays (tests / same-process only)
- * - file: filesystem spool (cross-process; FileQueue CLI)
- * - shm: APCu shared memory (same machine; requires ext-apcu; CLI workers need apc.enable_cli=1)
- * - memcached: requires ext-memcached; DSN shape matches Symfony MemcachedAdapter
- * - redis: requires ext-redis or predis/predis; DSN shape matches Symfony RedisAdapter
- * - socket: TCP/Unix broker; optional JSON snapshot via persistMode/persistPath
- *
- * Queue driverList is independent from Cache config. Use a distinct prefix / Redis dbindex from Cache.
- * Missing extension or invalid DSN throws InvalidArgumentException (no silent fallback to file/memory).
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
  */
-
 use Paheon\MeowBase2\Queue\QueueFactory;
 
 return [
     'enable' => true,
-    'driver' => QueueFactory::DRIVER_MEMORY,
+    'driver' => QueueFactory::DRIVER_SOCKET,
     'defaultRetry' => 0,
     'workerMin' => 1,
     'workerMax' => 10,

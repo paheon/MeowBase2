@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * CachedDBCSVTest.php - PHPUnit tests for CachedDBCSV
+ *
+ * Covers Medoo-style select/get/has/count, ORDER/LIMIT, cache-aside hits, and autoClear of
+ * table tags on writes.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Cache\Cache;

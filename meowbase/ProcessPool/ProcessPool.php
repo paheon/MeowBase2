@@ -1,25 +1,17 @@
 <?php
 /**
- * ProcessPool - OS-agnostic supervisor for N independent PHP worker processes
+ * ProcessPool.php - OS-agnostic PHP child-process supervisor
  *
- * Generic (not queue-specific): it only assumes the child is invoked with a
- * worker flag (default: --single) and exits with a contract exit code that the
- * pool can use for burst scaling.
+ * Generic pool: children are launched with a worker flag (default --single) and
+ * report load via exit codes. Keeps workerMin standby workers; EXIT_HAD_WORK (0)
+ * grows toward workerMax, EXIT_IDLE (10) shrinks. Idle pools periodically probe
+ * with one burst worker. Pipes are always drained; logChildOutput can log
+ * stdout/stderr on exit. Does not embed a queue implementation.
  *
- * Scaling algorithm:
- * - Maintain `workerMin` standby workers (long-lived; pool will spawn them as needed).
- * - When a burst worker exits with EXIT_HAD_WORK (0), expand desired
- *   worker count by +1 up to `workerMax`.
- * - When a burst worker exits with any other code (including EXIT_IDLE), shrink
- *   desired worker count by -1 down to `workerMin`.
- * - The pool never exceeds `workerMax`, and it naturally falls back to
- *   `workerMin` when bursts stop producing work.
- *
- * Child contract (for burst scaling):
- * - Exit with ProcessPool::EXIT_HAD_WORK (0) when at least one job was processed.
- * - Exit with ProcessPool::EXIT_IDLE (10) when no jobs were processed.
- *
- * Optional child stdout/stderr logging is controlled by $logChildOutput.
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2\ProcessPool
  */
 declare(strict_types=1);
 

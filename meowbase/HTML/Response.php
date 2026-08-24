@@ -1,12 +1,16 @@
 <?php
 /**
- * Respond.php - Give out respond
- * 
- * The class to give out respond to the client.
- * 
+ * Response.php - Prepare and send the HTTP response
+ *
+ * Sets status, content type, headers, and body for HTML, JSON, file download, or
+ * redirect, then send() delivers them. Created by MeowBase in web mode.
+ * MeowBase::run() does not call send() - application code or onBeforeResponse
+ * must. Uses PropertyCtrl and ErrorCtrl.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
+ * @package Paheon\MeowBase2\HTML
  */
 namespace Paheon\MeowBase2\HTML;
 

@@ -1,6 +1,12 @@
 <?php
 /**
- * MailSendHandler - Queue handler for fire-and-forget mail.send jobs
+ * MailSendHandler.php - Queue handler for mail.send jobs
+ *
+ * Implements QueueEnvelopeHandlerInterface. Expects envelope data.email array,
+ * builds a Mailer from Config (synchronous send), and calls sendFromPayload().
+ * Registered by QueueFactory::createWorker so bin/smtpQueue.php and generic
+ * queue workers can deliver async mail. Returns ['sent' => true] on success;
+ * throws via ErrorCtrl on invalid payload or send failure.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

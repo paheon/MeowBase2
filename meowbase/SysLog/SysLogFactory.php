@@ -1,13 +1,15 @@
 <?php
 /**
- * SysLog Factory
+ * SysLogFactory.php - Build SysLog from Config
  *
- * PHP-DI factory wiring {@see SysLog} from {@see Config::$data} (Log section) at resolve time.
+ * Reads the Log/SysLog section (path, level, enable, trace flags) and registers
+ * SysLog in the container. Application code should not construct SysLog by hand
+ * in normal use.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\SysLog
  */
 namespace Paheon\MeowBase2\SysLog;
 

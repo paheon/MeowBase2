@@ -1,13 +1,18 @@
 <?php
 /**
-* index.php - MeowBase2 Framework Web Entry Point
-* 
-* The web entry point to run the MeowBase2 Framework application.
-* 
-* @author Vincent Leung <meow@paheon.com>
-* @version 1.0.0
-* @license MIT
-*/
+ * index.php - MeowBase2 web front controller
+ *
+ * Browser entry point for a MeowBase2 application. It loads Composer autoload,
+ * constructs the PHP-DI Container, resolves MeowBase, and calls run() so routing
+ * events fire. MeowBase::run() does not execute the matched Model or send Response
+ * automatically - the application (or an event such as onBeforeRunModel /
+ * onBeforeResponse) must do that. CLI scripts should not use this file.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Cache\Cache;

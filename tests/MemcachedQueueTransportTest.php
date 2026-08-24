@@ -1,5 +1,14 @@
 <?php
-
+/**
+ * MemcachedQueueTransportTest.php - PHPUnit tests for Memcached queue transport
+ *
+ * Skipped without ext-memcached. Covers keyed transport behaviour against a local daemon.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Queue\Transport\MemcachedQueueTransport;

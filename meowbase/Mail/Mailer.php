@@ -1,9 +1,13 @@
 <?php
 /**
- * Mailer Class
- * 
- * This class is used to send emails with PHPMailer.
- * 
+ * Mailer.php - PHPMailer wrapper for outbound mail
+ *
+ * Configures SMTP / Sendmail / mail(), addresses, subject, HTML/alt body, and
+ * attachments. send() delivers immediately unless async is set: then it
+ * fireAndForget()s a mail.send envelope via QueueDispatcher. loadFromPayload /
+ * sendFromPayload rebuild a message from queued data (MailSendHandler).
+ * emailValidate / getValidAddr check addresses. Uses ErrorCtrl.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 2.0.0
  * @license MIT

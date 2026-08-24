@@ -1,6 +1,9 @@
 <?php
 /**
- * MemcachedQueueStore.php - Memcached-backed key store using JSON arrays for lists
+ * MemcachedQueueStore.php - Memcached implementation of QueueKeyStoreInterface
+ *
+ * ext-memcached backed get/set/list/lock used by MemcachedQueueTransport.
+ * DSN/servers come from Queue driverList, independent of Cache config.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

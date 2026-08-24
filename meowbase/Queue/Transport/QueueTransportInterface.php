@@ -1,8 +1,11 @@
 <?php
 /**
- * QueueTransportInterface - Pluggable queue backend
+ * QueueTransportInterface.php - Queue transport contract (request/response channels)
  *
- * Implementations: Memory, File, Apcu (shm), Memcached, Redis.
+ * init(), detect(), dispatch(), receive(), receiveById(), ack(), nack(), fail().
+ * CHANNEL_REQUEST vs CHANNEL_RESPONSE keep RPC replies off the work queue.
+ * Implemented by Memory, File, AbstractKeyedQueueTransport subclasses, and
+ * SocketQueueTransport.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

@@ -1,6 +1,10 @@
 <?php
 /**
- * RedisQueueTransport.php - Redis-backed cross-process queue (driver: redis)
+ * RedisQueueTransport.php - Queue transport over Redis with notify
+ *
+ * AbstractKeyedQueueTransport + RedisQueueStore. Implements
+ * QueueResponseNotifierInterface so ask()/waitForResponse can wait on pub/sub
+ * or equivalent instead of only polling.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

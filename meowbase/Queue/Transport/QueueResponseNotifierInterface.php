@@ -1,6 +1,10 @@
 <?php
 /**
- * QueueResponseNotifierInterface - Optional wake-up for pending Dispatcher responses
+ * QueueResponseNotifierInterface.php - Optional wait-for-id notification
+ *
+ * supportsNotify() and waitForNotify(ids, timeout). Socket and Redis transports
+ * implement this so QueueDispatcher::ask() can block on a push instead of polling
+ * receiveById().
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

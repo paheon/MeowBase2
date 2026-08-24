@@ -1,6 +1,10 @@
 <?php
 /**
- * SocketQueueSnapshot - File snapshot load/save for SocketQueueBroker
+ * SocketQueueSnapshot.php - Persist/restore broker queue state
+ *
+ * JSON snapshot of pending envelopes for SocketQueueBroker. persistMode
+ * shutdown writes on exit; mutation writes after each change. Used so a broker
+ * restart does not drop in-flight jobs when configured.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

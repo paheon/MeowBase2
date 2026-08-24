@@ -1,5 +1,14 @@
 <?php
-
+/**
+ * SysLogTest.php - PHPUnit tests for SysLog
+ *
+ * Covers PSR-3 methods vs sysLog tracing, thresholds, and file output.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\SysLog\SysLog;

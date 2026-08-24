@@ -1,6 +1,9 @@
 <?php
 /**
- * SocketQueueProtocol - Newline-delimited JSON framing for Socket queue broker
+ * SocketQueueProtocol.php - JSON-line protocol for socket queue
+ *
+ * Encode/decode frames between SocketQueueTransport and SocketQueueBroker
+ * (dispatch, receive, ack, nack, fail, notify, ping).
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

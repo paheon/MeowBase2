@@ -1,8 +1,10 @@
 <?php
 /**
- * User storage class
+ * User.php - User records on CachedDB
  *
- * User CRUD backed by an injected {@see CachedDBInterface} (SQL or CSV).
+ * CRUD and field mapping for the User table (SQL or CSV via CachedDBInterface).
+ * Used by UserManager for login identity. Uses UserCtrlTrait for DB error
+ * propagation.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 2.0.0

@@ -1,4 +1,0 @@
-﻿csvRowID,csvCreate,csvUpdate,name,age,email,status
-0,"2026-07-29 08:26:15","2026-07-29 08:26:15","John Doe",18,john@example.com,active
-1,"2026-07-29 08:26:15","2026-07-29 08:26:15","Jane Smith",25,jane@mydomain.com,active
-2,"2026-07-29 08:26:15","2026-07-29 08:26:15","Alice Brown",28,alice@example.com,active

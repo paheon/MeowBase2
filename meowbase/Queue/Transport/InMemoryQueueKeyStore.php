@@ -1,6 +1,9 @@
 <?php
 /**
- * InMemoryQueueKeyStore.php - In-memory key store for keyed queue transport tests
+ * InMemoryQueueKeyStore.php - Array-backed QueueKeyStoreInterface
+ *
+ * Used by tests and as a reference implementation of list/lock semantics
+ * without APCu, Memcached, or Redis.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

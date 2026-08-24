@@ -1,6 +1,9 @@
 <?php
 /**
- * RedisQueueStore.php - Redis-backed key store using native LIST operations
+ * RedisQueueStore.php - Redis implementation of QueueKeyStoreInterface
+ *
+ * ext-redis or Predis lists/locks for RedisQueueTransport. Use a distinct
+ * prefix/dbindex from Cache.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

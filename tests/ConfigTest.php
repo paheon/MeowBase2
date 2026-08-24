@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * ConfigTest.php - PHPUnit tests for Config
+ *
+ * Covers PathConfig, merging numbered PHP configs, slash-path access, and
+ * initialize/loadConfig order.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 require_once __DIR__ . '/../meowbase/Class/PropertyCtrl.php';

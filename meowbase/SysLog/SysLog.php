@@ -1,13 +1,16 @@
 <?php
 /**
- * SysLog Class
- * 
- * This class is used to manage the system logger.
- * 
+ * SysLog.php - PSR-3 logger with optional backtraces
+ *
+ * Katzgrau KLogger plus sysLog / sysLogContext / log that can prepend or append
+ * stack data (backTrace / fullStack config). Standard emergency...debug methods log
+ * without a trace. setThreshold() keeps noise off disk. Live instance is
+ * $meow->log after bootstrap.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\SysLog
  */
 namespace Paheon\MeowBase2\SysLog;
 

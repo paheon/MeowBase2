@@ -1,8 +1,15 @@
 <?php
 /**
- * QueueProcessPool (deprecated) - compatibility wrapper.
+ * QueueProcessPool.php - Deprecated alias of ProcessPool
  *
- * The generic worker pool now lives at `Paheon\MeowBase2\ProcessPool\ProcessPool`.
+ * Compatibility subclass of Paheon\MeowBase2\ProcessPool\ProcessPool.
+ * New code should construct ProcessPool directly. Kept so older queue CLI wiring
+ * and tests still resolve the old class name.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2\Queue
  */
 declare(strict_types=1);
 

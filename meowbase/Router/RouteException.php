@@ -1,12 +1,14 @@
 <?php
 /**
- * RouteException.php - RouteException handler (Default Exception Handler)
- * 
- * Handle all cases which do not handled by normal route handler. It is a abstract class for all route exception handlers.
- * 
+ * RouteException.php - Fallback models when routing fails
+ *
+ * Maps routing failures (no match, handler exception) to 404 or error Models
+ * so the application still has something on $meow->model.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
+ * @package Paheon\MeowBase2\Router
  */
 namespace Paheon\MeowBase2\Router;
 

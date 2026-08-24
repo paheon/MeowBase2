@@ -1,15 +1,18 @@
 <?php
 /**
- * demo.php - MeowBase2 Framework Introduction & Showcase
+ * demo.php - MeowBase2 interactive showcase
  *
- * Walkthrough guide for MeowBase2 components in a recommended learning order.
- * Each section explains purpose, how it works, sample code, and before/after behavior.
+ * A long-form walkthrough of MeowBase2 modules in a recommended learning order
+ * (Core, Config, Cache, CachedDB, CsvDB, Queue, Mail, Router, and others). Each
+ * section shows purpose, sample code, and before/after behaviour. Intended for CLI
+ * or a local PHP server as a living example, not as production bootstrap. Keep
+ * this file in sync when public APIs change.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 5.0.0
+ * @version 1.0.0
  * @license MIT
+ * @package Paheon\MeowBase2
  */
-
 use Paheon\MeowBase2\Cache\Cache;
 use Paheon\MeowBase2\Cache\CacheFactory;
 use Paheon\MeowBase2\CachedDB\CachedDBFactory;

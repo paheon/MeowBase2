@@ -1,5 +1,14 @@
 <?php
-
+/**
+ * MailBoxFactoryTest.php - PHPUnit tests for MailBoxFactory
+ *
+ * Covers Config -> Webklex option mapping and container definitions.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Mail\MailBox;

@@ -1,8 +1,10 @@
 <?php
 /**
- * EventList.php - MeowBase2 Component Event List Trait
+ * EventList.php - Synchronous named events
  *
- * Register, trigger and unregister named event callbacks on a host object.
+ * registerEvent(), triggerEvent(), unregisterEvent(). Lifecycle hooks
+ * (onBeforeRouting, onModelRunBegin, ...) are this trait on MeowBase and Model.
+ * Callbacks run in-process in registration order.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

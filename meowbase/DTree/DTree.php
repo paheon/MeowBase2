@@ -1,13 +1,17 @@
 <?php
 /**
- * DTree class
- * 
- * This class is used to manage a tree structure.
- * 
+ * DTree.php - In-memory hierarchical tree
+ *
+ * Nodes hold parent/child links and arbitrary data. Paths use '/' (absolute from
+ * root, relative from the current node). Supports insert, move, copy, and
+ * serialization with optional HMAC so session/cookie payloads cannot be tampered
+ * with unnoticed. Prefer a flat array for lists; use DTree when navigation and
+ * ordered traversal matter.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.3.3
  * @license MIT
- * @package Paheon\MeowBase\Tools
+ * @package Paheon\MeowBase2\DTree
  */
 namespace Paheon\MeowBase2\DTree;
 

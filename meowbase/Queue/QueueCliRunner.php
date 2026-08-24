@@ -1,6 +1,13 @@
 <?php
 /**
- * QueueCliRunner - Shared CLI supervisor / single-worker loop for queue drivers
+ * QueueCliRunner.php - Shared CLI for queue workers and socket broker
+ *
+ * Entry used by bin/queue.php and bin/smtpQueue.php. Parses getopt flags
+ * (--type, --once, --max, --sleep, --single, --workers, --workerMax, --broker).
+ * Resolves driver (required unless smtpQueue allows Config default), then either
+ * runs SocketQueueBroker, a ProcessPool of --single children, or a single
+ * QueueWorker loop. Exits with ProcessPool codes (had-work vs idle) so the pool
+ * can scale.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

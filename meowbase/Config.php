@@ -1,11 +1,15 @@
 <?php
 /**
- * Config Class
- * 
- * This class is used to manage the configuration for the application.
- * 
+ * Config.php - Scan, merge, and expose meowbase-data configuration
+ *
+ * Reads PathConfig.php, defines MEOWBASE_DATA_PATH / MEOWBASE_CONFIG_PATH, and
+ * merges numbered PHP files from meowbase-data/config/* into $data (slash-path
+ * access via PropertyCtrl). Optional compiled cache under cache/config. initialize()
+ * must run before loadConfig(). This is the single source of settings for factories
+ * (Cache, Queue, Mail, Profiler, SysLog, Router, CachedDB).
+ *
  * @author Vincent Leung <meow@paheon.com>
- * @version 2.0.0
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2
  */

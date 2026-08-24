@@ -1,13 +1,15 @@
 <?php
 /**
- * Profiler Factory
+ * ProfilerFactory.php - Build Profiler or ProfilerFile from Config
  *
- * Centralized PHP-DI factory for profiler implementations.
+ * Reads Config Profiler.driver (memory|file), enable, and file paths; registers
+ * ProfilerInterface in the container. Application code should resolve the
+ * interface, not a concrete class.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\Profiler
  */
 namespace Paheon\MeowBase2\Profiler;
 

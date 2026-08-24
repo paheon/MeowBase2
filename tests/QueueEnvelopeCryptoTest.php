@@ -1,4 +1,14 @@
 <?php
+/**
+ * QueueEnvelopeCryptoTest.php - PHPUnit tests for QueueEnvelopeCrypto
+ *
+ * Covers seal/open round-trip, isEncrypted detection, and bad-key failures.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Queue\QueueEnvelopeCrypto;

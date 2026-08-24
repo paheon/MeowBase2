@@ -1,6 +1,9 @@
 <?php
 /**
- * ApcuQueueTransport.php - APCu-backed cross-process queue (driver: shm)
+ * ApcuQueueTransport.php - Queue transport over APCu (driver shm)
+ *
+ * AbstractKeyedQueueTransport + ApcuQueueStore. Config driver is shm; CLI alias
+ * --type=apcu is accepted by QueueFactory::resolveDriverType().
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

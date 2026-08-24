@@ -1,6 +1,10 @@
 <?php
 /**
- * QueueDsn.php - Redis/Memcached DSN builders for queue drivers (Cache-like shape, Queue-owned config)
+ * QueueDsn.php - Parse Memcached/Redis DSN strings
+ *
+ * Normalizes Symfony-style DSNs and server arrays for queue stores so Queue
+ * config can share the same DSN shape as Cache without coupling the two
+ * driverLists.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

@@ -1,13 +1,15 @@
 <?php
 /**
- * Url Class
- * 
- * This class is used to manage URLs.
- * 
+ * Url.php - Parse and compose URLs
+ *
+ * Parse/compose URL parts and convert relative paths to absolute against a home
+ * URL (and the reverse). Used by Request and JsonAPI so routing and HTTP clients
+ * share the same rules.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.3.3
  * @license MIT
- * @package Paheon\MeowBase\Tools
+ * @package Paheon\MeowBase2\Tools
  */
 namespace Paheon\MeowBase2\Tools;
 

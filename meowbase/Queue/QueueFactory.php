@@ -1,6 +1,12 @@
 <?php
 /**
- * QueueFactory - Build queue transport / dispatcher / receiver / worker from config
+ * QueueFactory.php - Build transport, dispatcher, receiver, and worker
+ *
+ * resolveDriverType() maps aliases (apcu -> shm). createTransport() instantiates
+ * Memory, File, APCu, Memcached, Redis, or Socket transports from Config
+ * Queue.driverList. createWorker() builds QueueWorker and registers
+ * MailSendHandler. Container bindings expose dispatcher/receiver/worker.
+ * Missing extension or invalid DSN throws - no silent fallback.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

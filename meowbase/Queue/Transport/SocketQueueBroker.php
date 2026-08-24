@@ -1,6 +1,10 @@
 <?php
 /**
- * SocketQueueBroker - In-memory queue broker over TCP or Unix domain sockets
+ * SocketQueueBroker.php - In-process socket queue broker
+ *
+ * Listens on TCP or Unix socket, multiplexes clients, and holds request/response
+ * queues in memory. Optional snapshot persistMode (shutdown|mutation) and
+ * persistPath JSON via SocketQueueSnapshot. Run via QueueCliRunner --broker.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

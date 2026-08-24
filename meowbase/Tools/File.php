@@ -1,14 +1,17 @@
 <?php
 /**
- * File and URL Class
- * 
- * File operation support Class with zip support.
- * 
+ * File.php - Filesystem helpers under an optional home path
+ *
+ * trimPath, isAbsolutePath, genFile with substitutions, getFilePath/Name/Ext,
+ * removeAll (recursive), uniqueFile / tempFile, zip and unzip (including from
+ * string). setHome() scopes relative operations. Independent utility - not a
+ * pipeline.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
- */ 
+ * @package Paheon\MeowBase2\Tools
+ */
 namespace Paheon\MeowBase2\Tools;
 
 use Paheon\MeowBase2\Trait\ErrorCtrl;

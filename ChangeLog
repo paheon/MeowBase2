@@ -1,30 +1,3 @@
-v2.0.0
-- First version of Meowbase 2
-- Queue: QueueOrder envelope, QueueManager/Worker dispatch-consume, Memory + File transports (extensible)
-- QueueManager: rename generateId to genID; use RFC 4122 UUID v4
-- Queue: replace QueueManager with QueueDispatcher + QueueReceiver (request/response channels)
-- QueueTransport: init(), channel param, receiveById(); Memory/File dual-channel
-- Queue handlers return ?array; envelope id must be RFC 4122 UUID
-- Queue: expectResponse stamp (default true); fireAndForget; ask/waitForResponse
-- QueueDispatcher: rename dispatchFireAndForget → fireAndForget
-- QueueDispatcher: onResponse/onAnyResponse/tick non-blocking replies; waitForResponse/ask use the same path; Socket/Redis optional waitForNotify
-- Queue: add shm (APCu), memcached, redis cross-process transports via AbstractKeyedQueueTransport
-- Queue: move all transport classes under Queue\Transport namespace (meowbase/Queue/Transport/)
-- Queue: add Socket transport (broker + client) and QueueCliRunner shared CLI
-- QueueFactory: DRIVER_SOCKET; bin/ApcuQueue, MemcachedQueue, RedisQueue, SocketQueue CLIs
-- Socket broker: configurable snapshot persistence (persistMode shutdown|mutation, persistPath JSON)
-- QueueCliRunner: child mode flag is --single only (removed --worker alias)
-- user-guide Mail: async mail via Queue mail.send fire-and-forget; MailSendHandler; removed sendAsync JSON spool
-- Mailer: async send() uses QueueDispatcher::fireAndForget; MailSendHandler worker delivery
-- MailerFactory: inject QueueDispatcher; registerQueueHandlers on QueueFactory::createWorker
-- demo.php 20.8: truncate CLI fatal dumps in output (avoid Xdebug backTrace walls)
-- QueueFactory: DRIVER_SHM, DRIVER_MEMCACHED, DRIVER_REDIS implementations
-- QueueReceiver: skip respondEnvelope when expectResponse is false
-- QueueProcessPool + FileQueue --workers / --worker for OS-agnostic worker pool
-- Rename Tools\PHP class to Tools\PHPTools
-- PropertyCtrl: opSuccess flag drives massGetter/massSetter (replaces lastError checks)
-- CsvDB: orderBy(string|array) Medoo-style ORDER (string, list, or field => ASC|DESC map); sorts keyList via array_multisort
-- CsvDB: rename sortByRowID to orderByRowID
-- CachedDBCSV: ORDER/LIMIT uses array_multisort; supports string, list, and Medoo map ORDER forms
-- Queue CLI: unify bin/*Queue.php into bin/queue.php --type=…; add bin/smtpQueue.php for mail.send
-- Queue: migrate throws to ErrorCtrl (lastError / exceptionClass / throwException)
+
+v1.0.0 
+- First Release

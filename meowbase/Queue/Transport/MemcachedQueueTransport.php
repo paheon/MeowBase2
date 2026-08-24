@@ -1,6 +1,9 @@
 <?php
 /**
- * MemcachedQueueTransport.php - Memcached-backed cross-process queue (driver: memcached)
+ * MemcachedQueueTransport.php - Queue transport over Memcached
+ *
+ * AbstractKeyedQueueTransport + MemcachedQueueStore for cross-process jobs
+ * when a Memcached cluster is available.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

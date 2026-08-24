@@ -1,8 +1,10 @@
 <?php
 /**
- * MailBox Factory
+ * MailBoxFactory.php - Build MailBox from Config
  *
- * PHP-DI factory wiring {@see MailBox} from {@see Config::$data} (Mail/MailBox section) at resolve time.
+ * Maps Config Mail.MailBox into Webklex PHPIMAP options (host, port, encryption,
+ * credentials, fetch flags) and registers container bindings. createFromConfig()
+ * is the usual entry for application and tests.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

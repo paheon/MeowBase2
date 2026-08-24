@@ -1,6 +1,10 @@
 <?php
 /**
- * QueueReceiver - Receive request envelopes, run worker, dispatch responses
+ * QueueReceiver.php - Consume request envelopes and optionally reply
+ *
+ * receive() / receiveById() from the request channel, then ack / nack / fail.
+ * After QueueWorker runs a handler, respondEnvelope() writes the response channel
+ * unless expectResponse is false (fire-and-forget).
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

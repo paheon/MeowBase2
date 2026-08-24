@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * RedisQueueTransportTest.php - PHPUnit tests for Redis queue transport
+ *
+ * Skipped without Redis. Covers keyed FIFO plus waitForNotify (see
+ * fixtures/redis_wait_notify.php).
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Queue\QueueDispatcher;

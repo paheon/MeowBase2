@@ -1,4 +1,16 @@
 <?php
+/**
+ * QueueEnvelopeCrypto.php - AES-256-GCM seal/open for envelope data
+ *
+ * When Queue driver apiKey is set, transports seal() payload arrays before
+ * persist and open() on receive. isEncrypted() detects the sealed shape.
+ * Routing fields (id, type, service, stamps) remain unencrypted.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2\Queue
+ */
 declare(strict_types=1);
 
 namespace Paheon\MeowBase2\Queue;

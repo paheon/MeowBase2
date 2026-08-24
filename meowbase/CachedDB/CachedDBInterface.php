@@ -1,13 +1,16 @@
 <?php
 /**
- * CachedDBInterface Interface
- * 
- * This interface is used to define the methods for the CachedDB class.
- * 
+ * CachedDBInterface.php - Medoo-style query contract for CachedDB engines
+ *
+ * Shared read/write API implemented by CachedDBCSV and CachedDBSQL: select, get,
+ * has, count, insert, update, delete, and cache-key helpers. Reads build a
+ * deterministic cache key; mutations with autoClear drop table-tagged cache
+ * entries so callers do not serve stale data.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\CachedDB
  */
 namespace Paheon\MeowBase2\CachedDB;
 

@@ -1,14 +1,19 @@
 <?php
 /**
- * MeowBase.php - MeowBase2 Main Class
- * 
- * This class is the entry point for MeowBase2 framework. Every components will be loaded through this class.
- * 
+ * MeowBase.php - Framework hub: bootstrap, events, and web lifecycle
+ *
+ * Central object after Container resolution. Constructor loads Config, attaches
+ * SysLog and Profiler, and (when webAccess is true) creates Request, Router, and
+ * Response. CLI defaults webAccess to false. run() starts output buffering, fires
+ * onBeforeRouting, resolves a Model (route cache then Router::route()), then fires
+ * onBeforeRunModel / onBeforeResponse. It does not call model->run() or
+ * response->send() - those remain application decisions. Uses PropertyCtrl,
+ * ErrorCtrl, and EventList. clearAllCache() drops MeowBase and Router cache tags.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2
- * 
  */
 namespace Paheon\MeowBase2;
 use Paheon\MeowBase2\Config;

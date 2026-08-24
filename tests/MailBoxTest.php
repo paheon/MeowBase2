@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * MailBoxTest.php - PHPUnit tests for MailBox
+ *
+ * Covers account/folder switching and IMAP helpers with test doubles or skipped live
+ * servers.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Mail\MailBox;

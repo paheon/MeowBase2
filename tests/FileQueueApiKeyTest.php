@@ -1,4 +1,15 @@
 <?php
+/**
+ * FileQueueApiKeyTest.php - PHPUnit tests for FileQueueTransport apiKey
+ *
+ * Asserts envelope data is sealed on disk with AES-256-GCM and opened on receive; routing
+ * metadata stays cleartext.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Queue\QueueEnvelope;

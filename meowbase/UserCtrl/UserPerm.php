@@ -1,9 +1,10 @@
 <?php
 /**
- * User permission storage class
+ * UserPerm.php - User and group permissions on CachedDB
  *
- * User and group permission CRUD backed by injected {@see CachedDBInterface} instances.
- * For CSV engine, pass a separate group-perm DB when tables use different files.
+ * get/set/del for per-user and per-group item permissions. UserManager RBAC
+ * reads both so callers do not care whether a grant came from the user or a
+ * group.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 2.0.0

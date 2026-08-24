@@ -1,16 +1,16 @@
 <?php
 /**
- * Memory Profiler Class
- * 
- * This class is a memory profiler for measuring the performance of the application.
- * All data will store in memory and good for time critical application. 
- * For very large scale and memory consuming application, please use the ProfilerFile class.
- * 
+ * Profiler.php - In-memory profiler
+ *
+ * Default ProfilerInterface: keeps records in memory (low overhead). Typical use
+ * is a start timestamp in index.php or demo.php, tags around expensive work, then
+ * a report at the end of the request. Prefer ProfilerFile for long runs.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
- */ 
+ * @package Paheon\MeowBase2\Profiler
+ */
 namespace Paheon\MeowBase2\Profiler;
 
 class Profiler implements ProfilerInterface {

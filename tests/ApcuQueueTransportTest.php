@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * ApcuQueueTransportTest.php - PHPUnit tests for APCu (shm) queue transport
+ *
+ * Requires ext-apcu. Covers dispatch/receive/ack across processes in CLI with
+ * apc.enable_cli, plus apiKey sealing when configured.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Queue\Transport\ApcuQueueTransport;

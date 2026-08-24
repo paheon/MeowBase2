@@ -1,5 +1,14 @@
 <?php
-
+/**
+ * SocketQueueApiKeyTest.php - PHPUnit tests for socket transport apiKey
+ *
+ * Covers sealed payloads through broker + client when apiKey is set.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Queue\QueueEnvelope;

@@ -1,9 +1,9 @@
 <?php
 /**
- * User group storage class
+ * UserGroup.php - User-group records on CachedDB
  *
- * Group and membership CRUD backed by injected {@see CachedDBInterface} instances.
- * For CSV engine, pass a separate link DB when groups and links use different files.
+ * CRUD for groups that UserManager attaches to users. Permissions may also come
+ * from groups via UserPerm.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 2.0.0

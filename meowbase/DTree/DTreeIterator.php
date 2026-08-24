@@ -1,13 +1,15 @@
 <?php
 /**
- * DTreeIterator Class
- * 
- * This class is used to iterate through a DTree structure.
- * 
+ * DTreeIterator.php - DFS/BFS iterator over a DTree
+ *
+ * Implements Iterator for DTree. global=true walks the whole tree; otherwise
+ * walks the subtree of the current node. deepFirst=true is DFS; false is BFS.
+ * Used by foreach and by DTree helpers that need a stable walk order.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.3.3
  * @license MIT
- * @package Paheon\MeowBase\Tools
+ * @package Paheon\MeowBase2\DTree
  */
 namespace Paheon\MeowBase2\DTree;
 

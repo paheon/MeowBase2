@@ -1,6 +1,9 @@
 <?php
 /**
- * ApcuQueueStore.php - APCu-backed key store for cross-process queue sharing (same host)
+ * ApcuQueueStore.php - APCu implementation of QueueKeyStoreInterface
+ *
+ * Shared-memory lists and locks for AbstractKeyedQueueTransport. CLI workers
+ * require apc.enable_cli=1. Same machine only.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

@@ -1,5 +1,14 @@
 <?php
-
+/**
+ * ProfilerFileTest.php - PHPUnit tests for ProfilerFile
+ *
+ * Covers record append and report files under a temp profiler path.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 require_once __DIR__ . '/../meowbase/Profiler/ProfilerInterface.php';

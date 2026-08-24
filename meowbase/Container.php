@@ -1,8 +1,12 @@
 <?php
 /**
- * Container.php - MeowBase2 Container Class
+ * Container.php - PHP-DI container with MeowBase2 service definitions
  *
- * This class is used to manage the container for the application.
+ * Extends DI\Container. Registers factories for Cache, CachedDB, Profiler,
+ * SysLog, Mailer, MailBox, Queue, and MeowBase. Supports extra constructor
+ * definitions and transient (non-shared) bindings so tests can bind() a fresh
+ * instance per get(). invalidateServiceEntries() is called when Config is reloaded
+ * during MeowBase construction so stale cached entries are not reused.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

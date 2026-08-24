@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * MailerFactoryTest.php - PHPUnit tests for MailerFactory
+ *
+ * Covers Config Mail.Mailer mapping, async QueueDispatcher injection, and container
+ * bindings.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Config;

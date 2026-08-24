@@ -1,6 +1,10 @@
 <?php
 /**
- * MemoryQueueTransport - In-process FIFO queue (tests / same-process)
+ * MemoryQueueTransport.php - In-process array transport
+ *
+ * Request and response channels in PHP arrays. For tests and same-process
+ * demos only - not visible to other PHP processes. Optional apiKey still seals
+ * payloads in memory for crypto tests.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

@@ -1,6 +1,11 @@
 <?php
 /**
- * AbstractKeyedQueueTransport.php - Shared queue logic over a pluggable key store
+ * AbstractKeyedQueueTransport.php - Pending-list transport over a key store
+ *
+ * Shared dispatch/receive/ack/nack/fail for APCu, Memcached, and Redis.
+ * Messages live as JSON records; pending lists plus locks provide cross-process
+ * FIFO. receiveById() is used for RPC responses. Decrypt failures are
+ * quarantined rather than crashing the worker.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

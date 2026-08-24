@@ -1,8 +1,10 @@
 <?php
 /**
- * Mail Factory
+ * MailerFactory.php - Build Mailer from Config and inject QueueDispatcher
  *
- * PHP-DI factory wiring {@see Mailer} from {@see Config::$data} (Mail/Mailer section) at resolve time.
+ * Reads Config Mail.Mailer, constructs Mailer, attaches QueueDispatcher when
+ * async is enabled, and registers container bindings. createWorker path also
+ * registers MailSendHandler on the queue worker.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

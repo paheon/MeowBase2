@@ -1,8 +1,12 @@
 <?php
 /**
- * QueueEnvelope.php - MeowBase2 Queue Envelope
+ * QueueEnvelope.php - Sole queue data-exchange type
  *
- * Sole data-exchange type for the queue: id, type, service, data, stamps.
+ * Holds id (RFC 4122 UUID v4), type, service, payload data, and stamps
+ * (retry, expectResponse, correlation, etc.). JsonSerializable for transports.
+ * Optional apiKey sealing is applied at the transport layer via
+ * QueueEnvelopeCrypto; routing metadata stays cleartext. Uses PropertyCtrl and
+ * ErrorCtrl.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

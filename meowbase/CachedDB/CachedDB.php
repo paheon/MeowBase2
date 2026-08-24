@@ -1,13 +1,15 @@
 <?php
 /**
- * CachedDB facade
+ * CachedDB.php - Static façade for CachedDBFactory
  *
- * Static entry point matching application bootstrap usage.
+ * Compatibility entry point matching application bootstrap usage.
+ * createFromConfig() and create() delegate to CachedDBFactory so callers do not
+ * construct CachedDBCSV / CachedDBSQL directly. Prefer the factory in new code.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\CachedDB
  */
 namespace Paheon\MeowBase2\CachedDB;
 

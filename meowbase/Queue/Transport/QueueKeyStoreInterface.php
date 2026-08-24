@@ -1,6 +1,10 @@
 <?php
 /**
- * QueueKeyStoreInterface.php - Key/value store contract for keyed queue transports
+ * QueueKeyStoreInterface.php - Key-value + list + lock store for keyed transports
+ *
+ * get/set/delete, listPush/listShift/listRemove/listGetAll, and withLock().
+ * Implemented by InMemoryQueueKeyStore, ApcuQueueStore, MemcachedQueueStore, and
+ * RedisQueueStore.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

@@ -1,13 +1,15 @@
 <?php
 /**
- * PropertyCtrl.php - MeowBase2 Component Property Control Class
- * 
- * This trait is used to manage the property control for other classes.
- * 
+ * PropertyCtrl.php - Controlled __get/__set, mass get/set, slash paths
+ *
+ * denyRead / denyWrite lists, varMap remapping, opSuccess flag for massGetter /
+ * massSetter, and slash-path access into nested arrays. Used across MeowBase
+ * services so properties stay explicit without a deep inheritance tree.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 2.0.0
  * @license MIT
- * @package Paheon\MeowBase2
+ * @package Paheon\MeowBase2\Trait
  */
 namespace Paheon\MeowBase2\Trait;
 

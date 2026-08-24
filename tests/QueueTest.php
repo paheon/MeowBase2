@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * QueueTest.php - PHPUnit tests for queue envelope, dispatcher, receiver, and worker
+ *
+ * In-memory end-to-end: UUID envelopes, fireAndForget vs ask/waitForResponse, handler
+ * return payloads, and expectResponse=false skipping replies.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Queue\Transport\FileQueueTransport;

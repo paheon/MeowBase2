@@ -1,6 +1,10 @@
 <?php
 /**
- * Shared CachedDB helpers for UserCtrl storage classes.
+ * UserCtrlTrait.php - Shared CachedDB helpers for UserCtrl storage
+ *
+ * Holds the CachedDBInterface, maps SQL vs CSV errors into ErrorCtrl lastError,
+ * and provides common field/config helpers used by User, UserGroup, and
+ * UserPerm.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 2.0.0

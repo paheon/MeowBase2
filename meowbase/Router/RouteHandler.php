@@ -1,12 +1,14 @@
 <?php
 /**
- * Request.php - Obtain http request information
- * 
- * The class to obtain http request information from the server.
- * 
+ * RouteHandler.php - Single routing strategy in the Router chain
+ *
+ * Implementations inspect Request and return a Model or null to try the next
+ * handler. Router calls them in registration order; first non-null wins.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
+ * @package Paheon\MeowBase2\Router
  */
 namespace Paheon\MeowBase2\Router;
 

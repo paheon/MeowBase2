@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * CacheTest.php - PHPUnit tests for Cache
+ *
+ * Covers findItem/set/save, tags, expiry, and adapter behaviour used by CachedDB and
+ * MeowBase::clearAllCache().
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Cache\Cache;

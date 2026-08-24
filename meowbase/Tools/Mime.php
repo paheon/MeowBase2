@@ -1,18 +1,14 @@
 <?php
 /**
- * Mime Class
- * 
- * This class is used to manage MIME types.
- * 
- * Resolution order (portable across Linux / Windows):
- * 1. PHP fileinfo (finfo) / mime_content_type for existing files (content sniffing)
- * 2. Built-in extension / alias maps (MimeData, from mimetype.io)
- * 3. Optional Shared MIME-Info database files when present on the system
- * 
+ * Mime.php - MIME type lookup from extension or finfo
+ *
+ * Resolves types via MimeData maps, aliases, and PHP finfo. Used when serving
+ * downloads or inspecting uploads.
+ *
  * @author Vincent Leung <meow@paheon.com>
- * @version 1.4.0
+ * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase\Tools
+ * @package Paheon\MeowBase2\Tools
  */
 namespace Paheon\MeowBase2\Tools;
 

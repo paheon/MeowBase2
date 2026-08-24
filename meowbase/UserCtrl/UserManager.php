@@ -1,6 +1,10 @@
 <?php
 /**
- * User manager — login, groups and permissions.
+ * UserManager.php - Login, session, and RBAC façade
+ *
+ * Session (web and CLI), login, password checks, single-session options, and
+ * permission checks over User / UserGroup / UserPerm. Application code should
+ * use this façade rather than the storage classes directly.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 2.0.0

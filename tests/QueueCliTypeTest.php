@@ -1,4 +1,15 @@
 <?php
+/**
+ * QueueCliTypeTest.php - PHPUnit tests for queue CLI --type resolution
+ *
+ * Covers QueueCliRunner::resolveCliDriver, apcu->shm alias, smtpQueue config default, and
+ * required --type for bin/queue.php.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\Queue\QueueCliRunner;

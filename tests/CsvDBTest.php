@@ -1,5 +1,15 @@
 <?php
-
+/**
+ * CsvDBTest.php - PHPUnit tests for CsvDB
+ *
+ * Covers load/save, search, orderBy forms, csvRowID timestamps, and locked
+ * queueAppend/queueUpdate/queueDelete + runQueue().
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
 declare(strict_types=1);
 
 use Paheon\MeowBase2\CsvDB\CsvDB;

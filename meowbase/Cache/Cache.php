@@ -1,15 +1,18 @@
 <?php
 /**
- * Cache Class
- * 
- * This class is a cache for storing data in memory, Redis, Memcached, the file system,
- * or Symfony array adapter.
- * 
+ * Cache.php - Tag-aware cache façade over Symfony adapters
+ *
+ * Active-record style API on a TagAwareAdapter (files, array, Memcached, Redis).
+ * Keys are sanitized; entries are tagged with siteID so environments stay isolated.
+ * findItem() loads the current item; set(), tag(), expiresAfter(), and save() mutate
+ * it. delItemByTag() invalidates groups (used by CachedDB table tags and
+ * MeowBase::clearAllCache()).
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2
- */ 
+ * @package Paheon\MeowBase2\Cache
+ */
 namespace Paheon\MeowBase2\Cache;
 
 use Paheon\MeowBase2\Trait\PropertyCtrl;
