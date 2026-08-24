@@ -949,8 +949,8 @@ class CsvDB implements \Iterator {
 		return $result;
 	}	
 
-	// Sort data by rowID //
-	public function sortByRowID(bool $asc = true):void {
+	// Order data by rowID (faster than orderBy) //
+	public function orderByRowID(bool $asc = true):void {
 		if ($asc) {
 			sort($this->keyList, SORT_NUMERIC);			
 		} else {
@@ -959,35 +959,62 @@ class CsvDB implements \Iterator {
 		$this->rewind();
 	}
 
-	// Sort data by one or more columns (SQL-style; reorders keyList) //
-	public function orderBy(string|array $column, bool $asc = true):void {
-		$columns = is_array($column) ? $column : [$column];
-		$fields = [];
-		foreach ($columns as $col) {
-			$field = trim((string)$col);
-			if ($field === '' || !in_array($field, $this->header, true)) {
-				$label = $field === '' ? (string)$col : $field;
-				$this->lastError = "Field '$label' not found in header";
-				$this->throwException($this->lastError, 9);
-				return;
-			}
-			$fields[] = $field;
+	/**
+	 * Normalize Medoo-style ORDER into field => ascending map.
+	 * Accepts: "name", ["name", "age"], ["name" => "ASC", "age" => "DESC"].
+	 * Same format as CachedDBCSV ORDER criteria.
+	 *
+	 * @return array<string, bool>
+	 */
+	protected function normalizeOrder(string|array $order): array {
+		if (is_string($order)) {
+			$field = trim($order);
+			return $field === '' ? [] : [$field => true];
 		}
-		if (count($fields) === 0) {
+		$map = [];
+		foreach ($order as $key => $value) {
+			if (is_int($key)) {
+				$field = trim((string)$value);
+				if ($field !== '') {
+					$map[$field] = true;
+				}
+				continue;
+			}
+			$field = trim((string)$key);
+			if ($field === '') {
+				continue;
+			}
+			$map[$field] = !preg_match('/^desc/i', (string)$value);
+		}
+		return $map;
+	}
+
+	// Sort data by one or more columns (Medoo-style ORDER; reorders keyList) //
+	public function orderBy(string|array $column): void {
+		$orderMap = $this->normalizeOrder($column);
+		if ($orderMap === []) {
 			$this->lastError = "Field '' not found in header";
 			$this->throwException($this->lastError, 9);
 			return;
 		}
+		foreach ($orderMap as $field => $asc) {
+			if (!in_array($field, $this->header, true)) {
+				$this->lastError = "Field '$field' not found in header";
+				$this->throwException($this->lastError, 9);
+				return;
+			}
+		}
 
-		$dir = $asc ? SORT_ASC : SORT_DESC;
 		$keyList = array_values($this->keyList);
 		$arrays = [];
-		foreach ($fields as $field) {
+		$dirs = [];
+		foreach ($orderMap as $field => $asc) {
 			$values = [];
 			foreach ($keyList as $rowID) {
 				$values[] = $this->data[$rowID][$field] ?? null;
 			}
 			$arrays[] = $values;
+			$dirs[] = $asc ? SORT_ASC : SORT_DESC;
 		}
 		$arrays[] = $keyList;
 
@@ -995,7 +1022,7 @@ class CsvDB implements \Iterator {
 		$last = count($arrays) - 1;
 		for ($i = 0; $i < $last; $i++) {
 			$args[] = &$arrays[$i];
-			$args[] = $dir;
+			$args[] = $dirs[$i];
 			$args[] = SORT_REGULAR;
 		}
 		$args[] = &$arrays[$last];

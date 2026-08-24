@@ -1,0 +1,175 @@
+<?php
+/**
+ * SocketQueueSnapshot - File snapshot load/save for SocketQueueBroker
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2\Queue\Transport
+ */
+declare(strict_types=1);
+
+namespace Paheon\MeowBase2\Queue\Transport;
+
+use Paheon\MeowBase2\Trait\ErrorCtrl;
+use InvalidArgumentException;
+use JsonException;
+use ReflectionClass;
+use RuntimeException;
+
+class SocketQueueSnapshot {
+
+    use ErrorCtrl;
+
+    public const MODE_SHUTDOWN = 'shutdown';
+    public const MODE_MUTATION = 'mutation';
+
+    public const VERSION = 1;
+
+    protected string $persistPath;
+
+    protected string $persistMode;
+
+    public function __construct(string $persistPath, string $persistMode = self::MODE_SHUTDOWN) {
+        $this->exceptionClass = RuntimeException::class;
+        $this->useException = true;
+        $this->persistPath = trim($persistPath);
+        if ($this->persistPath === '') {
+            $this->exceptionClass = InvalidArgumentException::class;
+            $this->lastError = 'Socket queue persistPath is required';
+            $this->throwException($this->lastError);
+        }
+        $this->persistMode = self::normalizePersistMode($persistMode);
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    public static function fromConfig(array $config): self {
+        $defaultPath = defined('MEOWBASE_DATA_PATH')
+            ? MEOWBASE_DATA_PATH . '/spool/socket-queue-state.json'
+            : sys_get_temp_dir() . '/meowbase-socket-queue-state.json';
+
+        return new self(
+            (string)($config['persistPath'] ?? $defaultPath),
+            (string)($config['persistMode'] ?? self::MODE_SHUTDOWN),
+        );
+    }
+
+    public function getPersistPath(): string {
+        return $this->persistPath;
+    }
+
+    public function getPersistMode(): string {
+        return $this->persistMode;
+    }
+
+    public function shouldPersistOnMutation(): bool {
+        return $this->persistMode === self::MODE_MUTATION;
+    }
+
+    public function exists(): bool {
+        return is_file($this->persistPath);
+    }
+
+    public function loadInto(MemoryQueueTransport $store): void {
+        if (!is_file($this->persistPath)) {
+            return;
+        }
+
+        $json = file_get_contents($this->persistPath);
+        if ($json === false) {
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = 'Cannot read socket queue snapshot: ' . $this->persistPath;
+            $this->throwException($this->lastError);
+        }
+
+        try {
+            $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = 'Invalid socket queue snapshot JSON: ' . $e->getMessage();
+            $this->throwException($this->lastError, 0, $e);
+        }
+
+        if (!is_array($payload)) {
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = 'Invalid socket queue snapshot: root must be an object';
+            $this->throwException($this->lastError);
+        }
+
+        $version = (int)($payload['version'] ?? 0);
+        if ($version !== self::VERSION) {
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = 'Unsupported socket queue snapshot version: ' . $version;
+            $this->throwException($this->lastError);
+        }
+
+        $channels = $payload['channels'] ?? null;
+        if (!is_array($channels)) {
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = 'Invalid socket queue snapshot: channels must be an object';
+            $this->throwException($this->lastError);
+        }
+
+        $store->importState(['channels' => $channels], true);
+    }
+
+    public function saveFrom(MemoryQueueTransport $store): void {
+        $payload = [
+            'version' => self::VERSION,
+            'savedAt' => date('c'),
+            'channels' => $store->exportState()['channels'],
+        ];
+
+        try {
+            $json = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        } catch (JsonException $e) {
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = 'Cannot encode socket queue snapshot: ' . $e->getMessage();
+            $this->throwException($this->lastError, 0, $e);
+        }
+
+        $dir = dirname($this->persistPath);
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = 'Cannot create socket queue snapshot directory: ' . $dir;
+            $this->throwException($this->lastError);
+        }
+
+        $tmpPath = $this->persistPath . '.tmp';
+        if (file_put_contents($tmpPath, $json) === false) {
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = 'Cannot write socket queue snapshot temp file: ' . $tmpPath;
+            $this->throwException($this->lastError);
+        }
+
+        if (!@rename($tmpPath, $this->persistPath)) {
+            @unlink($tmpPath);
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = 'Cannot rename socket queue snapshot into place: ' . $this->persistPath;
+            $this->throwException($this->lastError);
+        }
+    }
+
+    public static function normalizePersistMode(string $mode): string {
+        $mode = strtolower(trim($mode));
+        if ($mode === self::MODE_SHUTDOWN || $mode === self::MODE_MUTATION) {
+            return $mode;
+        }
+
+        $helper = self::newErrorController();
+        $helper->exceptionClass = InvalidArgumentException::class;
+        $helper->lastError = 'Socket queue persistMode must be shutdown or mutation, got: ' . $mode;
+        $helper->throwException($helper->lastError);
+    }
+
+    private static function newErrorController(): self {
+        /** @var self $helper */
+        $helper = (new ReflectionClass(self::class))->newInstanceWithoutConstructor();
+        $helper->exceptionClass = RuntimeException::class;
+        $helper->useException = true;
+
+        return $helper;
+    }
+}

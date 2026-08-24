@@ -1,0 +1,309 @@
+# UserCtrl — 登入、權限與群組管理
+
+[English](../en/UserCtrl.md)
+
+## 設計理念 (Design Philosophy)
+
+UserCtrl 負責管理使用者認證 (Authentication)、授權 (Authorization) 以及群組歸屬。它被設計成能獨立於儲存引擎之外，因此可以透過 `CachedDB` 層連結 SQL 資料庫或本地端的 CSV 檔案。`UserManager` 作為最主要的協調者 (Orchestrator)，將底層的 `User`、`UserGroup` 與 `UserPerm` 元件整合，使得查詢權限時能以一致的方式處理——無論這些權限是直接賦予使用者，還是從他們所屬的群組繼承而來。
+
+## 運作原理及應用場景 (How it works & when to use)
+
+- **UserManager**: 您主要互動的介面。它負責管理 Session 狀態（支援 CLI 與 Web 環境）、處理登入、驗證密碼、執行權限檢查，並作為操作底層物件的 CRUD 代理。
+- **Storage Layer (儲存層)**:
+  - **User**: 處理使用者帳號、狀態與密碼雜湊。
+  - **UserGroup**: 管理群組，以及連結使用者與群組的中介表 (junction table)。
+  - **UserPerm**: 處理細粒度權限，涵蓋使用者層級與群組層級針對特定項目設定的權限值。
+- **應用場景 (When to use)**: 當您的應用程式需要使用者認證、強制單一登入控制，或實施細緻的基於角色之存取控制 (RBAC) 時，即可引入此元件。
+
+`User`、`UserGroup`、`UserPerm` 共用 `UserCtrlTrait`（CachedDB 錯誤浮現與 cache bypass 輔助）——日常只需操作 `UserManager`。
+
+## 生命週期概覽 (Lifecycle)
+
+認證與權限皆經由 `UserManager`，底層為 CachedDB 儲存。
+
+```text
+UserManager::create($db, $config, $password[, group/link/perm DBs])
+    │
+    ├─ createUser / createUserGroup / addUserToGroup
+    ├─ setUserPermission / setGroupPermission
+    │
+login($loginName, $password)
+    → 驗證雜湊 → session（Web $_SESSION 或 CLI 本地儲存）
+    → updateUserStatus(login)
+    │
+isLoggedIn() / continueLogin() / touchSession()
+    │
+checkUserPermission($item, $permission, $level)
+    → 使用者權限 ∪ 群組權限；當 value > $level 時通過
+    │
+logout() → 清除 session → updateUserStatus(logout)
+```
+
+| 步驟 | 誰做 | 做什麼 |
+|------|------|--------|
+| 組裝 | `UserManager::create` | 在 `CachedDBInterface` 上建立 `User` 與可選的 `UserGroup` / `UserPerm` |
+| 佈建 | `createUser` / `createUserGroup` / `addUserToGroup` | 帳號、群組、成員關係 |
+| 授權資料 | `setUserPermission` / `setGroupPermission` | 直接與群組層級的 `(item, permission, value)` |
+| 登入 | `login` | 驗證密碼 → session；可選 `singleLogin` 使舊工作階段失效 |
+| Session | `isLoggedIn` / `continueLogin` / `touchSession` | 驗證／還原／延長存活時間 |
+| 檢查 | `checkUserPermission` | 有效值**嚴格大於** `$level` 時為 true |
+| 登出 | `logout` | 結束 session 並更新登出狀態 |
+
+UserCtrl 沒有專用設定檔——請傳入 `$config` 陣列（見 Config Reference）。
+
+## 使用說明 (Usage)
+
+```php
+use Paheon\MeowBase2\CachedDB\CachedDBFactory;
+use Paheon\MeowBase2\UserCtrl\UserManager;
+use Paheon\MeowBase2\Tools\Password;
+
+// 1. 準備您的 CachedDB 儲存實例 (如 SQL 或 CSV)
+// $db = CachedDBFactory::create(...);
+
+// 2. 準備密碼處理工具
+$password = new Password(['algorithm' => 'sha256']);
+
+// 3. 建立 UserManager 協調者
+$config = [
+    'sessionVarName' => 'meow_userctrl',
+    'singleLogin' => false,
+    'password' => ['type' => UserManager::PASSWORD_ENCRYPTED]
+];
+$userManager = UserManager::create($db, $config, $password);
+
+// 4. 檢查使用者是否已登入
+if (!$userManager->isLoggedIn()) {
+    $userManager->login('demo_tester', 'Demo#UserCtrl2026');
+}
+```
+
+## 應用例子 (Examples)
+
+### 1. 建立帳號、群組成員與權限
+
+```php
+$userID = $userManager->createUser('demo_tester', 'Demo#UserCtrl2026', [
+    'userName' => 'Demo Tester',
+    'email' => 'demo@test.local',
+]);
+
+$groupID = $userManager->createUserGroup('demo_testers', ['groupDesc' => 'Test group']);
+$userManager->addUserToGroup($userID, $groupID);
+
+$userManager->setUserPermission($userID, 'articles', 'read', 2);
+$userManager->setGroupPermission($groupID, 'articles', 'publish', 7);
+```
+
+### 2. 登入檢查
+
+```php
+if (!$userManager->isLoggedIn()) {
+    if (!$userManager->login('demo_tester', 'Demo#UserCtrl2026')) {
+        echo $userManager->lastError; // 例如找不到使用者／密碼錯誤
+        return;
+    }
+}
+
+echo 'Logged in as user #' . $userManager->resolveUserID();
+$userManager->touchSession(); // 活動中延長存活時間
+```
+
+### 3. 權限檢查（使用者 ∪ 群組）
+
+```php
+// 要求 'articles' 上有效 'read' 值嚴格大於 1
+if ($userManager->checkUserPermission('articles', 'read', 1)) {
+    echo "Access granted.\n";
+}
+
+// 從群組繼承的 publish（值 7 > 0）
+if ($userManager->checkUserPermission('articles', 'publish', 0)) {
+    echo "Can publish.\n";
+}
+
+$values = $userManager->getUserPermissionValue('articles', 'read');
+```
+
+### 4. 群組成員查詢
+
+```php
+$groups = $userManager->getGroupsByUser($userID, true); // 群組 ID 列表
+$members = $userManager->getUsersInGroup($groupID, true);
+
+// 若直接持有 UserGroup：
+// $userGroup->isUserInGroup($userID, $groupID);
+```
+
+### 5. Session 與登出
+
+```php
+// 若 config 設 singleLogin=true，新登入會使該使用者舊 Session 失效
+if ($userManager->isLoggedIn()) {
+    $userManager->logout();
+}
+```
+
+## 常用 members（精簡）
+
+- **UserManager**: `login()`, `logout()`, `isLoggedIn()`, `checkUserPermission()`, `createUser()`, `addUserToGroup()`
+- **User**: `getUserByID()`, `getUserByLoginName()`
+- **UserGroup**: `getUserGroupByID()`, `getGroupsByUser()`
+- **UserPerm**: `getUserPerm()`, `getGroupPerm()`
+
+## Public API Reference
+
+### `Paheon\MeowBase2\UserCtrl\UserManager`
+
+| Type | Member | Description |
+| ---- | ------ | ----------- |
+| `const` | `PASSWORD_PLAIN` | 標示密碼以明文儲存 (`plain`)。 |
+| `const` | `PASSWORD_ENCRYPTED` | 標示密碼會進行雜湊處理 (`encrypted`)。 |
+| `const` | `LOGIN_LIFE_TIME` | 預設登入的有效存活時間 (秒) (3600)。 |
+| `method` | `static resetSharedLocalSessions(): void` | 清除本地端 CLI 共用 Session 儲存陣列。 |
+| `method` | `static create(CachedDBInterface $db, array $config = [], ?Password $pwdObj = null, ?CachedDBInterface $groupDb = null, ?CachedDBInterface $linkDb = null, ?CachedDBInterface $permDb = null, ?CachedDBInterface $groupPermDb = null): self` | 透過原廠模式自動組合完整的 UserManager。 |
+| `method` | `__construct(User $userObj, array $config = [], ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null)` | 透過傳入的底層儲存物件初始化管理員。 |
+| `method` | `login(string $loginName, string $password, ?bool $forceLogin = null): bool` | 驗證使用者並啟動 Session 登入。 |
+| `method` | `logout(): void` | 終止使用者 Session 並更新其登出狀態。 |
+| `method` | `continueLogin(): bool` | 驗證並恢復現有 Session。 |
+| `method` | `isLoggedIn(bool $forceLogout = true): bool` | 檢查當前 Session 是否處於活躍及有效狀態。 |
+| `method` | `resolveUserID(?int $userID = null): ?int` | 回傳傳入的 ID，若未傳入則自動解析當前登入者的 ID。 |
+| `method` | `touchSession(?int $currTime = null): void` | 延長當前 Session 的有效存活時間。 |
+| `method` | `getSessionID(): ?string` | 獲取當前 Session 的 ID。 |
+| `method` | `changePassword(?string $newPassword = null, ?string $oldPassword = null): string\|false` | 變更當前使用者的密碼。 |
+| `method` | `checkPassword(string $password, string $hash): bool` | 驗證明文密碼是否與資料庫雜湊相符。 |
+| `method` | `getPasswordHash(string $password): string` | 利用注入的 `Password` 物件產生密碼雜湊。 |
+| `method` | `genPassword(): string` | 產生符合安全性要求的隨機密碼。 |
+| `method` | `getUserByID(int $userID, bool $forceLoad = false, bool $checkExists = false): ?array` | 依 ID 讀取使用者資料。 |
+| `method` | `getUserByLoginName(string $loginName, bool $forceLoad = false): ?array` | 依登入名稱讀取使用者資料。 |
+| `method` | `updateUserStatus(bool $login, int $lastActiveTime, ?string $sessionID = null, ?int $loginTime = null, ?int $userID = null): bool` | 更新資料庫中的登入狀態與時間戳記。 |
+| `method` | `updatePassword(string $passwordHash, ?int $userID = null): bool` | 專用以更新使用者密碼欄位。 |
+| `method` | `createUser(string $loginName, string $password, array $fieldList = []): int` | 建立新使用者。 |
+| `method` | `updateUser(array $fieldList, ?int $userID = null): bool` | 編輯現有使用者欄位。 |
+| `method` | `delUser(?int $userID = null): bool` | 刪除使用者（若欲刪除的是當前使用者將會強制登出）。 |
+| `method` | `createUserGroup(string $userGroupName, array $fieldList = []): int` | 建立新的使用者群組。 |
+| `method` | `getUserGroupByID(int $userGroupID, bool $forceLoad = false, bool $checkExists = false): ?array` | 依 ID 讀取群組資料。 |
+| `method` | `getUserGroupByName(string $userGroupName, bool $forceLoad = false): ?array` | 依名稱讀取群組資料。 |
+| `method` | `updateUserGroup(array $fieldList, ?int $userGroupID = null): bool` | 編輯現有群組欄位。 |
+| `method` | `delUserGroup(?int $userGroupID = null): bool` | 刪除指定群組。 |
+| `method` | `addUserToGroup(int $userID, int $userGroupID): bool` | 將使用者分派至群組。 |
+| `method` | `delUserFromGroup(int $userID, ?int $userGroupID = null): bool` | 將使用者自指定群組（或所有群組）中移除。 |
+| `method` | `getUsersInGroup(?int $userGroupID = null, bool $forceLoad = false): ?array` | 條列屬於某群組的所有使用者 ID。 |
+| `method` | `getGroupsByUser(int $userID, bool $forceLoad = false): ?array` | 條列某使用者所屬的所有群組 ID。 |
+| `method` | `getUserPermission(int $userID, string $item): ?array` | 擷取特定項目下指派給使用者的所有權限。 |
+| `method` | `setUserPermission(int $userID, string $item, string $permission, int $value): bool` | 分派特定項目的權限層級給使用者。 |
+| `method` | `delUserPermission(int $userID, string $item, ?string $permission = null): bool` | 移除使用者的直接權限。 |
+| `method` | `getGroupPermission(int $userGroupID, string $item, ?int $userID = null): ?array` | 擷取分派給群組的特定項目權限。 |
+| `method` | `setGroupPermission(int $userGroupID, string $item, string $permission, int $value): bool` | 分派特定項目的權限層級給群組。 |
+| `method` | `delGroupPermission(int $userGroupID, string $item, ?string $permission = null): bool` | 移除群組的權限。 |
+| `method` | `checkUserPermission(string $item, string $permission, string\|int $level = 0, ?int $userID = null): bool` | 驗證使用者是否具備大於 `$level` 值的權限（同時評估使用者與其所屬群組）。 |
+| `method` | `getUserPermissionValue(string $item, string $permission, ?int $userID = null): array` | 取得使用者從各指派來源與群組所得出的所有對應權限值。 |
+
+#### 繼承自 traits (參考 [`Trait.md`](Trait.md))
+
+| Trait | Inherited Members |
+| :--- | :--- |
+| `PropertyCtrl` | `__get(string $prop): mixed`<br>`__set(string $prop, mixed $value): void`<br>`massGetter(array $propList): mixed`<br>`massSetter(array $propList): array`<br>`getElemByPath(string $prop, string $path = ""): mixed`<br>`setElemByPath(string $prop, string $path, mixed $value): bool`<br>`isTrue(mixed $value, mixed $matchValue = null): bool` |
+| `ErrorCtrl` | `throwException(string $message = "", int $code = 0, ?\Throwable $previous = null): void`<br>`$exceptionClass` (string) |
+
+*備註: 可透過 `PropertyCtrl` 讀取 `$lastError` (例如 `$userManager->lastError`)。*
+
+### `Paheon\MeowBase2\UserCtrl\User`
+
+| Type | Member | Description |
+| ---- | ------ | ----------- |
+| `const` | `USER_STATUS_ACTIVE` | Active 狀態 (0)。 |
+| `const` | `USER_STATUS_LOGIN` | 登入狀態 (1)。 |
+| `const` | `USER_STATUS_LOGOUT` | 登出狀態 (2)。 |
+| `const` | `USER_STATUS_EXPIRED` | 逾期狀態 (3)。 |
+| `const` | `USER_STATUS_DISABLED` | 停用狀態 (4)。 |
+| `const` | `USER_STATUS_DELETED` | 刪除狀態 (5)。 |
+| `method` | `__construct(CachedDBInterface $db, array $config = [])` | 初始化資料庫儲存後端。 |
+| `method` | `getUserField(string $fieldName, ?string $default = null): string` | 讀取 DB 對應欄位設定。 |
+| `method` | `reset(): void` | 內部狀態重設，主要受 UserManager 控制。 |
+| `method` | `getUserByID(int $userID, bool $forceLoad = false, bool $checkExists = false): ?array` | 依 ID 讀取原始陣列資料。 |
+| `method` | `getMultiUserByID(array $userID = [], bool $forceLoad = false): ?array` | 透過 ID 陣列一次讀取多筆使用者資料。 |
+| `method` | `getUserByLoginName(string $loginName, bool $forceLoad = false): ?array` | 依登入名稱讀取原始陣列資料。 |
+| `method` | `createUser(string $loginName, string $passwordHash, array $fieldList = []): int` | 寫入新的使用者資料紀錄。 |
+| `method` | `updateUser(array $fieldList, ?int $userID = null): bool` | 編輯現有資料。 |
+| `method` | `delUser(?int $userID = null): bool` | 刪除使用者。 |
+| `method` | `updatePassword(string $passwordHash, ?int $userID = null): bool` | 專用修補密碼雜湊。 |
+| `method` | `updateUserStatus(bool $login, int $lastActiveTime, ?string $sessionID = null, ?int $loginTime = null, ?int $userID = null): bool` | 修補登入中繼資料與狀態。 |
+
+#### 繼承自 traits (參考 [`Trait.md`](Trait.md))
+
+| Trait | Inherited Members |
+| :--- | :--- |
+| `PropertyCtrl` | `__get(string $prop): mixed`<br>`__set(string $prop, mixed $value): void`<br>`massGetter(array $propList): mixed`<br>`massSetter(array $propList): array`<br>`getElemByPath(string $prop, string $path = ""): mixed`<br>`setElemByPath(string $prop, string $path, mixed $value): bool`<br>`isTrue(mixed $value, mixed $matchValue = null): bool` |
+| `ErrorCtrl` | `throwException(string $message = "", int $code = 0, ?\Throwable $previous = null): void`<br>`$exceptionClass` (string) |
+
+### `Paheon\MeowBase2\UserCtrl\UserGroup`
+
+| Type | Member | Description |
+| ---- | ------ | ----------- |
+| `method` | `__construct(CachedDBInterface $db, array $config = [], ?CachedDBInterface $linkDb = null)` | 初始化群組及中介關聯儲存後端。 |
+| `method` | `getUserGroupField(string $fieldName, ?string $default = null): string` | 讀取群組 DB 對應欄位設定。 |
+| `method` | `getUserGroupLinkField(string $fieldName, ?string $default = null): string` | 讀取中介關聯 DB 對應欄位設定。 |
+| `method` | `getUserGroupByID(int $userGroupID, bool $forceLoad = false, bool $checkExists = false): ?array` | 讀取群組資料紀錄。 |
+| `method` | `getUserGroupByName(string $userGroupName, bool $forceLoad = false): ?array` | 依名稱讀取群組。 |
+| `method` | `createUserGroup(string $userGroupName, array $fieldList = []): int` | 建立新群組。 |
+| `method` | `updateUserGroup(array $fieldList, ?int $userGroupID = null): bool` | 更新現有群組。 |
+| `method` | `delUserGroup(?int $userGroupID = null): bool` | 刪除群組，並清除相關的使用者連結。 |
+| `method` | `isUserInGroup(int $userID, int $userGroupID, bool $forceLoad = false): bool` | 檢查群組關聯是否存在。 |
+| `method` | `getUsersInGroup(int $userGroupID, bool $forceLoad = false): ?array` | 回傳屬於指定群組的所有使用者 ID。 |
+| `method` | `getGroupsByUser(int $userID, bool $forceLoad = false): ?array` | 回傳該使用者所加入的所有群組 ID。 |
+| `method` | `addUserToGroup(int $userID, int $userGroupID): bool` | 新增使用者與群組之間的連結。 |
+| `method` | `delUserFromGroup(int $userID, ?int $userGroupID = null): bool` | 刪除使用者與群組之間的連結。 |
+
+#### 繼承自 traits (參考 [`Trait.md`](Trait.md))
+
+| Trait | Inherited Members |
+| :--- | :--- |
+| `PropertyCtrl` | `__get(string $prop): mixed`<br>`__set(string $prop, mixed $value): void`<br>`massGetter(array $propList): mixed`<br>`massSetter(array $propList): array`<br>`getElemByPath(string $prop, string $path = ""): mixed`<br>`setElemByPath(string $prop, string $path, mixed $value): bool`<br>`isTrue(mixed $value, mixed $matchValue = null): bool` |
+| `ErrorCtrl` | `throwException(string $message = "", int $code = 0, ?\Throwable $previous = null): void`<br>`$exceptionClass` (string) |
+
+### `Paheon\MeowBase2\UserCtrl\UserPerm`
+
+| Type | Member | Description |
+| ---- | ------ | ----------- |
+| `method` | `__construct(CachedDBInterface $db, array $config = [], ?CachedDBInterface $groupPermDb = null)` | 初始化權限儲存後端。 |
+| `method` | `getUserPermField(string $fieldName, ?string $default = null): string` | 讀取使用者權限欄位對應。 |
+| `method` | `getUserGroupPermField(string $fieldName, ?string $default = null): string` | 讀取群組權限欄位對應。 |
+| `method` | `reset(): void` | 內部狀態重設。 |
+| `method` | `getUserPerm(int $userID, string $item): ?array` | 擷取該項目之原始使用者權限陣列。 |
+| `method` | `setUserPerm(int $userID, string $item, string $permission, int $value): bool` | 新增或覆寫某個使用者權限。 |
+| `method` | `delUserPerm(int $userID, string $item, ?string $permission = null): bool` | 刪除特定使用者權限。 |
+| `method` | `getGroupPerm(int $userGroupID, string $item): ?array` | 擷取該項目之原始群組權限陣列。 |
+| `method` | `setGroupPerm(int $userGroupID, string $item, string $permission, int $value): bool` | 新增或覆寫某個群組權限。 |
+| `method` | `delGroupPerm(int $userGroupID, string $item, ?string $permission = null): bool` | 刪除特定群組權限。 |
+
+#### 繼承自 traits (參考 [`Trait.md`](Trait.md))
+
+| Trait | Inherited Members |
+| :--- | :--- |
+| `PropertyCtrl` | `__get(string $prop): mixed`<br>`__set(string $prop, mixed $value): void`<br>`massGetter(array $propList): mixed`<br>`massSetter(array $propList): array`<br>`getElemByPath(string $prop, string $path = ""): mixed`<br>`setElemByPath(string $prop, string $path, mixed $value): bool`<br>`isTrue(mixed $value, mixed $matchValue = null): bool` |
+| `ErrorCtrl` | `throwException(string $message = "", int $code = 0, ?\Throwable $previous = null): void`<br>`$exceptionClass` (string) |
+
+## Config Reference
+
+There is no dedicated configuration file for UserCtrl. Instead, configuration is passed via a `$config` array injected into the storage instances and `UserManager`.
+
+系統常用之下游設定檔參數 (由依賴注入 / 呼叫者配置提供):
+
+| Key | Type | Default | Purpose |
+| :--- | :--- | :--- | :--- |
+| `sessionVarName` | string | `meow_user` | 用來儲存 Session 資料的陣列鍵值名稱。 |
+| `singleLogin` | bool | `true` | 當設為 true，於新裝置登入將導致舊裝置的 Session 失效。 |
+| `forceLogin` | bool | `false` | 當設為 true，即使本地已有活躍 Session 亦會強制重新認證。 |
+| `lifeTime` | int | `3600` | 登入期間維持活躍的最長秒數。 |
+| `password.type` | string | `encrypted` | 設定為 `UserManager::PASSWORD_ENCRYPTED` 或 `UserManager::PASSWORD_PLAIN`。 |
+| `userTable` | string | `users` | 存放使用者資料表名稱。 |
+| `userGroupTable` | string | `users_groups` | 存放群組資料表名稱。 |
+| `userGroupLinkTable` | string | `users_groups_link` | 連結群組與使用者的中介表名稱。 |
+| `userPermTable` | string | `users_perm` | 紀錄使用者直接權限的表名稱。 |
+| `userGroupPermTable`| string | `users_groups_perm`| 紀錄群組權限的表名稱。 |
+| `userFields` | array | *參考預設* | 選用的欄位設定，提供 PHP Model 與 SQL/CSV 的欄位映射。 |
+| `userGroupFields` | array | *參考預設* | 選用的欄位設定，提供 PHP Model 與 SQL/CSV 的欄位映射。 |
+| `userGroupLinkFields`| array | *參考預設* | 選用的欄位設定，提供 PHP Model 與 SQL/CSV 的欄位映射。 |
+| `userPermFields` | array | *參考預設* | 選用的欄位設定，提供 PHP Model 與 SQL/CSV 的欄位映射。 |
+| `userGroupPermFields`| array | *參考預設* | 選用的欄位設定，提供 PHP Model 與 SQL/CSV 的欄位映射。 |

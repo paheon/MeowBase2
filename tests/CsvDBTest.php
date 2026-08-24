@@ -40,10 +40,10 @@ final class CsvDBTest extends TestCase {
         $csv->setRow(['name' => 'Amy', 'age' => '20', 'dept' => 'B']);
         $csv->setRow(['name' => 'Cid', 'age' => '25', 'dept' => 'A']);
 
-        $csv->orderBy('name', true);
+        $csv->orderBy('name');
         self::assertSame(['Amy', 'Bob', 'Cid'], $this->names($csv));
 
-        $csv->orderBy('name', false);
+        $csv->orderBy(['name' => 'DESC']);
         self::assertSame(['Cid', 'Bob', 'Amy'], $this->names($csv));
     }
 
@@ -53,8 +53,18 @@ final class CsvDBTest extends TestCase {
         $csv->setRow(['name' => 'Amy', 'age' => '20', 'dept' => 'A']);
         $csv->setRow(['name' => 'Cid', 'age' => '25', 'dept' => 'A']);
 
-        $csv->orderBy(['dept', 'name'], true);
+        $csv->orderBy(['dept', 'name']);
         self::assertSame(['Amy', 'Cid', 'Bob'], $this->names($csv));
+    }
+
+    public function testOrderByMedooStylePerColumnDirection(): void {
+        $csv = $this->createDb();
+        $csv->setRow(['name' => 'Bob', 'age' => '30', 'dept' => 'B']);
+        $csv->setRow(['name' => 'Amy', 'age' => '20', 'dept' => 'A']);
+        $csv->setRow(['name' => 'Cid', 'age' => '25', 'dept' => 'A']);
+
+        $csv->orderBy(['dept' => 'DESC', 'name' => 'ASC']);
+        self::assertSame(['Bob', 'Amy', 'Cid'], $this->names($csv));
     }
 
     public function testOrderByInvalidColumnSetsLastError(): void {
@@ -84,14 +94,14 @@ final class CsvDBTest extends TestCase {
         self::assertSame(['Cid', 'Bob', 'Amy'], array_column($desc, 'name'));
     }
 
-    public function testSortByRowIDStillWorks(): void {
+    public function testOrderByRowIDStillWorks(): void {
         $csv = $this->createDb();
         $csv->setRow(['name' => 'A', 'age' => '1', 'dept' => 'X'], 2);
         $csv->setRow(['name' => 'B', 'age' => '2', 'dept' => 'Y'], 0);
         $csv->setRow(['name' => 'C', 'age' => '3', 'dept' => 'Z'], 1);
 
-        $csv->orderBy('name', false);
-        $csv->sortByRowID(true);
+        $csv->orderBy(['name' => 'DESC']);
+        $csv->orderByRowID(true);
         $ids = [];
         foreach ($csv as $row) {
             $ids[] = $row[CsvDB::REC_ROW_ID];

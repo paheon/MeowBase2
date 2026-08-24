@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace Paheon\MeowBase2\Queue;
 
+use Paheon\MeowBase2\Queue\Transport\QueueTransportInterface;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 
 class QueueReceiver {

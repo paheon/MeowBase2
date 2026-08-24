@@ -17,6 +17,7 @@ use Paheon\MeowBase2\Trait\PropertyCtrl;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
 use InvalidArgumentException;
 use JsonSerializable;
+use ReflectionClass;
 
 class QueueEnvelope implements JsonSerializable {
 
@@ -31,27 +32,54 @@ class QueueEnvelope implements JsonSerializable {
     /** @var array<string, mixed> */
     protected array $stamps = [];
 
+    protected bool $isValid = false;
+
     /**
      * @param array<string, mixed> $data
      * @param array<string, mixed> $stamps
      */
     public function __construct(string $id, string $type, string $service, array $data = [], array $stamps = []) {
-        $this->denyWrite = array_merge($this->denyWrite, ['id', 'type', 'service', 'stamps']);
+        $this->denyWrite = array_merge($this->denyWrite, ['id', 'type', 'service', 'stamps', 'isValid']);
         $id = trim($id);
-        if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $id) !== 1) {
-            $this->lastError = 'Queue envelope id must be an RFC 4122 UUID';
-            $this->exceptionClass = InvalidArgumentException::class;
-            $this->useException = true;
-            $this->throwException($this->lastError, 1);
-        }
         $this->id = $id;
         $this->type = trim($type);
         $this->service = trim($service);
         $this->data = $data;
         $this->stamps = $stamps;
+
+        // Check if the id is a valid UUID //
+        $this->exceptionClass = InvalidArgumentException::class;
+        $this->useException = true;
+        if (!$this->validateId($id)) {
+            $this->lastError = 'Queue envelope id must be an RFC 4122 UUID';
+            $this->throwException($this->lastError, 1);
+        } else {
+            $this->isValid = true;
+        }
+    }
+
+    protected function validateId(string $id): bool {
+        return preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $id) === 1;
+    }
+
+    /**
+     * Bootstrap an ErrorCtrl-enabled loader for static factory entry points.
+     */
+    protected static function newLoader(): self {
+        /** @var self $loader */
+        $loader = (new ReflectionClass(self::class))->newInstanceWithoutConstructor();
+        $loader->denyWrite = array_merge($loader->denyWrite, ['id', 'type', 'service', 'stamps', 'isValid']);
+        $loader->exceptionClass = InvalidArgumentException::class;
+        $loader->useException = true;
+        $loader->isValid = false;
+
+        return $loader;
     }
 
     public function getDataValue(string $key, mixed $default = null): mixed {
+        if (!$this->isValid) {
+            return $default;
+        }
         return $this->data[$key] ?? $default;
     }
 
@@ -83,42 +111,69 @@ class QueueEnvelope implements JsonSerializable {
         ];
     }
 
-    /** @param array<string, mixed> $payload */
-    public static function fromArray(array $payload): self {
+    /**
+     * Instance deserializer (ErrorCtrl-aware). Prefer {@see createFromArray()} from transports.
+     *
+     * @param array<string, mixed> $payload
+     */
+    public function fromArray(array $payload): ?self {
         if (!isset($payload['id']) || !is_string($payload['id'])) {
-            throw new InvalidArgumentException('Queue envelope payload must include a string "id"');
+            $this->lastError = 'Queue envelope payload must include a string "id"';
+            $this->throwException($this->lastError, 3);
+            return null;
         }
         if (!isset($payload['type']) || !is_string($payload['type'])) {
-            throw new InvalidArgumentException('Queue envelope payload must include a string "type"');
+            $this->lastError = 'Queue envelope payload must include a string "type"';
+            $this->throwException($this->lastError, 4);
+            return null;
         }
         if (!isset($payload['service']) || !is_string($payload['service'])) {
-            throw new InvalidArgumentException('Queue envelope payload must include a string "service"');
+            $this->lastError = 'Queue envelope payload must include a string "service"';
+            $this->throwException($this->lastError, 5);
+            return null;
         }
         $data = $payload['data'] ?? [];
         if (!is_array($data)) {
-            throw new InvalidArgumentException('Queue envelope payload "data" must be an array');
+            $this->lastError = 'Queue envelope payload "data" must be an array';
+            $this->throwException($this->lastError, 6);
+            return null;
         }
         $stamps = $payload['stamps'] ?? [];
         if (!is_array($stamps)) {
-            throw new InvalidArgumentException('Queue envelope payload "stamps" must be an array');
+            $this->lastError = 'Queue envelope payload "stamps" must be an array';
+            $this->throwException($this->lastError, 7);
+            return null;
         }
         return new self($payload['id'], $payload['type'], $payload['service'], $data, $stamps);
     }
 
-    public function toJson(int $flags = 0): string {
+    /** @param array<string, mixed> $payload */
+    public static function createFromArray(array $payload): ?self {
+        return self::newLoader()->fromArray($payload);
+    }
+
+    public function toJson(int $flags = 0): false|string {
         $json = json_encode($this->toArray(), $flags);
         if ($json === false) {
-            throw new InvalidArgumentException('Queue envelope cannot be encoded to JSON: ' . json_last_error_msg());
+            $this->lastError = 'Queue envelope cannot be encoded to JSON: ' . json_last_error_msg();
+            $this->throwException($this->lastError, 2);
+            return false;
         }
         return $json;
     }
 
-    public static function fromJson(string $json): self {
+    public function fromJson(string $json): ?self {
         $payload = json_decode($json, true);
         if (!is_array($payload)) {
-            throw new InvalidArgumentException('Queue envelope JSON must decode to an array');
+            $this->lastError = 'Queue envelope JSON must decode to an array';
+            $this->throwException($this->lastError, 8);
+            return null;
         }
-        return self::fromArray($payload);
+        return $this->fromArray($payload);
+    }
+
+    public static function createFromJson(string $json): ?self {
+        return self::newLoader()->fromJson($json);
     }
 
     public function jsonSerialize(): array { return $this->toArray(); }
@@ -127,17 +182,25 @@ class QueueEnvelope implements JsonSerializable {
 
     /** @param array{id?: mixed, type?: mixed, service?: mixed, data?: mixed, stamps?: mixed} $data */
     public function __unserialize(array $data): void {
-        $env = self::fromArray([
+        $this->exceptionClass = InvalidArgumentException::class;
+        $this->useException = true;
+        $env = self::createFromArray([
             'id' => $data['id'] ?? '',
             'type' => $data['type'] ?? '',
             'service' => $data['service'] ?? '',
             'data' => $data['data'] ?? [],
             'stamps' => $data['stamps'] ?? [],
         ]);
+        if ($env === null) {
+            $this->lastError = 'Invalid QueueEnvelope payload for unserialize';
+            $this->throwException($this->lastError);
+        }
+        $this->denyWrite = array_merge($this->denyWrite, ['id', 'type', 'service', 'stamps', 'isValid']);
         $this->id = $env->id;
         $this->type = $env->type;
         $this->service = $env->service;
         $this->data = $env->data;
         $this->stamps = $env->stamps;
+        $this->isValid = true;
     }
 }

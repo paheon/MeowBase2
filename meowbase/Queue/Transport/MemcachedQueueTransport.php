@@ -1,0 +1,49 @@
+<?php
+/**
+ * MemcachedQueueTransport.php - Memcached-backed cross-process queue (driver: memcached)
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2\Queue\Transport
+ */
+declare(strict_types=1);
+
+namespace Paheon\MeowBase2\Queue\Transport;
+
+use Paheon\MeowBase2\Trait\ErrorCtrl;
+use InvalidArgumentException;
+use RuntimeException;
+use Symfony\Component\Cache\Adapter\MemcachedAdapter;
+
+class MemcachedQueueTransport extends AbstractKeyedQueueTransport {
+
+    use ErrorCtrl;
+
+    /** @param array<string, mixed> $config */
+    public function __construct(array $config) {
+        $this->exceptionClass = RuntimeException::class;
+        $this->useException = true;
+        if (!extension_loaded('memcached')) {
+            $this->exceptionClass = InvalidArgumentException::class;
+            $this->lastError = 'Memcached extension (ext-memcached) is required for memcached queue driver';
+            $this->throwException($this->lastError);
+        }
+
+        $dsn = QueueDsn::buildMemcachedDsn($config);
+        if ($dsn === null) {
+            $this->exceptionClass = InvalidArgumentException::class;
+            $this->lastError = 'Memcached queue driver requires valid servers/dsn in driverList[memcached]';
+            $this->throwException($this->lastError);
+        }
+
+        $connectionOptions = $config['connectionOptions'] ?? [];
+        if (!is_array($connectionOptions)) {
+            $connectionOptions = [];
+        }
+
+        $client = MemcachedAdapter::createConnection($dsn, $connectionOptions);
+        $prefix = (string)($config['prefix'] ?? 'meowbase:queue');
+        parent::__construct(new MemcachedQueueStore($client), $prefix);
+    }
+}

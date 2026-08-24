@@ -1,0 +1,56 @@
+<?php
+declare(strict_types=1);
+
+namespace Paheon\MeowBase2\Queue\Transport;
+
+use Paheon\MeowBase2\Queue\QueueEnvelopeCrypto;
+use RuntimeException;
+
+trait QueueTransportApiKey {
+
+    protected string $apiKey = '';
+
+    public function getApiKey(): string {
+        return $this->apiKey;
+    }
+
+    public function setApiKey(string $apiKey): void {
+        $this->apiKey = trim($apiKey);
+    }
+
+    /**
+     * @param array<string, mixed> $envelopeArray
+     * @return array<string, mixed>
+     */
+    protected function sealEnvelopeArray(array $envelopeArray): array {
+        $data = $envelopeArray['data'] ?? [];
+        if (!is_array($data)) {
+            $data = [];
+        }
+        $envelopeArray['data'] = QueueEnvelopeCrypto::seal($data, $this->apiKey);
+
+        return $envelopeArray;
+    }
+
+    /**
+     * @param array<string, mixed> $envelopeArray
+     * @return array<string, mixed>
+     */
+    protected function openEnvelopeArray(array $envelopeArray): array {
+        $data = $envelopeArray['data'] ?? [];
+        if (!is_array($data)) {
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = 'Queue envelope data must be an array';
+            $this->throwException($this->lastError);
+        }
+        try {
+            $envelopeArray['data'] = QueueEnvelopeCrypto::open($data, $this->apiKey);
+        } catch (RuntimeException $e) {
+            $this->exceptionClass = RuntimeException::class;
+            $this->lastError = $e->getMessage();
+            $this->throwException($this->lastError);
+        }
+
+        return $envelopeArray;
+    }
+}

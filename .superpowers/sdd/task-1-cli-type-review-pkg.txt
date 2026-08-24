@@ -1,0 +1,236 @@
+ meowbase/Queue/QueueFactory.php | 87 ++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 77 insertions(+), 10 deletions(-)
+==== DIFF ====
+diff --git a/meowbase/Queue/QueueFactory.php b/meowbase/Queue/QueueFactory.php
+index a953e00..1a7138c 100644
+--- a/meowbase/Queue/QueueFactory.php
++++ b/meowbase/Queue/QueueFactory.php
+@@ -6,48 +6,97 @@
+  * @version 1.0.0
+  * @license MIT
+  * @package Paheon\MeowBase2\Queue
+  */
+ declare(strict_types=1);
+ 
+ namespace Paheon\MeowBase2\Queue;
+ 
+ use Paheon\MeowBase2\Config;
+ use Paheon\MeowBase2\Container;
++use Paheon\MeowBase2\Mail\MailerFactory;
++use Paheon\MeowBase2\ProcessPool\ProcessPool;
++use Paheon\MeowBase2\Queue\Transport\ApcuQueueTransport;
++use Paheon\MeowBase2\Queue\Transport\FileQueueTransport;
++use Paheon\MeowBase2\Queue\Transport\MemoryQueueTransport;
++use Paheon\MeowBase2\Queue\Transport\MemcachedQueueTransport;
++use Paheon\MeowBase2\Queue\Transport\QueueTransportInterface;
++use Paheon\MeowBase2\Queue\Transport\RedisQueueTransport;
++use Paheon\MeowBase2\Queue\Transport\SocketQueueTransport;
+ use Paheon\MeowBase2\SysLog\SysLog;
++use Paheon\MeowBase2\Trait\ErrorCtrl;
+ use InvalidArgumentException;
+ use Psr\Container\ContainerInterface;
+ use function DI\factory;
+ 
+ class QueueFactory {
+ 
++    use ErrorCtrl;
++
+     public const DRIVER_MEMORY = 'memory';
+     public const DRIVER_FILE = 'file';
+-    // Reserved for future transports:
++    public const DRIVER_SHM = 'shm';
++    public const DRIVER_MEMCACHED = 'memcached';
+     public const DRIVER_REDIS = 'redis';
++    public const DRIVER_SOCKET = 'socket';
++
++    public static function resolveDriverType(string $type): string {
++        $helper = new self();
++        $helper->exceptionClass = InvalidArgumentException::class;
++        $helper->useException = true;
++
++        $normalized = strtolower(trim($type));
++        if ($normalized === 'apcu') {
++            $normalized = self::DRIVER_SHM;
++        }
++
++        $known = [
++            self::DRIVER_MEMORY,
++            self::DRIVER_FILE,
++            self::DRIVER_SHM,
++            self::DRIVER_MEMCACHED,
++            self::DRIVER_REDIS,
++            self::DRIVER_SOCKET,
++        ];
++        if (!in_array($normalized, $known, true)) {
++            $helper->lastError = "Unsupported queue type \"{$type}\". Use: " . implode('|', $known) . '|apcu';
++            $helper->throwException($helper->lastError, 1);
++        }
++
++        return $normalized;
++    }
+ 
+     /**
+      * @param array<string, mixed> $queueConfig
+      */
+     public static function createTransport(array $queueConfig): QueueTransportInterface {
+-        $driver = (string)($queueConfig['driver'] ?? self::DRIVER_MEMORY);
++        $driver = self::resolveDriverType((string)($queueConfig['driver'] ?? self::DRIVER_MEMORY));
+         $driverList = $queueConfig['driverList'] ?? [];
+ 
+         $transport = match ($driver) {
+             self::DRIVER_MEMORY => new MemoryQueueTransport(),
+             self::DRIVER_FILE => new FileQueueTransport(
+                 (string)(($driverList[self::DRIVER_FILE]['path'] ?? '') ?: (defined('MEOWBASE_DATA_PATH')
+                     ? MEOWBASE_DATA_PATH . '/queue'
+                     : sys_get_temp_dir() . '/meowbase-queue'))
+             ),
+-            default => throw new InvalidArgumentException(
+-                "Unsupported queue driver \"{$driver}\". Implement QueueTransportInterface and extend QueueFactory."
++            self::DRIVER_SHM => new ApcuQueueTransport(
++                (array)($driverList[self::DRIVER_SHM] ?? [])
++            ),
++            self::DRIVER_REDIS => new RedisQueueTransport(
++                (array)($driverList[self::DRIVER_REDIS] ?? [])
++            ),
++            self::DRIVER_MEMCACHED => new MemcachedQueueTransport(
++                (array)($driverList[self::DRIVER_MEMCACHED] ?? [])
++            ),
++            self::DRIVER_SOCKET => new SocketQueueTransport(
++                (array)($driverList[self::DRIVER_SOCKET] ?? [])
+             ),
+         };
+         $transport->init();
+ 
+         return $transport;
+     }
+ 
+     /**
+      * @param array<string, mixed> $queueConfig
+      */
+@@ -63,21 +112,26 @@ class QueueFactory {
+      */
+     public static function createWorker(
+         array $queueConfig,
+         ?QueueTransportInterface $transport = null,
+         ?ContainerInterface $container = null,
+         ?SysLog $logger = null,
+         array $handlers = [],
+     ): QueueWorker {
+         $transport ??= self::createTransport($queueConfig);
+ 
+-        return new QueueWorker($transport, $container, $logger, $handlers);
++        $worker = new QueueWorker($transport, $container, $logger, $handlers);
++        if ($container !== null) {
++            MailerFactory::registerQueueHandlers($worker, $container);
++        }
++
++        return $worker;
+     }
+ 
+     /**
+      * @param array<string, mixed> $queueConfig
+      */
+     public static function createReceiver(
+         array $queueConfig,
+         ?QueueTransportInterface $transport = null,
+         ?QueueWorker $worker = null,
+         ?ContainerInterface $container = null,
+@@ -117,32 +171,45 @@ class QueueFactory {
+         return self::createReceiver($config->data['Queue'] ?? [], $transport, $worker);
+     }
+ 
+     /**
+      * @param array<string, mixed> $queueConfig
+      */
+     public static function createProcessPool(
+         array $queueConfig,
+         string $scriptPath,
+         ?string $phpBinary = null,
+-    ): QueueProcessPool {
+-        $workers = (int)($queueConfig['workers'] ?? 1);
++        ?SysLog $log = null,
++        bool $logChildOutput = false,
++    ): ProcessPool {
++        $workerMin = (int)($queueConfig['workerMin'] ?? ($queueConfig['workers'] ?? 1));
++        $workerMax = (int)($queueConfig['workerMax'] ?? 10);
++        $workerMin = max(1, $workerMin);
++        $workerMax = max($workerMin, $workerMax);
+         $idleSleep = (int)($queueConfig['idleSleep'] ?? 1);
+         $args = [];
+         if ($idleSleep > 0) {
+             $args[] = '--sleep=' . $idleSleep;
+         }
+-        return new QueueProcessPool(
++        if ($log === null) {
++            throw new InvalidArgumentException('SysLog is required to create ProcessPool');
++        }
++        return new ProcessPool(
++            $log,
+             $phpBinary ?? PHP_BINARY,
+             $scriptPath,
+-            $workers,
+-            $args
++            $workerMin,
++            $workerMax,
++            $args,
++            ProcessPool::DEFAULT_WORKER_FLAG,
++            1,
++            $logChildOutput,
+         );
+     }
+ 
+     public static function registerContainerBindings(Container $container): void {
+         $container->singleton(
+             QueueTransportInterface::class,
+             static fn (ContainerInterface $c): QueueTransportInterface => self::createTransportFromConfig(
+                 $c->get(Config::class)
+             )
+         );
+==== UNTRACKED TEST (full) ====
+<?php
+declare(strict_types=1);
+
+use Paheon\MeowBase2\Queue\QueueCliRunner;
+use Paheon\MeowBase2\Queue\QueueFactory;
+use PHPUnit\Framework\TestCase;
+
+final class QueueCliTypeTest extends TestCase {
+
+    public function testResolveDriverTypeAcceptsKnownDrivers(): void {
+        self::assertSame(QueueFactory::DRIVER_FILE, QueueFactory::resolveDriverType('file'));
+        self::assertSame(QueueFactory::DRIVER_SHM, QueueFactory::resolveDriverType('shm'));
+        self::assertSame(QueueFactory::DRIVER_SHM, QueueFactory::resolveDriverType('apcu'));
+        self::assertSame(QueueFactory::DRIVER_REDIS, QueueFactory::resolveDriverType('redis'));
+    }
+
+    public function testResolveDriverTypeRejectsUnknown(): void {
+        $this->expectException(InvalidArgumentException::class);
+        QueueFactory::resolveDriverType('nope');
+    }
+
+    public function testResolveCliDriverForcedWins(): void {
+        self::assertSame(
+            QueueFactory::DRIVER_FILE,
+            QueueCliRunner::resolveCliDriver('file', ['type' => 'redis'], ['driver' => 'memory'])
+        );
+    }
+
+    public function testResolveCliDriverTypeFromOptions(): void {
+        self::assertSame(
+            QueueFactory::DRIVER_REDIS,
+            QueueCliRunner::resolveCliDriver('', ['type' => 'redis'], ['driver' => 'memory'])
+        );
+    }
+
+    public function testResolveCliDriverConfigWhenAllowed(): void {
+        self::assertSame(
+            QueueFactory::DRIVER_FILE,
+            QueueCliRunner::resolveCliDriver('', [], ['driver' => 'file'], true)
+        );
+    }
+
+    public function testResolveCliDriverThrowsWhenMissing(): void {
+        $this->expectException(InvalidArgumentException::class);
+        QueueCliRunner::resolveCliDriver('', [], ['driver' => 'file'], false);
+    }
+}

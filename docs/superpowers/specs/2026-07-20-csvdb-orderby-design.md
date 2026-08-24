@@ -1,12 +1,12 @@
 # CsvDB `orderBy` Design
 
 **Date:** 2026-07-20  
-**Status:** Approved for planning  
+**Status:** Superseded by `2026-07-21-csvdb-orderby-medoo-design.md`  
 **Scope:** Add `orderBy` to `Paheon\MeowBase2\CsvDB\CsvDB`
 
 ## Problem
 
-`CsvDB` can reorder iteration via `sortByRowID()`, but cannot sort the in-memory record order by one or more data columns. Callers need SQL-style column ordering without rewriting `$data` keys.
+`CsvDB` can reorder iteration via `orderByRowID()`, but cannot sort the in-memory record order by one or more data columns. Callers need SQL-style column ordering without rewriting `$data` keys.
 
 ## Goals
 
@@ -14,7 +14,7 @@
 - Single-column sort when `$column` is a string
 - Multi-column SQL-style sort when `$column` is an array (later columns are tie-breakers only)
 - One shared `$asc` applies to all columns for now
-- Match `sortByRowID` behavior: reorder `$keyList` only, then `rewind()`
+- Match `orderByRowID` behavior: reorder `$keyList` only, then `rewind()`
 
 ## Non-goals
 
@@ -25,7 +25,7 @@
 
 ## Approach
 
-**Reorder `$keyList` only** (same model as `sortByRowID`), using PHP built-in sort APIs — not a hand-rolled comparator loop.
+**Reorder `$keyList` only** (same model as `orderByRowID`), using PHP built-in sort APIs — not a hand-rolled comparator loop.
 
 - `$data` remains keyed by rowID
 - Iterator / `save()` already walk `$keyList`, so sorted iteration and persisted write order follow automatically
@@ -95,14 +95,15 @@ Example shape for `orderBy(['lastName', 'firstName'], true)`:
 array_multisort($lastName, SORT_ASC, SORT_REGULAR, $firstName, SORT_ASC, SORT_REGULAR, $this->keyList);
 ```
 
-This mirrors `sortByRowID()`’s use of `sort()` / `rsort()`: rely on PHP’s sort engine; only extract column vectors ourselves.
+This mirrors `orderByRowID()`’s use of `sort()` / `rsort()`: rely on PHP’s sort engine; only extract column vectors ourselves.
 
 Tie on all sort columns: relative order among equal keys is not guaranteed (`array_multisort` is not documented as stable). Do not add a hidden rowID tie-breaker unless a later requirement asks for it.
 
-`array_multisort` reindexes numeric keys on `$keyList` — acceptable and consistent with `sort($this->keyList)` in `sortByRowID()`.
+`array_multisort` reindexes numeric keys on `$keyList` — acceptable and consistent with `sort($this->keyList)` in `orderByRowID()`.
 
 ## Related updates
 
+- `CsvDB::orderBy(string|array)` — Medoo-style ORDER (see `2026-07-21-csvdb-orderby-medoo-design.md`)
 - `CsvDB::search($criteria, $field, $asc)` uses `array_multisort` for the optional result sort
 - `CachedDBCSV::applyOrderLimit()` uses `array_multisort` + `normalizeOrder()` for Medoo-style `ORDER` (`string`, list, or `field => ASC|DESC` map) and `LIMIT`
 - Demo section 8.6 covers `orderBy`; CachedDB demo 9.5 checks `ORDER`/`LIMIT`
@@ -113,7 +114,7 @@ Tie on all sort columns: relative order among equal keys is not guaranteed (`arr
 1. Single-column ASC / DESC (`orderBy`)
 2. Multi-column tie-break
 3. Invalid / empty column sets `lastError`
-4. `sortByRowID` regression
+4. `orderByRowID` regression
 5. `search()` field sort via `array_multisort`
 6. CachedDBCSV `ORDER` string / list / map + `LIMIT`
 
@@ -129,4 +130,4 @@ Tie on all sort columns: relative order among equal keys is not guaranteed (`arr
 
 - Per-column direction syntax
 - Stable sort via rowID tie-breaker
-- Fluent chaining (`return $this`) — current signature is `void` like `sortByRowID`
+- Fluent chaining (`return $this`) — current signature is `void` like `orderByRowID`

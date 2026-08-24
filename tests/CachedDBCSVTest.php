@@ -183,4 +183,44 @@ final class CachedDBCSVTest extends TestCase {
         $rows = $db->select('users', null, ['name'], ['ORDER' => ['name']]);
         self::assertSame(['Amy', 'Bob'], array_column($rows ?? [], 'name'));
     }
+
+    public function testFormatCsvStatement(): void {
+        $db = $this->createCsvDb();
+        $method = new \ReflectionMethod(CachedDBCSV::class, 'formatCsvStatement');
+        $method->setAccessible(true);
+
+        self::assertSame(
+            "SELECT `name`, `score` FROM `users` WHERE `name` = 'Amy' ORDER BY `name` ASC LIMIT 1",
+            $method->invoke($db, 'Sel', 'users', null, ['name', 'score'], [
+                'name' => 'Amy',
+                'ORDER' => ['name' => 'ASC'],
+                'LIMIT' => 1,
+            ])
+        );
+
+        self::assertSame(
+            "SELECT * FROM `demo_test` WHERE `value` >= 500",
+            $method->invoke($db, 'Sel', 'demo_test', null, null, ['value[>=]' => 500])
+        );
+
+        self::assertSame(
+            "SELECT * FROM `demo_test` WHERE `name` = 'name-00050' LIMIT 1",
+            $method->invoke($db, 'Get', 'demo_test', null, ['*'], ['name' => 'name-00050'])
+        );
+
+        self::assertSame(
+            "SELECT EXISTS(SELECT 1 FROM `demo_test` WHERE `name` = 'name-00001')",
+            $method->invoke($db, 'Has', 'demo_test', null, ['name' => 'name-00001'], ['name' => 'name-00001'])
+        );
+
+        self::assertSame(
+            'SELECT COUNT(*) FROM `demo_test`',
+            $method->invoke($db, 'Cnt', 'demo_test', null, '*', null)
+        );
+
+        self::assertSame(
+            'SELECT AVG(`value`) FROM `demo_test`',
+            $method->invoke($db, 'Avg', 'demo_test', null, 'value', null)
+        );
+    }
 }

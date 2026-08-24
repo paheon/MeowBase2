@@ -27,14 +27,19 @@ use Paheon\MeowBase2\Profiler\Profiler;
 use Paheon\MeowBase2\Profiler\ProfilerFactory;
 use Paheon\MeowBase2\Profiler\ProfilerFile;
 use Paheon\MeowBase2\Profiler\ProfilerInterface;
-use Paheon\MeowBase2\Queue\FileQueueTransport;
-use Paheon\MeowBase2\Queue\MemoryQueueTransport;
+use Paheon\MeowBase2\Queue\Transport\ApcuQueueTransport;
+use Paheon\MeowBase2\Queue\Transport\FileQueueTransport;
+use Paheon\MeowBase2\Queue\Transport\MemcachedQueueTransport;
+use Paheon\MeowBase2\Queue\Transport\MemoryQueueTransport;
 use Paheon\MeowBase2\Queue\QueueDispatcher;
 use Paheon\MeowBase2\Queue\QueueEnvelope;
 use Paheon\MeowBase2\Queue\QueueFactory;
 use Paheon\MeowBase2\Queue\QueueReceiver;
-use Paheon\MeowBase2\Queue\QueueTransportInterface;
+use Paheon\MeowBase2\Queue\Transport\QueueTransportInterface;
 use Paheon\MeowBase2\Queue\QueueWorker;
+use Paheon\MeowBase2\Queue\Transport\RedisQueueTransport;
+use Paheon\MeowBase2\Queue\Transport\SocketQueueTransport;
+use Paheon\MeowBase2\ProcessPool\ProcessPool;
 use Paheon\MeowBase2\Router\RouteHandler;
 use Paheon\MeowBase2\Router\Router;
 use Paheon\MeowBase2\SysLog\SysLog;
@@ -81,8 +86,6 @@ $guideVerboseChecks = false;
 
 // Temporary CSV paths created during Tests 7–8; deleted at end of script //
 $tempFiles = [];
-/** @var list<string> Mailer async spool files created during Test 18 */
-$tempSpoolFiles = [];
 /** @var list<string> Queue file-transport dirs created during Test 20 */
 $tempQueueDirs = [];
 
@@ -1036,51 +1039,6 @@ function tempCsv(string $basename): string {
 }
 
 /**
- * Remove Mailer spool files and directories tracked during Test 18.
- *
- * @return int Number of files and directories removed
- */
-function demoCleanupMailerSpool(): int {
-    global $tempSpoolFiles;
-
-    $removed = 0;
-    $dirs = [];
-    $files = [];
-
-    foreach ($tempSpoolFiles as $path) {
-        if (is_dir($path)) {
-            $dirs[] = $path;
-        } elseif (is_file($path)) {
-            $files[] = $path;
-        }
-    }
-
-    foreach ($files as $file) {
-        if (@unlink($file)) {
-            $removed++;
-        }
-    }
-
-    foreach ($dirs as $dir) {
-        if (!is_dir($dir)) {
-            continue;
-        }
-        foreach (glob($dir . '/*') ?: [] as $entry) {
-            if (is_file($entry) && @unlink($entry)) {
-                $removed++;
-            }
-        }
-        if (@rmdir($dir)) {
-            $removed++;
-        }
-    }
-
-    $tempSpoolFiles = [];
-
-    return $removed;
-}
-
-/**
  * Recursively remove a directory tree.
  *
  * @return int Number of files and directories removed
@@ -1121,6 +1079,237 @@ function demoCleanupQueueDirs(): int {
     }
     $tempQueueDirs = [];
     return $removed;
+}
+
+/**
+ * Try a QueueFactory driver round-trip (dispatch → receive → ack).
+ * Returns true on success; false if extension/service unavailable.
+ *
+ * @param array<string, mixed> $driverConfig
+ */
+function demoQueueDriverRoundTrip(string $driver, array $driverConfig, string $label): bool {
+    try {
+        $transport = QueueFactory::createTransport([
+            'driver' => $driver,
+            'driverList' => [$driver => $driverConfig],
+        ]);
+    } catch (\Throwable $e) {
+        demo("[{$label}] unavailable: " . $e->getMessage());
+
+        return false;
+    }
+
+    $id = '550e8400-e29b-41d4-a716-446655440000';
+    try {
+        $env = new QueueEnvelope($id, 'demo.shared', 'svc', ['driver' => $label]);
+        $transport->dispatch($env);
+        $got = $transport->receive(QueueTransportInterface::CHANNEL_REQUEST);
+        if ($got === null || $got->getDataValue('driver') !== $label) {
+            demo("[{$label}] round-trip failed (receive)");
+
+            return false;
+        }
+        $transport->ack($got);
+    } catch (\Throwable $e) {
+        demo("[{$label}] round-trip failed: " . $e->getMessage());
+
+        return false;
+    }
+
+    demoVar("[{$label}] transport class", $transport::class);
+    demoVar("[{$label}] envelope data.driver", $got->getDataValue('driver'));
+
+    return true;
+}
+
+/**
+ * Detect whether the Socket queue broker is reachable (ping over listen address).
+ *
+ * @param array<string, mixed> $socketConfig driverList[socket] style config
+ */
+function demoDetectSocketBroker(array $socketConfig): bool {
+    try {
+        $transport = new SocketQueueTransport([
+            'listen' => (string)($socketConfig['listen'] ?? 'tcp://127.0.0.1:9630'),
+            'timeoutSec' => (float)($socketConfig['timeoutSec'] ?? 1.0),
+        ]);
+        $transport->init();
+
+        return $transport->detect();
+    } catch (\Throwable $e) {
+        demo('[socket broker] not reachable: ' . $e->getMessage());
+
+        return false;
+    }
+}
+
+/**
+ * Detect whether a queue backend is usable for the given CLI worker driver.
+ * Socket additionally requires a live broker (detect() ping).
+ *
+ * @param array<string, mixed> $driverConfig
+ */
+function demoDetectQueueWorkerBackend(string $driver, array $driverConfig = []): bool {
+    if ($driver === QueueFactory::DRIVER_SOCKET) {
+        return demoDetectSocketBroker($driverConfig);
+    }
+
+    try {
+        $transport = QueueFactory::createTransport([
+            'driver' => $driver,
+            'driverList' => [$driver => $driverConfig],
+        ]);
+
+        return $transport->detect();
+    } catch (\Throwable $e) {
+        demo("[{$driver} worker backend] unavailable: " . $e->getMessage());
+
+        return false;
+    }
+}
+
+/**
+ * Resolve a CLI-capable PHP binary (not php-cgi / Apache module).
+ * Under web SAPI, PHP_BINARY is often php-cgi.exe which exits with code 3 for CLI scripts.
+ */
+function demoResolvePhpCliBinary(): string {
+    $candidates = [];
+
+    if (defined('PHP_BINARY') && PHP_BINARY !== '') {
+        $candidates[] = PHP_BINARY;
+    }
+    if (defined('PHP_BINDIR') && PHP_BINDIR !== '') {
+        $candidates[] = PHP_BINDIR . DIRECTORY_SEPARATOR . (DIRECTORY_SEPARATOR === '\\' ? 'php.exe' : 'php');
+    }
+    $candidates[] = DIRECTORY_SEPARATOR === '\\' ? 'php.exe' : 'php';
+
+    foreach ($candidates as $bin) {
+        $bin = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $bin);
+        $base = strtolower(basename($bin));
+
+        // Prefer sibling php.exe when we got php-cgi / php-win / httpd //
+        if (preg_match('/^(php-cgi|php-win|httpd)(\.exe)?$/', $base) === 1) {
+            $sibling = dirname($bin) . DIRECTORY_SEPARATOR . (DIRECTORY_SEPARATOR === '\\' ? 'php.exe' : 'php');
+            if (is_file($sibling)) {
+                return $sibling;
+            }
+            // XAMPP: Apache binary lives under apache/bin; php.exe is under php/ //
+            $xamppPhp = dirname($bin, 2) . DIRECTORY_SEPARATOR . 'php' . DIRECTORY_SEPARATOR
+                . (DIRECTORY_SEPARATOR === '\\' ? 'php.exe' : 'php');
+            if (is_file($xamppPhp)) {
+                return $xamppPhp;
+            }
+            continue;
+        }
+
+        if ($base === 'php' || $base === 'php.exe') {
+            if (is_file($bin) || $bin === 'php' || $bin === 'php.exe') {
+                return $bin;
+            }
+        }
+    }
+
+    return DIRECTORY_SEPARATOR === '\\' ? 'php.exe' : 'php';
+}
+
+/**
+ * Run a short bin/*Queue.php invocation (e.g. --single --once).
+ *
+ * @param list<string> $args
+ * @return array{ok: bool, exitCode: int|null, stdout: string, stderr: string, phpBinary: string}
+ */
+function demoRunQueueCli(string $scriptPath, array $args = [], int $timeoutSec = 15): array {
+    if (!is_file($scriptPath)) {
+        return [
+            'ok' => false,
+            'exitCode' => null,
+            'stdout' => '',
+            'stderr' => 'script missing: ' . $scriptPath,
+            'phpBinary' => '',
+        ];
+    }
+
+    $phpBinary = demoResolvePhpCliBinary();
+    $cmd = [$phpBinary, $scriptPath, ...$args];
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ];
+
+    // Strip CGI/Apache env so a mis-resolved binary cannot treat the script as a web request //
+    $env = null;
+    if (function_exists('getenv')) {
+        $env = [];
+        foreach (['PATH', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'APPDATA'] as $key) {
+            $val = getenv($key);
+            if ($val !== false && $val !== '') {
+                $env[$key] = $val;
+            }
+        }
+        // Force CLI-like environment //
+        $env['PHP_CLI'] = '1';
+    }
+
+    $cwd = dirname($scriptPath, 2);
+    $proc = @proc_open($cmd, $descriptors, $pipes, $cwd, $env);
+    if (!is_resource($proc)) {
+        return [
+            'ok' => false,
+            'exitCode' => null,
+            'stdout' => '',
+            'stderr' => 'proc_open failed for: ' . $phpBinary,
+            'phpBinary' => $phpBinary,
+        ];
+    }
+
+    fclose($pipes[0]);
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+
+    $stdout = '';
+    $stderr = '';
+    $deadline = microtime(true) + max(1, $timeoutSec);
+    $finished = false;
+
+    while (microtime(true) < $deadline) {
+        $stdout .= (string)stream_get_contents($pipes[1]);
+        $stderr .= (string)stream_get_contents($pipes[2]);
+        $status = proc_get_status($proc);
+        if (!$status['running']) {
+            $finished = true;
+            break;
+        }
+        usleep(50_000);
+    }
+
+    if (!$finished) {
+        proc_terminate($proc);
+        $stdout .= (string)stream_get_contents($pipes[1]);
+        $stderr .= (string)stream_get_contents($pipes[2]);
+        proc_close($proc);
+
+        return [
+            'ok' => false,
+            'exitCode' => null,
+            'stdout' => $stdout,
+            'stderr' => $stderr . "\n(timeout)",
+            'phpBinary' => $phpBinary,
+        ];
+    }
+
+    $stdout .= (string)stream_get_contents($pipes[1]);
+    $stderr .= (string)stream_get_contents($pipes[2]);
+    // Prefer proc_close on Windows — proc_get_status exitcode can be wrong after polling //
+    $exitCode = proc_close($proc);
+
+    return [
+        'ok' => true,
+        'exitCode' => $exitCode,
+        'stdout' => $stdout,
+        'stderr' => $stderr,
+        'phpBinary' => $phpBinary,
+    ];
 }
 
 /**
@@ -1480,9 +1669,9 @@ $guideCatalog = [
     ['num' => '15', 'category' => 'Tools', 'categorySlug' => 'tools', 'slug' => 'phptools', 'title' => 'PHPTools', 'desc' => 'Environment helpers and introspection'],
     ['num' => '16', 'category' => 'Data Structure', 'categorySlug' => 'data-structure', 'slug' => 'dtree', 'title' => 'DTree', 'desc' => 'Tree navigation, iterator and serialization'],
     ['num' => '17', 'category' => 'Access Control', 'categorySlug' => 'access-control', 'slug' => 'userctrl', 'title' => 'UserCtrl', 'desc' => 'Login, permissions and groups'],
-    ['num' => '18', 'category' => 'Mail', 'categorySlug' => 'mail', 'slug' => 'mailer', 'title' => 'Mailer', 'desc' => 'Send mail, async spool, attachments'],
+    ['num' => '18', 'category' => 'Mail', 'categorySlug' => 'mail', 'slug' => 'mailer', 'title' => 'Mailer', 'desc' => 'Send mail, async queue, attachments'],
     ['num' => '19', 'category' => 'Mail', 'categorySlug' => 'mail', 'slug' => 'mailbox', 'title' => 'MailBox', 'desc' => 'IMAP mailbox wrapper and account switching'],
-    ['num' => '20', 'category' => 'Async', 'categorySlug' => 'async', 'slug' => 'queue', 'title' => 'Queue', 'desc' => 'Dispatch and consume async jobs'],
+    ['num' => '20', 'category' => 'Async', 'categorySlug' => 'async', 'slug' => 'queue', 'title' => 'Queue', 'desc' => 'Memory/File/shm/Memcached/Redis/Socket + bin CLI'],
     ['num' => '21', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'request', 'title' => 'Request', 'desc' => 'Read HTTP request from $_SERVER'],
     ['num' => '22', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'response', 'title' => 'Response', 'desc' => 'Build headers, status and body'],
     ['num' => '23', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'router', 'title' => 'Router', 'desc' => 'Route handlers and model resolution'],
@@ -1755,18 +1944,18 @@ guideSection(
     subtestRun('2.3 sysLog / sysLogContext with trace options', static function () use ($demoMarker): void {
         global $log;
         code(
-            '$log->depth = 2;' . "\n"
+            '$log->depth = 3;' . "\n"
             . '$log->backTrace = true;' . "\n"
-            . '$log->lineBreak = false;' . "\n"
-            . '$log->fullStack = false;' . "\n\n"
+            . '$log->lineBreak = true;' . "\n"
+            . '$log->fullStack = true;' . "\n\n"
             . '$log->sysLog("message", SysLog::INFO);' . "\n"
             . '$log->sysLogContext("ctx", ["user" => "demo"], SysLog::DEBUG);'
         );
         demo('Run sysLog + sysLogContext (trace depth=2):');
-        $log->depth = 2;
+        $log->depth = 3;
         $log->backTrace = true;
-        $log->lineBreak = false;
-        $log->fullStack = false;
+        $log->lineBreak = true;
+        $log->fullStack = true;
         $log->sysLog($demoMarker . ': sysLog INFO', SysLog::INFO);
         $log->sysLogContext($demoMarker . ': sysLogContext', ['user' => 'tester', 'action' => 'demo'], SysLog::DEBUG);
         demo('Messages written — verify in subtest 2.7 log tail.');
@@ -1776,7 +1965,9 @@ guideSection(
     subtestRun('2.4 PSR-3 level methods', static function () use ($demoMarker): void {
         global $log;
         code(
-            '$log->backTrace = false;' . "\n"
+            '$log->backTrace = true;' . "\n"
+            . '$log->lineBreak = false;' . "\n"
+            . '$log->fullStack = false;' . "\n"
             . '$log->debug("...");' . "\n"
             . '$log->info("...");' . "\n"
             . '$log->notice("...");' . "\n"
@@ -1787,7 +1978,9 @@ guideSection(
             . '$log->emergency("...");'
         );
         demo('Run each PSR-3 method once (backTrace off for cleaner log):');
-        $log->backTrace = false;
+        $log->backTrace = true;
+        $log->lineBreak = false;
+        $log->fullStack = false;
         $log->debug($demoMarker . ': debug');
         $log->info($demoMarker . ': info');
         $log->notice($demoMarker . ': notice');
@@ -1806,7 +1999,7 @@ guideSection(
             . '$log->log(SysLog::INFO, "generic log message", ["key" => "value"]);'
         );
         demo('Run: $log->log(SysLog::INFO, ..., ["key" => "value"])');
-        $log->backTrace = false;
+        $log->backTrace = true;
         $log->log(SysLog::INFO, $demoMarker . ': log()', ['key' => 'value']);
         pass('SysLog::log() invoked');
     });
@@ -4454,17 +4647,10 @@ guideSection(
     'Mail',
     'mailer',
     'Mailer',
-    'PHPMailer wrapper: validation, addresses, attachments, and async spool (live SMTP when reachable).',
-    'Mailer validates addresses, builds MIME messages and can queue JSON payloads to spool for async delivery.',
+    'PHPMailer wrapper: validation, addresses, attachments, and async Queue fire-and-forget (live SMTP when reachable).',
+    'Mailer validates addresses, builds MIME messages and can queue mail.send jobs via QueueDispatcher when async is enabled.',
     static function () use ($meow, $container): void {
-    global $tempSpoolFiles;
-    $spoolDir = __DIR__ . '/meowbase-data/spool/demo-mail_' . uniqid('', true);
-    if (!is_dir($spoolDir)) {
-        mkdir($spoolDir, 0777, true);
-    }
-    $tempSpoolFiles[] = $spoolDir;
-
-    subtestRun('18.1 MailerFactory and Container', static function () use ($meow, $container, $spoolDir): void {
+    subtestRun('18.1 MailerFactory and Container', static function () use ($meow, $container): void {
         code(
             '$mailer = MailerFactory::createFromConfig($config);' . "\n"
             . '$mailer = $container->get(Mailer::class);'
@@ -4477,14 +4663,13 @@ guideSection(
         check($fromContainer instanceof Mailer, 'Container resolves Mailer::class');
 
         $mailConfig = MailerFactory::buildMailerConfig($meow->config);
-        demoVar('Mail config spoolPath', $mailConfig['spoolPath'] ?? null);
-        check(!empty($mailConfig['spoolPath']), 'MailerFactory fills default spoolPath');
+        demoVar('Mail config logPath', $mailConfig['logPath'] ?? null);
         check(!empty($mailConfig['logPath']), 'MailerFactory fills default logPath');
     });
 
-    subtestRun('18.2 Email validation', static function () use ($spoolDir): void {
+    subtestRun('18.2 Email validation', static function (): void {
         code('$mailer->emailValidate("user@example.com");' . "\n" . '$mailer->getValidAddr(["a@b.com" => "A", "bad" => "B"]);');
-        $mailer = new Mailer(['mode' => Mailer::MODE_MAIL, 'spoolPath' => $spoolDir]);
+        $mailer = new Mailer(['mode' => Mailer::MODE_MAIL]);
 
         $cases = [
             'valid@example.com' => true,
@@ -4507,13 +4692,13 @@ guideSection(
         check(isset($validOnly['good@example.com']) && !isset($validOnly['not-an-email']), 'getValidAddr() keeps valid addresses only');
     });
 
-    subtestRun('18.3 Address management', static function () use ($spoolDir): void {
+    subtestRun('18.3 Address management', static function (): void {
         code(
             '$mailer->addAddress("from", ["sender@example.com" => "Sender"]);' . "\n"
             . '$mailer->addAddress("to", ["to@example.com" => "Recipient"]);' . "\n"
             . '$mailer->from = [...];  // PropertyCtrl alias'
         );
-        $mailer = new Mailer(['mode' => Mailer::MODE_MAIL, 'spoolPath' => $spoolDir]);
+        $mailer = new Mailer(['mode' => Mailer::MODE_MAIL]);
 
         $addresses = [
             'from' => ['sender@example.com' => 'Test Sender'],
@@ -4537,13 +4722,13 @@ guideSection(
         check($mailer->getFrom()['via-prop@example.com'] === 'Via Property', 'PropertyCtrl from alias');
     });
 
-    subtestRun('18.4 Subject, body and attachments', static function () use ($spoolDir): void {
+    subtestRun('18.4 Subject, body and attachments', static function (): void {
         code(
             '$mailer->setSubject("Subject");' . "\n"
             . '$mailer->setBody("<b>HTML</b>", true, "Plain");' . "\n"
             . '$mailer->addAttachment($path);'
         );
-        $mailer = new Mailer(['mode' => Mailer::MODE_MAIL, 'spoolPath' => $spoolDir]);
+        $mailer = new Mailer(['mode' => Mailer::MODE_MAIL]);
         $mailer->addAddress('to', ['recipient@example.com' => 'Recipient']);
         $mailer->addAddress('from', ['sender@example.com' => 'Sender']);
         $mailer->setSubject('Test Email Subject');
@@ -4570,34 +4755,38 @@ guideSection(
         }
     });
 
-    subtestRun('18.5 Async spool — queue email as JSON', static function () use ($spoolDir): void {
-        code('$mailer->async = true;' . "\n" . '$mailer->send();  // writes mail_*.json to spoolPath');
-        $mailer = new Mailer([
-            'mode' => Mailer::MODE_MAIL,
-            'async' => true,
-            'spoolPath' => $spoolDir,
-        ]);
+    subtestRun('18.5 Async — queue mail.send via fire-and-forget', static function (): void {
+        code(
+            '$mailer->async = true;' . "\n"
+            . '$mailer->setDispatcher($dispatcher);' . "\n"
+            . '$mailer->send();  // QueueDispatcher::fireAndForget("mail.send", ...)'
+        );
+        $transport = new MemoryQueueTransport();
+        $transport->init();
+        $dispatcher = new QueueDispatcher($transport);
+        $mailer = new Mailer(['mode' => Mailer::MODE_MAIL, 'async' => true]);
+        $mailer->setDispatcher($dispatcher);
         $mailer->addAddress('from', ['sender@example.com' => 'Async Sender']);
         $mailer->addAddress('to', ['recipient@example.com' => 'Async Recipient']);
-        $mailer->setSubject('Async Spool Test');
+        $mailer->setSubject('Async Queue Test');
         $mailer->setBody('<p>Async body</p>', true, 'Async body');
 
-        check($mailer->send(), 'send() queues email to spool in async mode');
+        check($mailer->send(), 'send() queues mail.send job when async');
 
-        $files = glob($spoolDir . '/mail_*.json') ?: [];
-        demoVar('spool files', $files);
-        check($files !== [], 'async send() creates spool JSON file');
+        $envelope = $transport->receive(QueueTransportInterface::CHANNEL_REQUEST);
+        demoVar('envelope type', $envelope?->type);
+        check($envelope !== null, 'async send() creates queue envelope');
+        check(($envelope->type ?? '') === Mailer::QUEUE_TYPE_SEND, 'envelope type is mail.send');
+        check(($envelope->stamps['expectResponse'] ?? true) === false, 'fire-and-forget sets expectResponse false');
 
-        if ($files !== []) {
-            $payload = json_decode((string) file_get_contents($files[0]), true);
-            demoVar('spool subject', $payload['subject'] ?? null);
-            check(is_array($payload), 'spool JSON decodes');
-            check(($payload['subject'] ?? '') === 'Async Spool Test', 'spool JSON retains subject');
-            check(($payload['to']['recipient@example.com'] ?? '') === 'Async Recipient', 'spool JSON retains to address');
-        }
+        $emailData = $envelope?->getDataValue('email');
+        demoVar('queued subject', is_array($emailData) ? ($emailData['subject'] ?? null) : null);
+        check(is_array($emailData), 'mail.send payload includes email array');
+        check(($emailData['subject'] ?? '') === 'Async Queue Test', 'queued payload retains subject');
+        check(($emailData['to']['recipient@example.com'] ?? '') === 'Async Recipient', 'queued payload retains to address');
     });
 
-    subtestRun('18.6 Live SMTP — probe then send when reachable', static function () use ($meow, $spoolDir): void {
+    subtestRun('18.6 Live SMTP — probe then send when reachable', static function () use ($meow): void {
         $mailerConfig = $meow->config->data['Mail']['Mailer'] ?? [];
         $host = (string)($mailerConfig['host'] ?? '');
         $port = (int)($mailerConfig['port'] ?? 587);
@@ -4610,7 +4799,6 @@ guideSection(
         }
 
         $mailer = MailerFactory::createFromConfig($meow->config);
-        $mailer->spoolPath = $spoolDir;
         $mailer->async = false;
         $mailer->from = ['sender@example.com' => 'Test Sender'];
         $mailer->to = ['recipient@example.com' => 'Recipient'];
@@ -4622,22 +4810,37 @@ guideSection(
             demoVar('lastError', $mailer->lastError ?? '');
         }
         check($sent, 'direct send() when SMTP host is reachable');
-
-        $mailer->async = true;
-        check($mailer->send(), 'async send() to spool before sendAsync()');
-        $result = $mailer->sendAsync();
-        demoVar('sendAsync result', $result);
-        check(($result['success'] ?? 0) >= 0, 'sendAsync() returns result array');
     });
 
-    subtestRun('18.7 Mailer spool cleanup (remove temp files and folder)', static function () use ($spoolDir): void {
-        code('demoCleanupMailerSpool();  // deletes mail_*.json and the demo spool directory');
-        demoVar('spool directory before cleanup', $spoolDir);
-        $removed = demoCleanupMailerSpool();
-        demoVar('spool entries removed', $removed);
-        check(!is_dir($spoolDir), 'Mailer spool directory removed');
-        check($removed > 0, 'Mailer spool cleanup removed temp files or directory');
-    }, 'Probe SMTP reachability first; fall back to async spool when direct send is unavailable.');
+    subtestRun('18.7 Worker delivers mail.send (in-process Memory)', static function () use ($meow, $container): void {
+        code(
+            'MailerFactory::registerQueueHandlers($worker, $container);' . "\n"
+            . '$receiver->run(1);  // MailSendHandler calls sendFromPayload()'
+        );
+        $mailerConfig = $meow->config->data['Mail']['Mailer'] ?? [];
+        if (!demoMailSmtpReachable($mailerConfig)) {
+            skip('SMTP not reachable — mail.send worker delivery skipped');
+            return;
+        }
+
+        $transport = new MemoryQueueTransport();
+        $transport->init();
+        $dispatcher = new QueueDispatcher($transport);
+        $worker = QueueFactory::createWorker([], $transport, $container);
+        $receiver = new QueueReceiver($transport, $worker);
+
+        $mailer = MailerFactory::createFromConfig($meow->config, $dispatcher);
+        $mailer->async = true;
+        $mailer->from = ['sender@example.com' => 'Worker Sender'];
+        $mailer->to = ['recipient@example.com' => 'Worker Recipient'];
+        $mailer->subject = 'Worker mail.send';
+        $mailer->setBody('<p>Worker delivery</p>', true, 'Worker delivery');
+
+        check($mailer->send(), 'async send() enqueues mail.send for worker');
+        $processed = $receiver->run(1);
+        demoVar('receiver jobs processed', $processed);
+        check($processed === 1, 'QueueReceiver processes mail.send job');
+    }, 'Requires reachable SMTP; uses Memory transport and MailSendHandler registered via QueueFactory.');
 }
 );
 
@@ -4729,16 +4932,16 @@ guideSection(
     'Async',
     'queue',
     'Queue',
-    'QueueEnvelope + Memory/File transport: request/response via Dispatcher / Receiver.',
-    'QueueDispatcher sends request envelopes; QueueReceiver runs handlers and returns response envelopes.',
+    'QueueEnvelope + Memory/File/shm/Memcached/Redis/Socket: request/response via Dispatcher / Receiver / bin CLI; onResponse + tick for non-blocking replies.',
+    'QueueDispatcher sends request envelopes; QueueReceiver runs handlers. register onResponse + tick() to avoid blocking waitForResponse. Memory is in-process; File/shm/Memcached/Redis/Socket share across processes (Socket needs a live broker).',
     static function () use ($meow, $container): void {
     subtestRun('20.1 QueueEnvelope round-trip', static function (): void {
         code(
             '$env = new QueueEnvelope("550e8400-e29b-41d4-a716-446655440000", "demo.echo", "svc", ["msg" => "hi"], ["retry" => 1]);' . "\n"
-            . '$copy = QueueEnvelope::fromArray($env->toArray());'
+            . '$copy = QueueEnvelope::createFromArray($env->toArray());'
         );
         $env = new QueueEnvelope('550e8400-e29b-41d4-a716-446655440000', 'demo.echo', 'svc', ['msg' => 'hi'], ['retry' => 1]);
-        $copy = QueueEnvelope::fromArray($env->toArray());
+        $copy = QueueEnvelope::createFromArray($env->toArray());
         demoVar('envelope id', $copy->id);
         demoVar('envelope type', $copy->type);
         demoVar('data.msg', $copy->getDataValue('msg'));
@@ -4848,7 +5051,7 @@ guideSection(
 
     subtestRun('20.6 Fire-and-forget and waitForResponse', static function (): void {
         code(
-            '$id = $dispatcher->dispatchFireAndForget("demo.echo", "unused", ["msg" => "ff"]);' . "\n"
+            '$id = $dispatcher->fireAndForget("demo.echo", "unused", ["msg" => "ff"]);' . "\n"
             . '$receiver->run(1);' . "\n"
             . '// no response expected' . "\n"
             . '$id2 = $dispatcher->dispatch("demo.echo", "unused", ["msg" => "ask-me"]);' . "\n"
@@ -4863,7 +5066,7 @@ guideSection(
             return ['msg' => $envelope->getDataValue('msg')];
         });
 
-        $id = $dispatcher->dispatchFireAndForget('demo.echo', 'unused', ['msg' => 'ff']);
+        $id = $dispatcher->fireAndForget('demo.echo', 'unused', ['msg' => 'ff']);
         $receiver->run(1);
         check($dispatcher->receiveResponse($id) === null, 'fire-and-forget has no response');
 
@@ -4872,7 +5075,281 @@ guideSection(
         $resp2 = $dispatcher->waitForResponse($id2, 0.5);
         demoVar('waitForResponse msg', $resp2?->getDataValue('msg'));
         check($resp2 !== null && $resp2->getDataValue('msg') === 'ask-me', 'waitForResponse after run');
-    }, 'Start with Memory transport in dev; use File transport + bin/FileQueue.php --workers for production.');
+    });
+
+    subtestRun('20.7 Non-blocking onResponse + tick', static function (): void {
+        code(
+            '$id = $dispatcher->dispatch("demo.echo", "unused", ["msg" => "async"]);' . "\n"
+            . '$dispatcher->onResponse($id, fn ($resp) => $got = $resp->getDataValue("msg"));' . "\n"
+            . '$dispatcher->onAnyResponse(fn ($resp) => $anySeen = true);' . "\n"
+            . '$receiver->run(1);' . "\n"
+            . '$dispatcher->tick(0.0);  // delivers without waitForResponse()'
+        );
+        $transport = new MemoryQueueTransport();
+        $dispatcher = new QueueDispatcher($transport);
+        $worker = new QueueWorker($transport);
+        $receiver = new QueueReceiver($transport, $worker);
+        $receiver->registerHandler('demo.echo', static function (QueueEnvelope $envelope): array {
+            return ['msg' => $envelope->getDataValue('msg')];
+        });
+
+        $id = $dispatcher->dispatch('demo.echo', 'unused', ['msg' => 'async']);
+        $got = null;
+        $anySeen = false;
+        $dispatcher->onResponse($id, static function (QueueEnvelope $resp) use (&$got): void {
+            $got = $resp->getDataValue('msg');
+        });
+        $dispatcher->onAnyResponse(static function () use (&$anySeen): void {
+            $anySeen = true;
+        });
+
+        $processed = $receiver->run(1);
+        $fired = $dispatcher->tick(0.0);
+
+        demoVar('dispatch id', $id);
+        demoVar('processed', $processed);
+        demoVar('tick fired', $fired);
+        demoVar('onResponse msg', $got);
+        demoVar('onAnyResponse seen', $anySeen);
+        demoVar('receiveResponse after tick', $dispatcher->receiveResponse($id));
+
+        check($processed === 1, 'receiver processed job before tick');
+        check($fired === 1, 'tick delivered one onResponse handler');
+        check($got === 'async', 'onResponse handler received payload');
+        check($anySeen === true, 'onAnyResponse observed same delivery');
+        check($dispatcher->receiveResponse($id) === null, 'response already acked by tick');
+
+        // timeout path: onResponse expires when no worker runs //
+        $idTimeout = $dispatcher->dispatch('demo.echo', 'unused', ['msg' => 'never']);
+        $timedOut = null;
+        $handlerFired = false;
+        $dispatcher->onResponse(
+            $idTimeout,
+            static function () use (&$handlerFired): void {
+                $handlerFired = true;
+            },
+            0.05,
+            static function (string $timedOutId) use (&$timedOut, $idTimeout): void {
+                $timedOut = $timedOutId;
+            }
+        );
+        usleep(80_000);
+        $dispatcher->tick(0.0);
+        demoVar('timeout id', $idTimeout);
+        demoVar('onTimeout id', $timedOut);
+        check($timedOut === $idTimeout, 'onResponse onTimeout when no reply');
+        check($handlerFired === false, 'onResponse handler not fired on timeout');
+
+        demo('waitForResponse()/ask() use the same path (one-shot onResponse + tick loop)');
+        demo('Socket/Redis transports may waitForNotify inside tick(); File/APCu/Memcached/Memory poll');
+    });
+
+    subtestRun('20.8 Shared drivers — shm / memcached / redis', static function () use ($meow): void {
+        code(
+            '// Cross-process drivers (skip if extension/service missing):' . "\n"
+            . 'QueueFactory::createTransport(["driver" => QueueFactory::DRIVER_SHM, ...]);' . "\n"
+            . 'QueueFactory::createTransport(["driver" => QueueFactory::DRIVER_MEMCACHED, ...]);' . "\n"
+            . 'QueueFactory::createTransport(["driver" => QueueFactory::DRIVER_REDIS, ...]);' . "\n"
+            . '// Same Dispatcher / Receiver API as Memory/File; no silent fallback on misconfig.'
+        );
+
+        demo('memory = same-process tests; file = filesystem spool; shm/memcached/redis = share with CLI workers');
+        demo('Queue driverList is independent from Cache config (use a distinct prefix / Redis dbindex)');
+        demo('APCu CLI workers need apc.enable_cli=1; crashed workers may leave processing orphans (no reaper in v1)');
+
+        $prefix = 'demo:queue:' . uniqid('', true);
+        $queueCfg = $meow->config->data['Queue']['driverList'] ?? [];
+
+        // shm (APCu) //
+        if (!extension_loaded('apcu') || !ini_get('apc.enabled') || (PHP_SAPI === 'cli' && !ini_get('apc.enable_cli'))) {
+            skip('shm (APCu) unavailable — need ext-apcu with apc.enabled (+ apc.enable_cli for CLI)');
+        } elseif (demoQueueDriverRoundTrip(QueueFactory::DRIVER_SHM, ['prefix' => $prefix . ':shm'], 'shm')) {
+            pass('shm (APCu) dispatch/receive/ack round-trip');
+            check(
+                (new ApcuQueueTransport(['prefix' => $prefix . ':shm2'])) instanceof ApcuQueueTransport,
+                'ApcuQueueTransport constructs for DRIVER_SHM'
+            );
+        } else {
+            skip('shm (APCu) round-trip failed');
+        }
+
+        // memcached //
+        $memCfg = $queueCfg[QueueFactory::DRIVER_MEMCACHED] ?? [
+            'servers' => [['host' => '127.0.0.1', 'port' => 11211]],
+        ];
+        $memCfg['prefix'] = $prefix . ':mc';
+        demo('Memcached servers: ' . var_export($memCfg['servers'] ?? [], true));
+        if (demoQueueDriverRoundTrip(QueueFactory::DRIVER_MEMCACHED, $memCfg, 'memcached')) {
+            pass('memcached dispatch/receive/ack round-trip');
+            $mc = QueueFactory::createTransport([
+                'driver' => QueueFactory::DRIVER_MEMCACHED,
+                'driverList' => [QueueFactory::DRIVER_MEMCACHED => array_merge($memCfg, ['prefix' => $prefix . ':mc2'])],
+            ]);
+            check($mc instanceof MemcachedQueueTransport, 'Factory returns MemcachedQueueTransport');
+        } else {
+            skip('memcached unavailable (ext-memcached / service)');
+        }
+
+        // redis //
+        $redisCfg = $queueCfg[QueueFactory::DRIVER_REDIS] ?? [
+            'servers' => [['host' => '127.0.0.1', 'port' => 6379, 'dbindex' => 15, 'tls' => false, 'options' => 'timeout=1']],
+            'connectionOptions' => ['timeout' => 1],
+        ];
+        $redisCfg['prefix'] = $prefix . ':redis';
+        demo('Redis servers: ' . var_export($redisCfg['servers'] ?? [], true));
+        if (demoQueueDriverRoundTrip(QueueFactory::DRIVER_REDIS, $redisCfg, 'redis')) {
+            pass('redis dispatch/receive/ack round-trip');
+            $rd = QueueFactory::createTransport([
+                'driver' => QueueFactory::DRIVER_REDIS,
+                'driverList' => [QueueFactory::DRIVER_REDIS => array_merge($redisCfg, ['prefix' => $prefix . ':redis2'])],
+            ]);
+            check($rd instanceof RedisQueueTransport, 'Factory returns RedisQueueTransport');
+
+            // ask() style with redis when available //
+            $dispatcher = new QueueDispatcher($rd);
+            $worker = new QueueWorker($rd);
+            $receiver = new QueueReceiver($rd, $worker);
+            $receiver->registerHandler('demo.echo', static function (QueueEnvelope $envelope): array {
+                return ['msg' => $envelope->getDataValue('msg')];
+            });
+            $id = $dispatcher->dispatch('demo.echo', 'svc', ['msg' => 'via-redis']);
+            $receiver->run(1);
+            $resp = $dispatcher->waitForResponse($id, 0.5);
+            check($resp !== null && $resp->getDataValue('msg') === 'via-redis', 'redis Dispatcher/Receiver waitForResponse');
+        } else {
+            skip('redis unavailable (ext-redis|predis / service)');
+        }
+
+        demo('Set config Queue.driver to shm|memcached|redis so ProcessPool workers share jobs with the web app');
+    }, 'Prefer File for simple single-host spool; use shm for same-machine APCu; memcached/redis for multi-process or multi-host.');
+
+    subtestRun('20.9 bin/queue.php CLI — detect broker/worker backends', static function () use ($meow): void {
+        code(
+            '// Detect Socket broker before socket CLI tests:' . "\n"
+            . 'demoDetectSocketBroker($socketConfig);' . "\n"
+            . '// Detect worker backend (file/shm/memcached/redis/socket):' . "\n"
+            . 'demoDetectQueueWorkerBackend(QueueFactory::DRIVER_FILE, $fileCfg);' . "\n"
+            . '// Short idle worker smoke test:' . "\n"
+            . 'php bin/queue.php --type=file --single --once --max=1' . "\n"
+            . '// Socket needs: php bin/queue.php --type=socket --broker  (separate terminal)'
+        );
+
+        $binDir = __DIR__ . '/bin';
+        $queueScript = $binDir . '/queue.php';
+        check(is_file($queueScript), 'bin/queue.php exists');
+
+        $driverTypes = [
+            QueueFactory::DRIVER_FILE => 'file',
+            QueueFactory::DRIVER_SHM => 'apcu',
+            QueueFactory::DRIVER_MEMCACHED => 'memcached',
+            QueueFactory::DRIVER_REDIS => 'redis',
+            QueueFactory::DRIVER_SOCKET => 'socket',
+        ];
+
+        $queueCfg = $meow->config->data['Queue']['driverList'] ?? [];
+        $cliArgs = ['--single', '--once', '--max=1', '--sleep=1'];
+        $canSpawnCli = function_exists('proc_open');
+        if (!$canSpawnCli) {
+            skip('proc_open unavailable — bin/queue.php smoke tests skipped');
+        } else {
+            demoVar('CLI php binary', demoResolvePhpCliBinary());
+        }
+
+        $assertCliSmoke = static function (string $label, array $result): void {
+            demoVar("{$label} exitCode", $result['exitCode']);
+            $okExit = $result['exitCode'] === ProcessPool::EXIT_IDLE
+                || $result['exitCode'] === ProcessPool::EXIT_HAD_WORK;
+            check($result['ok'] === true && $okExit, "{$label} --single --once completed (IDLE/HAD_WORK)");
+            if (!$okExit) {
+                $err = trim((string)($result['stderr'] ?? ''));
+                $out = trim((string)($result['stdout'] ?? ''));
+                // Keep demo output short — full Xdebug dumps can be huge when SysLog.backTrace is on //
+                $brief = static function (string $text): string {
+                    if ($text === '') {
+                        return '';
+                    }
+                    if (preg_match('/InvalidArgumentException:[^\r\n]+/', $text, $m) === 1) {
+                        return $m[0];
+                    }
+                    if (preg_match('/Fatal error:[^\r\n]+/', $text, $m) === 1) {
+                        return $m[0];
+                    }
+                    $line = preg_split('/\r\n|\n|\r/', $text)[0] ?? $text;
+
+                    return strlen($line) > 240 ? substr($line, 0, 240) . '…' : $line;
+                };
+                $briefErr = $brief($err);
+                $briefOut = $brief($out);
+                if ($briefErr !== '') {
+                    demoVar("{$label} error", $briefErr);
+                } elseif ($briefOut !== '') {
+                    demoVar("{$label} error", $briefOut);
+                }
+            }
+        };
+
+        $runQueueCliSmoke = static function (string $driverLabel, string $typeArg) use (
+            $queueScript,
+            $cliArgs,
+            $assertCliSmoke
+        ): void {
+            $assertCliSmoke($driverLabel, demoRunQueueCli($queueScript, array_merge(['--type=' . $typeArg], $cliArgs)));
+        };
+
+        // File worker — always expected to boot against configured spool path //
+        $fileCfg = (array)($queueCfg[QueueFactory::DRIVER_FILE] ?? []);
+        if (!demoDetectQueueWorkerBackend(QueueFactory::DRIVER_FILE, $fileCfg)) {
+            skip('File queue worker backend not usable');
+        } elseif ($canSpawnCli) {
+            $runQueueCliSmoke('file', $driverTypes[QueueFactory::DRIVER_FILE]);
+        }
+
+        // shm / memcached / redis — skip when extension or service missing //
+        $optional = [
+            QueueFactory::DRIVER_SHM => (array)($queueCfg[QueueFactory::DRIVER_SHM] ?? ['prefix' => 'demo:cli:shm']),
+            QueueFactory::DRIVER_MEMCACHED => (array)($queueCfg[QueueFactory::DRIVER_MEMCACHED] ?? []),
+            QueueFactory::DRIVER_REDIS => (array)($queueCfg[QueueFactory::DRIVER_REDIS] ?? []),
+        ];
+        foreach ($optional as $driver => $cfg) {
+            $typeArg = $driverTypes[$driver] ?? $driver;
+            if (!demoDetectQueueWorkerBackend($driver, $cfg)) {
+                skip("queue.php --type={$typeArg} skipped — {$driver} worker backend unavailable");
+                continue;
+            }
+            if (!$canSpawnCli) {
+                continue;
+            }
+
+            $runQueueCliSmoke($typeArg, $typeArg);
+        }
+
+        // Socket — require live broker; otherwise skip related tests //
+        $socketCfg = (array)($queueCfg[QueueFactory::DRIVER_SOCKET] ?? [
+            'listen' => 'tcp://127.0.0.1:9630',
+            'timeoutSec' => 1.0,
+        ]);
+        $socketCfg['timeoutSec'] = min(2.0, (float)($socketCfg['timeoutSec'] ?? 1.0));
+
+        demo('Socket broker detect uses SocketQueueTransport::detect() (ping)');
+        if (!demoDetectSocketBroker($socketCfg)) {
+            skip('Socket broker not running — start with: php bin/queue.php --type=socket --broker');
+            skip('queue.php --type=socket --single worker smoke skipped (needs broker)');
+            skip('Socket client round-trip skipped (needs broker)');
+            return;
+        }
+
+        pass('Socket broker detected at ' . ($socketCfg['listen'] ?? ''));
+
+        if ($canSpawnCli) {
+            $runQueueCliSmoke('socket', $driverTypes[QueueFactory::DRIVER_SOCKET]);
+        }
+
+        if (demoQueueDriverRoundTrip(QueueFactory::DRIVER_SOCKET, $socketCfg, 'socket')) {
+            pass('socket client dispatch/receive/ack round-trip via live broker');
+        } else {
+            fail('socket broker detected but client round-trip failed');
+        }
+    }, 'Start Socket broker in another terminal before demo; other CLIs skip when their backend is missing.');
 }
 );
 
@@ -5094,9 +5571,6 @@ foreach ($tempFiles as $file) {
         @unlink($file);
     }
 }
-
-// Remove Mailer spool files and directories from Test 18 (safety net if 18.7 did not run) //
-demoCleanupMailerSpool();
 
 // Remove File queue dirs from Test 20 (safety net if 20.4 cleanup did not run) //
 demoCleanupQueueDirs();

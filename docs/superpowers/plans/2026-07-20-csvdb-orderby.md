@@ -1,10 +1,12 @@
 # CsvDB orderBy Implementation Plan
 
+> **Superseded:** Medoo-style `orderBy` implemented per `docs/superpowers/specs/2026-07-21-csvdb-orderby-medoo-design.md`. This plan documents the original `bool $asc` API only.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add `CsvDB::orderBy(string|array $column, bool $asc = true): void` that reorders `$keyList` via PHP `array_multisort` (SQL-style multi-column).
 
-**Architecture:** Normalize column names, validate against `$header`, build parallel value arrays from `$data[$rowID]`, call `array_multisort(...$args, $this->keyList)`, then `rewind()`. Same in-memory iteration model as `sortByRowID()`.
+**Architecture:** Normalize column names, validate against `$header`, build parallel value arrays from `$data[$rowID]`, call `array_multisort(...$args, $this->keyList)`, then `rewind()`. Same in-memory iteration model as `orderByRowID()`.
 
 **Tech Stack:** PHP 8.2+, PHPUnit 11, `Paheon\MeowBase2\CsvDB\CsvDB`
 
@@ -21,8 +23,8 @@
 
 | File | Responsibility |
 |------|----------------|
-| `tests/CsvDBTest.php` | PHPUnit coverage for `orderBy` / `sortByRowID` |
-| `meowbase/CsvDB/CsvDB.php` | Implement `orderBy` next to `sortByRowID` |
+| `tests/CsvDBTest.php` | PHPUnit coverage for `orderBy` / `orderByRowID` |
+| `meowbase/CsvDB/CsvDB.php` | Implement `orderBy` next to `orderByRowID` |
 
 ---
 
@@ -104,14 +106,14 @@ final class CsvDBTest extends TestCase {
         self::assertStringContainsString("Field 'nope' not found", $csv->lastError);
     }
 
-    public function testSortByRowIDStillWorks(): void {
+    public function testorderByRowIDStillWorks(): void {
         $csv = $this->createDb();
         $csv->setRow(['name' => 'A', 'age' => '1', 'dept' => 'X'], 2);
         $csv->setRow(['name' => 'B', 'age' => '2', 'dept' => 'Y'], 0);
         $csv->setRow(['name' => 'C', 'age' => '3', 'dept' => 'Z'], 1);
 
         $csv->orderBy('name', false);
-        $csv->sortByRowID(true);
+        $csv->orderByRowID(true);
         $ids = [];
         foreach ($csv as $row) {
             $ids[] = $row[CsvDB::REC_ROW_ID];
@@ -131,7 +133,7 @@ Expected: FAIL — `Call to undefined method ...::orderBy()`
 ### Task 2: Implement orderBy with array_multisort
 
 **Files:**
-- Modify: `meowbase/CsvDB/CsvDB.php` (after `sortByRowID`, ~line 959)
+- Modify: `meowbase/CsvDB/CsvDB.php` (after `orderByRowID`, ~line 959)
 - Test: `tests/CsvDBTest.php`
 
 **Interfaces:**
@@ -215,4 +217,4 @@ git commit -m "feat(CsvDB): add orderBy via array_multisort"
 | `array_multisort` | Task 2 |
 | keyList + rewind | Task 2 |
 | invalid field lastError | Task 1 + 2 |
-| sortByRowID regression | Task 1 |
+| orderByRowID regression | Task 1 |

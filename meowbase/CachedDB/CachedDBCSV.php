@@ -202,6 +202,7 @@ class CachedDBCSV implements CachedDBInterface {
     /**
      * Normalize Medoo-style ORDER into field => ascending map.
      * Accepts: "name", ["name", "age"], ["name" => "ASC", "age" => "DESC"].
+     * Same format as {@see CsvDB::orderBy()}.
      *
      * @return array<string, bool>
      */
@@ -319,6 +320,199 @@ class CachedDBCSV implements CachedDBInterface {
         };
     }
 
+    protected function formatCsvLiteral(mixed $value): string {
+        if ($value === null) {
+            return 'NULL';
+        }
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+        if (is_int($value) || is_float($value)) {
+            return (string)$value;
+        }
+        if (is_array($value)) {
+            return '(' . implode(', ', array_map([$this, 'formatCsvLiteral'], $value)) . ')';
+        }
+        return "'" . str_replace(["\\", "'"], ["\\\\", "\\'"], (string)$value) . "'";
+    }
+
+    protected function quoteCsvIdentifier(string $name): string {
+        return '`' . str_replace('`', '``', $name) . '`';
+    }
+
+    protected function formatCsvColumnList(array|string|null $columns): string {
+        if ($columns === null || $columns === '*' || $columns === ['*']) {
+            return '*';
+        }
+        if (is_string($columns)) {
+            if ($columns === '*') {
+                return '*';
+            }
+            $name = trim((string)preg_split('/\s+|\[/', $columns)[0]);
+            return $name === '*' ? '*' : $this->quoteCsvIdentifier($name);
+        }
+        $fields = [];
+        foreach ($columns as $key => $value) {
+            $name = is_int($key)
+                ? trim((string)preg_split('/\s+|\[/', (string)$value)[0])
+                : (string)$key;
+            if ($name !== '' && $name !== '*') {
+                $fields[] = $this->quoteCsvIdentifier($name);
+            }
+        }
+        return $fields === [] ? '*' : implode(', ', $fields);
+    }
+
+    protected function formatCsvWhereField(string $field, mixed $value): string {
+        $operator = '=';
+        $fieldName = $field;
+        if (preg_match('/^(.+)\[(.+)\]$/', $field, $matches)) {
+            $fieldName = trim($matches[1]);
+            $operator = trim($matches[2] ?? '=');
+        }
+        $quotedField = $this->quoteCsvIdentifier($fieldName);
+
+        if ($operator === '=' && is_array($value)) {
+            return $quotedField . ' IN (' . implode(', ', array_map([$this, 'formatCsvLiteral'], $value)) . ')';
+        }
+        if (($operator === '!' || $operator === '!=') && is_array($value)) {
+            return $quotedField . ' NOT IN (' . implode(', ', array_map([$this, 'formatCsvLiteral'], $value)) . ')';
+        }
+        if ($operator === '=' && $value === null) {
+            return $quotedField . ' IS NULL';
+        }
+        if (($operator === '!' || $operator === '!=') && $value === null) {
+            return $quotedField . ' IS NOT NULL';
+        }
+        if ($operator === '<>' && is_array($value)) {
+            return $quotedField . ' BETWEEN ' . $this->formatCsvLiteral($value[0] ?? null) . ' AND ' . $this->formatCsvLiteral($value[1] ?? null);
+        }
+        if ($operator === '><' && is_array($value)) {
+            return $quotedField . ' NOT BETWEEN ' . $this->formatCsvLiteral($value[0] ?? null) . ' AND ' . $this->formatCsvLiteral($value[1] ?? null);
+        }
+
+        return $quotedField . ' ' . $operator . ' ' . $this->formatCsvLiteral($value);
+    }
+
+    protected function formatCsvWhereCriteria(array $criteria): string {
+        $parts = [];
+        foreach ($criteria as $key => $value) {
+            $operator = trim(explode('#', (string)$key)[0]);
+            if (in_array($operator, ['AND', 'OR'], true)) {
+                $sub = [];
+                if (is_array($value)) {
+                    foreach ($value as $subKey => $subValue) {
+                        $sub[] = $this->formatCsvWhereField((string)$subKey, $subValue);
+                    }
+                }
+                if ($sub !== []) {
+                    $parts[] = '(' . implode(' ' . $operator . ' ', $sub) . ')';
+                }
+                continue;
+            }
+            $parts[] = $this->formatCsvWhereField((string)$key, $value);
+        }
+        return implode(' AND ', $parts);
+    }
+
+    protected function formatCsvOrderClause(mixed $order): string {
+        $orderMap = $this->normalizeOrder($order);
+        if ($orderMap === []) {
+            return '';
+        }
+        $parts = [];
+        foreach ($orderMap as $field => $asc) {
+            $parts[] = $this->quoteCsvIdentifier($field) . ' ' . ($asc ? 'ASC' : 'DESC');
+        }
+        return ' ORDER BY ' . implode(', ', $parts);
+    }
+
+    protected function formatCsvLimitClause(mixed $limit, bool $implicitSingle = false): string {
+        if ($limit === null) {
+            return $implicitSingle ? ' LIMIT 1' : '';
+        }
+        if (is_array($limit)) {
+            $offset = (int)($limit[0] ?? 0);
+            $count = isset($limit[1]) ? (int)$limit[1] : null;
+            if ($count === null) {
+                return '';
+            }
+            $clause = ' LIMIT ' . $count;
+            if ($offset > 0) {
+                $clause .= ' OFFSET ' . $offset;
+            }
+            return $clause;
+        }
+        return ' LIMIT ' . (int)$limit;
+    }
+
+    protected function formatCsvJoinClause(array|string|null $join): string {
+        if ($join === null) {
+            return '';
+        }
+        if (is_string($join)) {
+            return ' ' . trim($join);
+        }
+        $parts = [];
+        foreach ($join as $tableDef => $on) {
+            $clause = (string)$tableDef;
+            if (is_string($on) && $on !== '') {
+                $clause .= ' ON ' . $on;
+            }
+            $parts[] = $clause;
+        }
+        return $parts === [] ? '' : ' ' . implode(' ', $parts);
+    }
+
+    protected function isCsvCallable(mixed $value): bool {
+        if ($value instanceof \Closure) {
+            return true;
+        }
+        return is_array($value) && is_callable($value);
+    }
+
+    protected function formatCsvStatement(
+        string $methodTag,
+        string $table,
+        array|string|null $join,
+        array|string|callable|null $columns,
+        array|callable|null $where
+    ): string {
+        $tableSql = $this->quoteCsvIdentifier(trim($table));
+        $fromSql = ' FROM ' . $tableSql . $this->formatCsvJoinClause($join);
+
+        if ($this->isCsvCallable($columns) || $this->isCsvCallable($where)) {
+            return 'SELECT <callable>' . $fromSql;
+        }
+
+        $whereArray = is_array($where) ? $where : null;
+        $parsed = is_array($whereArray)
+            ? $this->parseWhere($whereArray)
+            : ['criteria' => [], 'order' => null, 'limit' => null];
+        $criteria = $parsed['criteria'];
+        $order = $parsed['order'];
+        $limit = $parsed['limit'];
+        $whereSql = $criteria !== [] ? ' WHERE ' . $this->formatCsvWhereCriteria($criteria) : '';
+        $orderSql = $this->formatCsvOrderClause($order);
+        $limitSql = $this->formatCsvLimitClause($limit, $methodTag === 'Get' && $limit === null);
+
+        if ($methodTag === 'Has') {
+            return 'SELECT EXISTS(SELECT 1' . $fromSql . $whereSql . ')';
+        }
+
+        $columnSql = $this->formatCsvColumnList(is_array($columns) || is_string($columns) ? $columns : null);
+        $selectList = match ($methodTag) {
+            'Cnt' => 'COUNT(' . $columnSql . ')',
+            'Avg' => 'AVG(' . $columnSql . ')',
+            'Max' => 'MAX(' . $columnSql . ')',
+            'Min' => 'MIN(' . $columnSql . ')',
+            'Sum' => 'SUM(' . $columnSql . ')',
+            default => $columnSql,
+        };
+
+        return 'SELECT ' . $selectList . $fromSql . $whereSql . $orderSql . $limitSql;
+    }
+
     protected function fetchCached(
         string $methodTag,
         string $table,
@@ -342,8 +536,9 @@ class CachedDBCSV implements CachedDBInterface {
 
         $data = $loader();
         if ($this->enableLog) {
+            $statement = $this->formatCsvStatement($methodTag, $table, $join, $columns, $where);
             $this->log->sysLogContext(
-                "Cache Miss! Run CSV query on table: $table",
+                "Cache Miss! Run CSV Statement: $statement",
                 $this->enableTrace ? ['data' => $data] : null
             );
         }
@@ -528,7 +723,13 @@ class CachedDBCSV implements CachedDBInterface {
             $rowInsert = $rowCount;
         }
         if ($this->enableLog) {
-            $this->log->sysLog("CSV insert on table: $table\n$rowCount row(s) inserted.");
+            $fields = array_keys($values);
+            $fieldList = implode(', ', array_map(fn(string $f): string => $this->quoteCsvIdentifier($f), $fields));
+            $valueList = implode(', ', array_map([$this, 'formatCsvLiteral'], array_values($values)));
+            $this->log->sysLog(
+                'Run CSV statement: INSERT INTO ' . $this->quoteCsvIdentifier($table)
+                . " ($fieldList) VALUES ($valueList)\n$rowCount row(s) inserted."
+            );
         }
         return null;
     }
@@ -543,7 +744,15 @@ class CachedDBCSV implements CachedDBInterface {
             $rowUpdate = $rowCount;
         }
         if ($this->enableLog) {
-            $this->log->sysLog("CSV update on table: $table\n$rowCount row(s) updated.");
+            $setParts = [];
+            foreach ($data as $field => $value) {
+                $setParts[] = $this->quoteCsvIdentifier((string)$field) . ' = ' . $this->formatCsvLiteral($value);
+            }
+            $whereSql = $criteria !== [] ? ' WHERE ' . $this->formatCsvWhereCriteria($criteria) : '';
+            $this->log->sysLog(
+                'Run CSV statement: UPDATE ' . $this->quoteCsvIdentifier($table)
+                . ' SET ' . implode(', ', $setParts) . $whereSql . "\n$rowCount row(s) updated."
+            );
         }
         return null;
     }
@@ -562,7 +771,11 @@ class CachedDBCSV implements CachedDBInterface {
             $rowDelete = $rowCount;
         }
         if ($this->enableLog) {
-            $this->log->sysLog("CSV delete on table: $table\n$rowCount row(s) deleted.");
+            $whereSql = $criteria !== [] ? ' WHERE ' . $this->formatCsvWhereCriteria($criteria) : '';
+            $this->log->sysLog(
+                'Run CSV statement: DELETE FROM ' . $this->quoteCsvIdentifier($table) . $whereSql
+                . "\n$rowCount row(s) deleted."
+            );
         }
         return null;
     }
@@ -580,7 +793,9 @@ class CachedDBCSV implements CachedDBInterface {
         $this->reloadCsv();
 
         if ($this->enableLog) {
-            $this->log->sysLog("CSV create table: $table");
+            $names = $this->parseColumnNames($columns);
+            $fieldList = implode(', ', array_map(fn(string $f): string => $this->quoteCsvIdentifier($f), $names));
+            $this->log->sysLog('Run CSV statement: CREATE TABLE ' . $this->quoteCsvIdentifier($table) . " ($fieldList)");
         }
         return null;
     }
@@ -597,7 +812,7 @@ class CachedDBCSV implements CachedDBInterface {
             }
         }
         if ($this->enableLog) {
-            $this->log->sysLog("CSV drop table: $table");
+            $this->log->sysLog('Run CSV statement: DROP TABLE ' . $this->quoteCsvIdentifier($table));
         }
         return null;
     }
@@ -616,7 +831,11 @@ class CachedDBCSV implements CachedDBInterface {
         }
         shuffle($rows);
         if ($this->enableLog) {
-            $this->log->sysLogContext("CSV rand on table: $table\n" . count($rows) . ' row(s) queried.', $this->enableTrace ? $rows : null);
+            $statement = $this->formatCsvStatement('Sel', $table, $join, $columns, $where) . ' ORDER BY RAND()';
+            $this->log->sysLogContext(
+                "Run CSV statement: $statement\n" . count($rows) . ' row(s) queried.',
+                $this->enableTrace ? $rows : null
+            );
         }
         return $rows;
     }

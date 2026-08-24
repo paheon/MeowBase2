@@ -1,0 +1,6 @@
+﻿csvRowID,csvCreate,csvUpdate,name,age,email,status
+0,"2026-08-14 08:49:15","2026-08-14 08:49:16","John Doe",18,john@example.com,active
+1,"2026-08-14 08:49:15","2026-08-14 08:49:15","Jane Smith",25,jane@mydomain.com,active
+2,"2026-08-14 08:49:16","2026-08-14 08:49:16","Alice Brown",28,alice@example.com,active
+11,"2026-08-14 08:49:16","2026-08-14 08:49:16","Empty Record",30,empty@example.com,empty
+12,"2026-08-14 08:49:16","2026-08-14 08:49:16","Lock Test",99,lock@test.com,active

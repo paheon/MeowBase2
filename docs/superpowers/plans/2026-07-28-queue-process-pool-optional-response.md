@@ -51,7 +51,7 @@
   - `ask(string $type, string $service, array $data = [], array $stamps = [], ?float $timeoutSec = 5.0): ?QueueEnvelope`
   - `waitForResponse(string $id, ?float $timeoutSec = 5.0): ?QueueEnvelope`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Add to `tests/QueueTest.php`:
 
@@ -209,7 +209,7 @@ git commit -m "feat(queue): add expectResponse defaults, fire-and-forget, and as
 - Consumes: stamp `expectResponse` on request envelopes
 - Produces: `QueueReceiver::run` acks request without `CHANNEL_RESPONSE` dispatch when `expectResponse` is false; failure paths still never dispatch response
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```php
 public function testFireAndForgetProducesNoResponseEnvelope(): void {
@@ -317,7 +317,7 @@ git commit -m "feat(queue): skip respondEnvelope when expectResponse is false"
   - `QueueProcessPool::start(): void` / `tick(bool $restart = true): void` / `stop(int $timeoutSec = 5): void` / `supervise(...)` / `hasChildren(): bool`
   - `QueueFactory::createProcessPool(array $queueConfig, string $scriptPath, ?string $phpBinary = null): QueueProcessPool`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```php
 public function testProcessPoolBuildWorkerCommandIncludesWorkerFlag(): void {

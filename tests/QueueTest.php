@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-use Paheon\MeowBase2\Queue\FileQueueTransport;
-use Paheon\MeowBase2\Queue\MemoryQueueTransport;
+use Paheon\MeowBase2\Queue\Transport\FileQueueTransport;
+use Paheon\MeowBase2\Queue\Transport\MemoryQueueTransport;
 use Paheon\MeowBase2\Queue\QueueDispatcher;
 use Paheon\MeowBase2\Queue\QueueEnvelope;
 use Paheon\MeowBase2\Queue\QueueEnvelopeHandlerInterface;
 use Paheon\MeowBase2\Queue\QueueFactory;
-use Paheon\MeowBase2\Queue\QueueProcessPool;
 use Paheon\MeowBase2\Queue\QueueReceiver;
-use Paheon\MeowBase2\Queue\QueueTransportInterface;
+use Paheon\MeowBase2\Queue\Transport\QueueTransportInterface;
 use Paheon\MeowBase2\Queue\QueueWorker;
+use Paheon\MeowBase2\ProcessPool\ProcessPool;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 
@@ -22,7 +22,8 @@ final class QueueTest extends TestCase {
     public function testEnvelopeRoundTripIncludesId(): void {
         $id = '550e8400-e29b-41d4-a716-446655440000';
         $env = new QueueEnvelope($id, 't', 's', ['a' => 1], ['retry' => 2]);
-        $copy = QueueEnvelope::fromArray($env->toArray());
+        $copy = QueueEnvelope::createFromArray($env->toArray());
+        self::assertNotNull($copy);
         self::assertSame($id, $copy->id);
         self::assertSame('t', $copy->type);
         self::assertSame(1, $copy->getDataValue('a'));
@@ -107,7 +108,7 @@ final class QueueTest extends TestCase {
     public function testDispatchFireAndForgetSetsExpectResponseFalse(): void {
         $transport = new MemoryQueueTransport();
         $dispatcher = new QueueDispatcher($transport);
-        $id = $dispatcher->dispatchFireAndForget('demo.echo', 'svc', ['msg' => 'x']);
+        $id = $dispatcher->fireAndForget('demo.echo', 'svc', ['msg' => 'x']);
         $req = $transport->receive(QueueTransportInterface::CHANNEL_REQUEST);
         self::assertNotNull($req);
         self::assertSame($id, $req->id);
@@ -149,7 +150,7 @@ final class QueueTest extends TestCase {
             return ['msg' => $e->getDataValue('msg')];
         });
 
-        $id = $dispatcher->dispatchFireAndForget('demo.echo', 'unused', ['msg' => 'bye']);
+        $id = $dispatcher->fireAndForget('demo.echo', 'unused', ['msg' => 'bye']);
         self::assertSame(1, $receiver->run(1));
         self::assertTrue($called);
         self::assertNull($dispatcher->receiveResponse($id));
@@ -163,36 +164,56 @@ final class QueueTest extends TestCase {
         $receiver->registerHandler('job.fail', static function (): array {
             throw new RuntimeException('boom');
         });
-        $id = $dispatcher->dispatchFireAndForget('job.fail', 'x', [], ['retry' => 0]);
+        $id = $dispatcher->fireAndForget('job.fail', 'x', [], ['retry' => 0]);
         $receiver->run(1);
         self::assertNull($dispatcher->receiveResponse($id));
         self::assertCount(1, $transport->failed[QueueTransportInterface::CHANNEL_REQUEST]);
     }
 
     public function testProcessPoolBuildWorkerCommandIncludesWorkerFlag(): void {
-        $pool = new QueueProcessPool(
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'meowbase-qpool-' . uniqid('', true);
+        mkdir($dir, 0777, true);
+        $log = new \Paheon\MeowBase2\SysLog\SysLog($dir, \Paheon\MeowBase2\SysLog\SysLog::DEBUG, ['filename' => 't.log']);
+        $log->backTrace = false;
+        $pool = new ProcessPool(
+            $log,
             PHP_BINARY,
-            'C:\\app\\bin\\FileQueue.php',
+            'C:\\app\\bin\\queue.php',
             2,
+            10,
             ['--sleep=1', '--max=0']
         );
-        self::assertSame(2, $pool->getWorkers());
+        self::assertSame(2, $pool->workerMin);
+        self::assertSame(10, $pool->workerMax);
         $cmd = $pool->buildWorkerCommand();
         self::assertSame(PHP_BINARY, $cmd[0]);
-        self::assertSame('C:\\app\\bin\\FileQueue.php', $cmd[1]);
-        self::assertContains('--worker', $cmd);
+        self::assertSame('C:\\app\\bin\\queue.php', $cmd[1]);
+        self::assertContains(ProcessPool::DEFAULT_WORKER_FLAG, $cmd);
         self::assertContains('--sleep=1', $cmd);
+        self::assertContains('--max=0', $cmd);
+        @unlink($dir . DIRECTORY_SEPARATOR . 't.log');
+        @rmdir($dir);
     }
 
     public function testFactoryCreateProcessPoolUsesConfigWorkers(): void {
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'meowbase-qpool2-' . uniqid('', true);
+        mkdir($dir, 0777, true);
+        $log = new \Paheon\MeowBase2\SysLog\SysLog($dir, \Paheon\MeowBase2\SysLog\SysLog::DEBUG, ['filename' => 't.log']);
+        $log->backTrace = false;
         $pool = QueueFactory::createProcessPool(
-            ['workers' => 3, 'idleSleep' => 2],
+            ['driver' => 'apcu', 'workerMin' => 3, 'workerMax' => 7, 'idleSleep' => 2],
             __FILE__,
-            PHP_BINARY
+            PHP_BINARY,
+            $log
         );
-        self::assertSame(3, $pool->getWorkers());
+        self::assertSame(3, $pool->workerMin);
+        self::assertSame(7, $pool->workerMax);
         $cmd = $pool->buildWorkerCommand();
-        self::assertContains('--worker', $cmd);
+        self::assertContains(ProcessPool::DEFAULT_WORKER_FLAG, $cmd);
+        self::assertContains('--sleep=2', $cmd);
+        self::assertContains('--type=shm', $cmd);
+        @unlink($dir . DIRECTORY_SEPARATOR . 't.log');
+        @rmdir($dir);
     }
 
     public function testDispatcherReceiverRoundTripSameId(): void {

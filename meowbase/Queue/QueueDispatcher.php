@@ -11,19 +11,39 @@ declare(strict_types=1);
 
 namespace Paheon\MeowBase2\Queue;
 
+use Paheon\MeowBase2\Queue\Transport\QueueResponseNotifierInterface;
+use Paheon\MeowBase2\Queue\Transport\QueueTransportInterface;
+use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 use RuntimeException;
+use Throwable;
 
 class QueueDispatcher {
 
+    use ErrorCtrl;
     use PropertyCtrl;
 
     protected QueueTransportInterface $transport;
 
     protected int $defaultRetry = 0;
 
+    protected int $handlerSerial = 1;
+
+    /**
+     * @var array<string, array{handlerId: int, handler: callable, timeoutAt: ?float, onTimeout: ?callable}>
+     */
+    protected array $pendingResponses = [];
+
+    /** @var array<int, callable> */
+    protected array $anyResponses = [];
+
+    /** @var array<int, string> handlerId => envelope lookup id, or '*' for catch-all */
+    protected array $handlerIndex = [];
+
     public function __construct(QueueTransportInterface $transport, int $defaultRetry = 0) {
         $this->denyWrite = array_merge($this->denyWrite, ['transport']);
+        $this->exceptionClass = RuntimeException::class;
+        $this->useException = true;
         $this->transport = $transport;
         $this->defaultRetry = max(0, $defaultRetry);
     }
@@ -47,7 +67,9 @@ class QueueDispatcher {
             $stamps['expectResponse'] = true;
         }
 
-        $this->ensureReady();
+        if (!$this->ensureReady()) {
+            return '';
+        }
         $envelope = new QueueEnvelope($this->genID(), $type, $service, $data, $stamps);
 
         return $this->transport->dispatch($envelope, QueueTransportInterface::CHANNEL_REQUEST);
@@ -64,7 +86,9 @@ class QueueDispatcher {
             $envelope = $envelope->withStamp('expectResponse', true);
         }
 
-        $this->ensureReady();
+        if (!$this->ensureReady()) {
+            return '';
+        }
 
         return $this->transport->dispatch($envelope, QueueTransportInterface::CHANNEL_REQUEST);
     }
@@ -73,7 +97,7 @@ class QueueDispatcher {
      * @param array<string, mixed> $data
      * @param array<string, mixed> $stamps
      */
-    public function dispatchFireAndForget(string $type, string $service, array $data = [], array $stamps = []): string {
+    public function fireAndForget(string $type, string $service, array $data = [], array $stamps = []): string {
         $stamps['expectResponse'] = false;
         return $this->dispatch($type, $service, $data, $stamps);
     }
@@ -94,26 +118,191 @@ class QueueDispatcher {
         return $this->waitForResponse($id, $timeoutSec);
     }
 
+    public function onResponse(
+        string $id,
+        callable $handler,
+        ?float $timeoutSec = null,
+        ?callable $onTimeout = null,
+    ): int {
+        foreach ($this->pendingResponses as $existingId => $row) {
+            if ($existingId === $id) {
+                $this->dropHandler($row['handlerId'], false);
+                break;
+            }
+        }
+
+        $handlerId = $this->handlerSerial++;
+        $timeoutAt = null;
+        if ($timeoutSec !== null && $timeoutSec > 0) {
+            $timeoutAt = microtime(true) + $timeoutSec;
+        }
+        $this->pendingResponses[$id] = [
+            'handlerId' => $handlerId,
+            'handler' => $handler,
+            'timeoutAt' => $timeoutAt,
+            'onTimeout' => $onTimeout,
+        ];
+        $this->handlerIndex[$handlerId] = $id;
+
+        return $handlerId;
+    }
+
+    public function onAnyResponse(callable $handler): int {
+        $handlerId = $this->handlerSerial++;
+        $this->anyResponses[$handlerId] = $handler;
+        $this->handlerIndex[$handlerId] = '*';
+
+        return $handlerId;
+    }
+
+    public function offResponse(int $handlerId): bool {
+        return $this->dropHandler($handlerId, false);
+    }
+
+    public function tick(?float $timeoutSec = 0.0): int {
+        $this->expirePending();
+        $ids = array_keys($this->pendingResponses);
+        if ($ids === []) {
+            return 0;
+        }
+
+        $fired = 0;
+        foreach ($ids as $id) {
+            if ($this->deliverOne($id)) {
+                $fired++;
+            }
+        }
+        if ($fired > 0) {
+            return $fired;
+        }
+
+        $wait = $timeoutSec ?? 0.0;
+        $transport = $this->transport;
+        if ($wait > 0 && $transport instanceof QueueResponseNotifierInterface && $transport->supportsNotify()) {
+            try {
+                $notified = $transport->waitForNotify(array_keys($this->pendingResponses), $wait);
+            } catch (Throwable) {
+                foreach (array_keys($this->pendingResponses) as $id) {
+                    if ($this->deliverOne($id)) {
+                        $fired++;
+                    }
+                }
+
+                return $fired;
+            }
+            if (is_string($notified) && $notified !== '') {
+                if ($this->deliverOne($notified)) {
+                    $fired++;
+                }
+            }
+
+            return $fired;
+        }
+
+        if ($wait > 0) {
+            $slice = min(0.05, $wait);
+            usleep((int)($slice * 1_000_000));
+            foreach (array_keys($this->pendingResponses) as $id) {
+                if ($this->deliverOne($id)) {
+                    $fired++;
+                }
+            }
+        }
+
+        return $fired;
+    }
+
+    protected function canNotify(): bool {
+        return $this->transport instanceof QueueResponseNotifierInterface
+            && $this->transport->supportsNotify();
+    }
+
     public function waitForResponse(string $id, ?float $timeoutSec = 5.0): ?QueueEnvelope {
         $timeout = $timeoutSec ?? 5.0;
+        $captured = null;
+        $handlerId = $this->onResponse(
+            $id,
+            static function (QueueEnvelope $envelope) use (&$captured): void {
+                $captured = $envelope;
+            },
+            $timeout > 0 ? $timeout : null,
+        );
+
         if ($timeout <= 0) {
-            return $this->receiveResponse($id, 0.0);
+            $this->tick(0.0);
+            $this->offResponse($handlerId);
+
+            return $captured;
         }
+
         $deadline = microtime(true) + $timeout;
-        do {
+        while ($captured === null && microtime(true) < $deadline) {
+            if (!isset($this->pendingResponses[$id])) {
+                break;
+            }
             $remaining = $deadline - microtime(true);
             if ($remaining <= 0) {
                 break;
             }
-            $slice = min(0.05, $remaining);
-            $envelope = $this->receiveResponse($id, $slice);
-            if ($envelope !== null) {
-                return $envelope;
-            }
-            usleep((int)($slice * 1_000_000));
-        } while (microtime(true) < $deadline);
+            $this->tick($remaining);
+        }
+        $this->offResponse($handlerId);
 
-        return null;
+        return $captured;
+    }
+
+    protected function expirePending(): void {
+        $now = microtime(true);
+        foreach ($this->pendingResponses as $id => $row) {
+            if ($row['timeoutAt'] === null || $now < $row['timeoutAt']) {
+                continue;
+            }
+            $onTimeout = $row['onTimeout'];
+            $this->dropHandler($row['handlerId'], false);
+            if ($onTimeout !== null) {
+                $onTimeout($id);
+            }
+        }
+    }
+
+    protected function deliverOne(string $id): bool {
+        if (!isset($this->pendingResponses[$id])) {
+            return false;
+        }
+        $channel = QueueTransportInterface::CHANNEL_RESPONSE;
+        $envelope = $this->transport->receiveById($id, $channel, 0.0);
+        if ($envelope === null) {
+            return false;
+        }
+        $this->transport->ack($envelope, $channel);
+        $row = $this->pendingResponses[$id];
+        $this->dropHandler($row['handlerId'], false);
+        ($row['handler'])($envelope);
+        foreach ($this->anyResponses as $callback) {
+            $callback($envelope);
+        }
+
+        return true;
+    }
+
+    protected function dropHandler(int $handlerId, bool $runTimeout): bool {
+        if (!isset($this->handlerIndex[$handlerId])) {
+            return false;
+        }
+        $key = $this->handlerIndex[$handlerId];
+        unset($this->handlerIndex[$handlerId]);
+        if ($key === '*') {
+            unset($this->anyResponses[$handlerId]);
+
+            return true;
+        }
+        $row = $this->pendingResponses[$key] ?? null;
+        unset($this->pendingResponses[$key]);
+        if ($runTimeout && $row !== null && $row['onTimeout'] !== null) {
+            ($row['onTimeout'])($key);
+        }
+
+        return true;
     }
 
     public function receiveResponse(string $id, ?float $timeoutSec = null): ?QueueEnvelope {
@@ -127,11 +316,15 @@ class QueueDispatcher {
         return $envelope;
     }
 
-    protected function ensureReady(): void {
+    protected function ensureReady(): bool {
         $this->transport->init();
         if (!$this->transport->detect()) {
-            throw new RuntimeException('Transport not detected');
+            $this->lastError = 'Transport not detected';
+            $this->throwException($this->lastError, 1);
+            return false;
         }
+
+        return true;
     }
 
     /** Generate an RFC 4122 version 4 UUID. */

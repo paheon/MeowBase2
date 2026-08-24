@@ -11,7 +11,9 @@ declare(strict_types=1);
 
 namespace Paheon\MeowBase2\Queue;
 
+use Paheon\MeowBase2\Queue\Transport\QueueTransportInterface;
 use Paheon\MeowBase2\SysLog\SysLog;
+use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 use InvalidArgumentException;
 use Psr\Container\ContainerInterface;
@@ -20,6 +22,7 @@ use Throwable;
 
 class QueueWorker {
 
+    use ErrorCtrl;
     use PropertyCtrl;
 
     protected QueueTransportInterface $transport;
@@ -38,6 +41,8 @@ class QueueWorker {
         array $handlers = [],
     ) {
         $this->denyWrite = array_merge($this->denyWrite, ['transport', 'handlers', 'container', 'logger']);
+        $this->exceptionClass = InvalidArgumentException::class;
+        $this->useException = true;
         $this->transport = $transport;
         $this->container = $container;
         $this->logger = $logger;
@@ -50,7 +55,10 @@ class QueueWorker {
     public function registerHandler(string $type, QueueEnvelopeHandlerInterface|callable $handler): void {
         $type = trim($type);
         if ($type === '') {
-            throw new InvalidArgumentException('Handler type cannot be empty');
+            $this->lastError = 'Handler type cannot be empty';
+            $this->log($this->lastError, LogLevel::ERROR);
+            $this->throwException($this->lastError, 1);
+            return;
         }
         $this->handlers[$type] = $handler;
     }
@@ -133,23 +141,26 @@ class QueueWorker {
         }
 
         if ($this->container === null) {
-            throw new InvalidArgumentException(
-                "No handler registered for type \"{$type}\" and no container for service fallback"
-            );
+            $this->lastError = "No handler registered for type \"{$type}\" and no container for service fallback";
+            $this->log($this->lastError, LogLevel::ERROR, ['type' => $type]);
+            $this->throwException($this->lastError, 2);
+            return null;
         }
 
         $serviceId = $envelope->service;
         if ($serviceId === '' || !$this->container->has($serviceId)) {
-            throw new InvalidArgumentException(
-                "No handler for type \"{$type}\" and service \"{$serviceId}\" is not in the container"
-            );
+            $this->lastError = "No handler for type \"{$type}\" and service \"{$serviceId}\" is not in the container";
+            $this->log($this->lastError, LogLevel::ERROR, ['type' => $type, 'service' => $serviceId]);
+            $this->throwException($this->lastError, 3);
+            return null;
         }
 
         $service = $this->container->get($serviceId);
         if (!$service instanceof QueueEnvelopeHandlerInterface) {
-            throw new InvalidArgumentException(
-                "Service \"{$serviceId}\" must implement " . QueueEnvelopeHandlerInterface::class
-            );
+            $this->lastError = "Service \"{$serviceId}\" must implement " . QueueEnvelopeHandlerInterface::class;
+            $this->log($this->lastError, LogLevel::ERROR, ['type' => $type, 'service' => $serviceId]);
+            $this->throwException($this->lastError, 4);
+            return null;
         }
 
         return $service->handle($envelope);

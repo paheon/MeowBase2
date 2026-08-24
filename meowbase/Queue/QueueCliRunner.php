@@ -1,0 +1,338 @@
+<?php
+/**
+ * QueueCliRunner - Shared CLI supervisor / single-worker loop for queue drivers
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2\Queue
+ */
+declare(strict_types=1);
+
+namespace Paheon\MeowBase2\Queue;
+
+use Paheon\MeowBase2\Config;
+use Paheon\MeowBase2\Container;
+use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\ProcessPool\ProcessPool;
+use Paheon\MeowBase2\Queue\Transport\SocketQueueBroker;
+use Paheon\MeowBase2\Queue\Transport\SocketQueueSnapshot;
+use Paheon\MeowBase2\SysLog\SysLog;
+use Paheon\MeowBase2\Trait\ErrorCtrl;
+use InvalidArgumentException;
+
+class QueueCliRunner {
+
+    use ErrorCtrl;
+
+    /**
+     * @param array<string, mixed> $options
+     * @param array<string, mixed> $queueConfig
+     */
+    public static function resolveCliDriver(
+        ?string $forcedDriver,
+        array $options,
+        array $queueConfig,
+        bool $allowConfigDriverDefault = false,
+    ): string {
+        $runner = new self();
+        $runner->exceptionClass = InvalidArgumentException::class;
+        $runner->useException = true;
+
+        $fromOpt = isset($options['type']) ? (string)$options['type'] : '';
+        $candidate = $forcedDriver !== null && $forcedDriver !== ''
+            ? $forcedDriver
+            : ($fromOpt !== ''
+                ? $fromOpt
+                : ($allowConfigDriverDefault ? (string)($queueConfig['driver'] ?? '') : ''));
+
+        if ($candidate === '') {
+            $runner->lastError = 'Queue CLI requires --type=file|shm|apcu|memcached|redis|socket|memory (or Config Queue.driver for smtpQueue)';
+            $runner->throwException($runner->lastError, 1);
+            fwrite(STDERR, $runner->lastError . PHP_EOL);
+            exit(1);
+        }
+
+        return QueueFactory::resolveDriverType($candidate);
+    }
+
+    /**
+     * @return never
+     */
+    public static function run(
+        MeowBase $meow,
+        string $forcedDriver,
+        string $scriptPath,
+        string $logPrefix,
+        bool $allowConfigDriverDefault = false,
+    ): void {
+        if ($meow->webAccess) {
+            fwrite(STDERR, basename($scriptPath) . " must be run from the CLI\n");
+            exit(1);
+        }
+
+        /** @var Config $config */
+        $config = $meow->config;
+        /** @var Container $container */
+        $container = $meow->container;
+        /** @var SysLog $log */
+        $log = $meow->log;
+
+        $options = getopt('', ['once', 'max::', 'sleep::', 'single', 'workers::', 'workerMax::', 'type::', 'broker']);
+        $isSingle = array_key_exists('single', $options);
+        $once = array_key_exists('once', $options);
+        $maxJobs = max(0, (int)($options['max'] ?? 0));
+        $sleepSec = max(1, (int)($options['sleep'] ?? 1));
+
+        $queueConfig = $config->getConfigByName('Queue');
+        if ($queueConfig === []) {
+            $queueConfig = (array)($config->data['Queue'] ?? []);
+        }
+
+        $driver = self::resolveCliDriver($forcedDriver, $options, $queueConfig, $allowConfigDriverDefault);
+        $queueConfig['driver'] = $driver;
+
+        $log->sysLogContext("Execute {$logPrefix} with options", [
+            'once' => $once,
+            'max' => $maxJobs,
+            'sleep' => $sleepSec,
+            'single' => $isSingle,
+            'workers' => $options['workers'] ?? null,
+            'workerMax' => $options['workerMax'] ?? null,
+            'driver' => $driver,
+            'broker' => array_key_exists('broker', $options),
+        ], SysLog::DEBUG);
+
+        $log->sysLogContext('QueueConfig:', $queueConfig, SysLog::DEBUG);
+
+        if (array_key_exists('broker', $options)) {
+            if ($driver !== QueueFactory::DRIVER_SOCKET) {
+                $runner = new self();
+                $runner->exceptionClass = InvalidArgumentException::class;
+                $runner->useException = true;
+                $runner->lastError = 'Queue CLI --broker is only valid with --type=socket';
+                $runner->throwException($runner->lastError, 1);
+                $log->sysLog($runner->lastError, SysLog::ERROR);
+                fwrite(STDERR, $runner->lastError . PHP_EOL);
+                exit(1);
+            }
+            self::runBroker($queueConfig, $log, $logPrefix);
+        }
+
+        if (!$isSingle) {
+            self::runSupervisor($queueConfig, $scriptPath, $logPrefix, $log, $options, $once, $maxJobs, $sleepSec);
+        }
+
+        self::runWorker($queueConfig, $container, $logPrefix, $log, $once, $maxJobs, $sleepSec);
+    }
+
+    /**
+     * @param array<string, mixed> $queueConfig
+     * @return never
+     */
+    private static function runBroker(array $queueConfig, SysLog $log, string $logPrefix): void {
+        $socketConfig = (array)($queueConfig['driverList'][QueueFactory::DRIVER_SOCKET] ?? []);
+        $listen = (string)($socketConfig['listen'] ?? 'tcp://127.0.0.1:9630');
+
+        $log->sysLogContext("{$logPrefix} broker starting", [
+            'listen' => $listen,
+            'persistMode' => $socketConfig['persistMode'] ?? SocketQueueSnapshot::MODE_SHUTDOWN,
+            'persistPath' => $socketConfig['persistPath'] ?? null,
+        ], SysLog::INFO);
+
+        $broker = SocketQueueBroker::fromSocketConfig(
+            $listen,
+            $socketConfig,
+            static function (string $message) use ($log): void {
+                $log->sysLog($message, SysLog::ERROR);
+            },
+        );
+        if (
+            function_exists('pcntl_async_signals')
+            && function_exists('pcntl_signal')
+            && defined('SIGTERM')
+            && defined('SIGINT')
+        ) {
+            pcntl_async_signals(true);
+            /** @noinspection PhpUndefinedFunctionInspection, PhpUndefinedConstantInspection */
+            pcntl_signal(SIGTERM, static function () use ($broker, $log, $logPrefix): void {
+                $broker->stop();
+                $log->sysLog("{$logPrefix} broker stopping", SysLog::INFO);
+            });
+            /** @noinspection PhpUndefinedFunctionInspection, PhpUndefinedConstantInspection */
+            pcntl_signal(SIGINT, static function () use ($broker, $log, $logPrefix): void {
+                $broker->stop();
+                $log->sysLog("{$logPrefix} broker stopping", SysLog::INFO);
+            });
+        }
+
+        if (function_exists('sapi_windows_set_ctrl_handler')) {
+            sapi_windows_set_ctrl_handler(static function () use ($broker, $log, $logPrefix): void {
+                $broker->stop();
+                $log->sysLog("{$logPrefix} broker stopping", SysLog::INFO);
+                exit(0);
+            });
+        }
+
+        try {
+            $broker->run();
+        } catch (\Throwable $e) {
+            $log->sysLog("{$logPrefix} broker shutdown snapshot failed: " . $e->getMessage(), SysLog::ERROR);
+            exit(1);
+        }
+        $log->sysLog("{$logPrefix} broker stopped", SysLog::INFO);
+        exit(0);
+    }
+
+    /**
+     * @param array<string, mixed> $queueConfig
+     * @param array<string, mixed> $options
+     * @return never
+     */
+    private static function runSupervisor(
+        array $queueConfig,
+        string $scriptPath,
+        string $logPrefix,
+        SysLog $log,
+        array $options,
+        bool $once,
+        int $maxJobs,
+        int $sleepSec,
+    ): void {
+        $log->sysLog("Enter {$logPrefix} supervisor mode", Syslog::DEBUG);
+
+        $workerMin = max(1, (int)($options['workers'] ?? ($queueConfig['workerMin'] ?? ($queueConfig['workers'] ?? 1))));
+        $workerMax = max($workerMin, (int)($options['workerMax'] ?? ($queueConfig['workerMax'] ?? 10)));
+        $queueConfig['workerMin'] = $workerMin;
+        $queueConfig['workerMax'] = $workerMax;
+
+        $sleepSec = max(0, (int)($queueConfig['idleSleep'] ?? $sleepSec));
+
+        $workerArgs = [
+            '--type=' . $queueConfig['driver'],
+            '--sleep=' . $sleepSec,
+        ];
+        if ($once) {
+            $workerArgs[] = '--once';
+        }
+        if ($maxJobs > 0) {
+            $workerArgs[] = '--max=' . $maxJobs;
+        }
+
+        $pool = new ProcessPool($log, PHP_BINARY, $scriptPath, $workerMin, $workerMax, $workerArgs);
+        $log->sysLogContext("{$logPrefix} supervisor started", [
+            'workerMin' => $workerMin,
+            'workerMax' => $workerMax,
+            'sleep' => $sleepSec,
+            'driver' => $queueConfig['driver'],
+        ], Syslog::DEBUG);
+
+        $stopping = false;
+        if (
+            function_exists('pcntl_async_signals')
+            && function_exists('pcntl_signal')
+            && defined('SIGTERM')
+            && defined('SIGINT')
+        ) {
+            pcntl_async_signals(true);
+            /** @noinspection PhpUndefinedFunctionInspection, PhpUndefinedConstantInspection */
+            pcntl_signal(SIGTERM, static function () use (&$stopping): void {
+                $stopping = true;
+            });
+            /** @noinspection PhpUndefinedFunctionInspection, PhpUndefinedConstantInspection */
+            pcntl_signal(SIGINT, static function () use (&$stopping): void {
+                $stopping = true;
+            });
+        }
+
+        if (function_exists('sapi_windows_set_ctrl_handler')) {
+            sapi_windows_set_ctrl_handler(static function () use ($pool, $log, $logPrefix): void {
+                $pool->stop();
+                $log->sysLog("{$logPrefix} supervisor stopped", Syslog::DEBUG);
+                exit(0);
+            });
+        }
+
+        $pool->start();
+        while (!$stopping) {
+            $pool->tick();
+            usleep(200_000);
+        }
+        $pool->stop();
+        $log->sysLog("{$logPrefix} supervisor stopped", Syslog::DEBUG);
+        exit(0);
+    }
+
+    /**
+     * @param array<string, mixed> $queueConfig
+     * @return never
+     */
+    private static function runWorker(
+        array $queueConfig,
+        Container $container,
+        string $logPrefix,
+        SysLog $log,
+        bool $once,
+        int $maxJobs,
+        int $sleepSec,
+    ): void {
+        try {
+            $transport = QueueFactory::createTransport($queueConfig);
+            $worker = QueueFactory::createWorker($queueConfig, $transport, $container, $log);
+            $receiver = QueueFactory::createReceiver($queueConfig, $transport, $worker);
+        } catch (\Throwable $e) {
+            $log->sysLog("{$logPrefix} worker bootstrap failed: " . $e->getMessage(), SysLog::ERROR);
+            fwrite(STDERR, "{$logPrefix} worker bootstrap failed: {$e->getMessage()}" . PHP_EOL);
+            exit(1);
+        }
+
+        $log->sysLogContext("{$logPrefix} worker started", [
+            'once' => $once,
+            'max' => $maxJobs,
+            'sleep' => $sleepSec,
+            'driver' => $queueConfig['driver'],
+        ], Syslog::DEBUG);
+
+        $processedTotal = 0;
+
+        while (true) {
+            if ($maxJobs > 0 && $processedTotal >= $maxJobs) {
+                break;
+            }
+
+            $limit = 1;
+            if ($once && $maxJobs === 0) {
+                $limit = 0;
+            } elseif ($maxJobs > 0) {
+                $limit = $maxJobs - $processedTotal;
+            }
+
+            try {
+                $processed = $receiver->run($limit);
+            } catch (\Throwable $e) {
+                $log->sysLog("{$logPrefix} worker loop failed: " . $e->getMessage(), SysLog::ERROR);
+                fwrite(STDERR, "{$logPrefix} worker loop failed: {$e->getMessage()}" . PHP_EOL);
+                exit(1);
+            }
+            $processedTotal += $processed;
+
+            if ($once) {
+                if ($limit === 0 || $processed === 0 || ($maxJobs > 0 && $processedTotal >= $maxJobs)) {
+                    break;
+                }
+                continue;
+            }
+
+            if ($processed === 0) {
+                if ($sleepSec > 0) {
+                    sleep($sleepSec);
+                } else {
+                    usleep(100_000);
+                }
+            }
+        }
+
+        $log->sysLog("{$logPrefix} worker stopped, processed total: {$processedTotal}", Syslog::DEBUG);
+        exit($processedTotal > 0 ? ProcessPool::EXIT_HAD_WORK : ProcessPool::EXIT_IDLE);
+    }
+}

@@ -1,0 +1,36 @@
+{
+    "name": "paheon/meowbase2",
+    "description": "MeowBase2 - Lightweight PHP framework for Web and CLI environment ",
+    "license": "MIT",
+    "type": "framework",
+    "require": {
+        "php": "^8.2",
+        "catfan/medoo": "^2.4.0",
+        "katzgrau/klogger": "^1.2.2",
+        "symfony/cache": "^7.4.13",
+        "phpmailer/phpmailer": "^7.1.1",
+        "guzzlehttp/guzzle": "^7.10.5",
+        "php-di/php-di": "^7.1.1",
+        "friendsofphp/proxy-manager-lts": "^1.0.19",
+        "webklex/php-imap": "^6.2.0",
+        "symfony/messenger": "^7.4.14",
+        "phpunit/phpunit": "^11.5.55"
+    },
+    "autoload": {
+        "psr-4": {
+            "Paheon\\MeowBase2\\": "meowbase/"
+        }
+    },
+    "suggest": {
+        "ext-apcu": "APCu queue driver (shm) for same-machine cross-process sharing",
+        "ext-memcached": "Memcached queue driver",
+        "ext-redis": "Redis cache adapter (phpredis; preferred when available)",
+        "predis/predis": "Redis cache adapter via Predis when ext-redis is not installed"
+    },
+    "authors": [
+        {
+            "name": "Vincent Leung",
+            "email": "meow@paheon.com"
+        }
+    ]
+}

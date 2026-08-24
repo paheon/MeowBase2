@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+use Paheon\MeowBase2\Config;
+use Paheon\MeowBase2\Container;
+use Paheon\MeowBase2\HTML\Response;
+use Paheon\MeowBase2\MeowBase;
+use PHPUnit\Framework\TestCase;
+
+final class ResponseTest extends TestCase {
+
+    private function createMeow(): MeowBase {
+        $container = new Container();
+        $config = $container->get(Config::class);
+
+        return new MeowBase($container, $config, true);
+    }
+
+    public function testDefaultHtmlResponseProperties(): void {
+        $meow = $this->createMeow();
+        $response = new Response($meow);
+
+        self::assertSame(Response::TYPE_HTML, $response->outputType);
+        self::assertSame('text/html', $response->contentType);
+        self::assertSame(200, $response->statusCode);
+        self::assertFalse($response->sendOut);
+        self::assertIsArray($response->header);
+    }
+
+    public function testJsonTypeAndWritableContentWithoutSend(): void {
+        $meow = $this->createMeow();
+        $response = new Response($meow, Response::TYPE_JSON);
+
+        self::assertSame(Response::TYPE_JSON, $response->outputType);
+        self::assertSame('application/json', $response->contentType);
+
+        $payload = ['ok' => true, 'n' => 1];
+        $response->content = $payload;
+        $response->statusCode = 201;
+        $response->header = array_merge($response->header ?? [], ['X-Demo' => '1']);
+
+        self::assertSame($payload, $response->content);
+        self::assertSame(201, $response->statusCode);
+        self::assertSame('1', $response->header['X-Demo'] ?? null);
+        self::assertFalse($response->sendOut);
+    }
+}

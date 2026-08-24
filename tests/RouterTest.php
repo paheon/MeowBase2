@@ -1,0 +1,58 @@
+<?php
+
+declare(strict_types=1);
+
+use Paheon\MeowBase2\Config;
+use Paheon\MeowBase2\Container;
+use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\Model\Model;
+use Paheon\MeowBase2\Router\RouteHandler;
+use Paheon\MeowBase2\Router\Router;
+use PHPUnit\Framework\TestCase;
+
+final class RouterTest extends TestCase {
+
+    private function createMeow(): MeowBase {
+        $container = new Container();
+        $config = $container->get(Config::class);
+
+        return new MeowBase($container, $config, true);
+    }
+
+    public function testConstructAppliesCacheConfig(): void {
+        $meow = $this->createMeow();
+        $router = new Router($meow, ['cacheEnable' => false, 'cacheExpire' => 120]);
+
+        self::assertFalse($router->cacheEnable);
+        self::assertSame(120, $router->cacheExpire);
+    }
+
+    public function testRegisterRouteHandlerAndRouteReturnsModel(): void {
+        $meow = $this->createMeow();
+        $router = new Router($meow, ['cacheEnable' => false]);
+
+        $handler = new class($meow) extends RouteHandler {
+            public function sitemap(): array {
+                return ['/demo' => 'DemoModel'];
+            }
+
+            public function handleRoute(): int|Model {
+                return new Model($this->meow);
+            }
+        };
+
+        $serial = $router->registerRouteHandler($handler);
+        self::assertSame(0, $serial);
+
+        $model = $router->route();
+        self::assertInstanceOf(Model::class, $model);
+        self::assertSame($model, $meow->model);
+    }
+
+    public function testGetModelFromCacheReturnsNullWhenDisabled(): void {
+        $meow = $this->createMeow();
+        $router = new Router($meow, ['cacheEnable' => false]);
+
+        self::assertNull($router->getModelFromCache());
+    }
+}

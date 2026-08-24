@@ -1,0 +1,172 @@
+<?php
+/**
+ * MemcachedQueueStore.php - Memcached-backed key store using JSON arrays for lists
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2\Queue\Transport
+ */
+declare(strict_types=1);
+
+namespace Paheon\MeowBase2\Queue\Transport;
+
+use Paheon\MeowBase2\Trait\ErrorCtrl;
+use JsonException;
+use Memcached;
+use RuntimeException;
+
+class MemcachedQueueStore implements QueueKeyStoreInterface {
+
+    use ErrorCtrl;
+
+    private Memcached $client;
+
+    public function __construct(Memcached $client) {
+        $this->exceptionClass = RuntimeException::class;
+        $this->useException = true;
+        $this->client = $client;
+    }
+
+    public function get(string $key): mixed {
+        $value = $this->client->get($key);
+        if ($this->client->getResultCode() === Memcached::RES_NOTFOUND) {
+            return null;
+        }
+        if (!is_string($value)) {
+            return $value;
+        }
+
+        return $this->decodeStoredValue($value);
+    }
+
+    public function set(string $key, mixed $value): void {
+        $stored = $this->encodeStoredValue($value);
+        if (!$this->client->set($key, $stored)) {
+            $this->lastError = 'Memcached set failed for key: ' . $key;
+            $this->throwException($this->lastError);
+        }
+    }
+
+    public function delete(string $key): void {
+        $this->client->delete($key);
+    }
+
+    public function listPush(string $key, string $value): void {
+        $this->withListLock($key, function () use ($key, $value): void {
+            $list = $this->listGetAll($key);
+            $list[] = $value;
+            $this->set($key, $list);
+        });
+    }
+
+    public function listShift(string $key): ?string {
+        $shifted = null;
+        $this->withListLock($key, function () use ($key, &$shifted): void {
+            $list = $this->listGetAll($key);
+            if ($list === []) {
+                $shifted = null;
+
+                return;
+            }
+            $shifted = array_shift($list);
+            if ($list === []) {
+                $this->delete($key);
+            } else {
+                $this->set($key, $list);
+            }
+        });
+
+        return is_string($shifted) ? $shifted : null;
+    }
+
+    public function listRemove(string $key, string $value): bool {
+        $removed = false;
+        $this->withListLock($key, function () use ($key, $value, &$removed): void {
+            $list = $this->listGetAll($key);
+            $idx = array_search($value, $list, true);
+            if ($idx === false) {
+                $removed = false;
+
+                return;
+            }
+            unset($list[$idx]);
+            $list = array_values($list);
+            $removed = true;
+            if ($list === []) {
+                $this->delete($key);
+            } else {
+                $this->set($key, $list);
+            }
+        });
+
+        return $removed;
+    }
+
+    public function listGetAll(string $key): array {
+        $list = $this->get($key);
+        if (!is_array($list)) {
+            return [];
+        }
+
+        return array_values(array_filter($list, static fn (mixed $v): bool => is_string($v)));
+    }
+
+    public function withLock(string $lockKey, callable $callback, int $ttlSec = 3): mixed {
+        $deadline = microtime(true) + max(1, $ttlSec);
+        $acquired = false;
+
+        while (microtime(true) < $deadline) {
+            if ($this->client->add($lockKey, '1', max(1, $ttlSec))) {
+                $acquired = true;
+                break;
+            }
+            usleep(1000);
+        }
+
+        if (!$acquired) {
+            $this->lastError = 'Memcached lock timeout: ' . $lockKey;
+            $this->throwException($this->lastError);
+        }
+
+        try {
+            return $callback();
+        } finally {
+            $this->client->delete($lockKey);
+        }
+    }
+
+    /** @param callable(): void $callback */
+    private function withListLock(string $key, callable $callback): void {
+        $this->withLock($key . ':listlock', static function () use ($callback): void {
+            $callback();
+        });
+    }
+
+    private function encodeStoredValue(mixed $value): string {
+        if (is_array($value)) {
+            try {
+                return json_encode($value, JSON_THROW_ON_ERROR);
+            } catch (JsonException $e) {
+                $this->lastError = 'Memcached JSON encode failed: ' . $e->getMessage();
+                $this->throwException($this->lastError, 0, $e);
+            }
+        }
+
+        return (string)$value;
+    }
+
+    private function decodeStoredValue(string $value): mixed {
+        if ($value === '' || ($value[0] !== '{' && $value[0] !== '[')) {
+            return $value;
+        }
+
+        try {
+            $decoded = json_decode($value, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return $value;
+        }
+
+        return is_array($decoded) ? $decoded : $value;
+    }
+}

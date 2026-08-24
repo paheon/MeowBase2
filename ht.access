@@ -1,0 +1,18 @@
+RewriteEngine On
+RewriteBase /
+
+# e.g. target_host = www.abc.com
+#RewriteCond %{HTTP_HOST} .
+RewriteCond %{HTTP_HOST} !^target_host [NC]
+RewriteRule (.*) https://target_host/$1 [R=301,L]
+
+RewriteCond %{SERVER_PORT} !^443
+RewriteRule (.*) https://target_host/$1 [R=301,L]
+
+# Browser incidental requests — do not route through index.php
+RewriteRule ^favicon\.ico$ - [L,NC]
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php?q=$1 [L,QSA]
+
