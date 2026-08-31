@@ -16,6 +16,7 @@ meowbase-data/cache/config/MeowBase.conf
 meowbase-data/config/Cache/myconfig.php
 meowbase-data/config/CachedDB/myconfig.php
 meowbase-data/config/Mail/myconfig.php
+meowbase-data/config/Mail/smtpconfig.php
 meowbase-data/config/MeowBase/myconfig.php
 meowbase-data/config/Profiler/myconfig.php
 meowbase-data/config/SysLog/myconfig.php

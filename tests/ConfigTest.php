@@ -2,8 +2,8 @@
 /**
  * ConfigTest.php - PHPUnit tests for Config
  *
- * Covers PathConfig, merging numbered PHP configs, slash-path access, and
- * initialize/loadConfig order.
+ * Covers slash-path access, merging PHP configs, compiled cache, and optional
+ * rebuild when loadConfig(true) sees a source file newer than MeowBase.conf.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -12,33 +12,29 @@
  */
 declare(strict_types=1);
 
-require_once __DIR__ . '/../meowbase/Class/PropertyCtrl.php';
-require_once __DIR__ . '/../meowbase/Config/Config.php';
-
-use Paheon\MeowBase2\Config\Config;
+use Paheon\MeowBase2\Config;
 use PHPUnit\Framework\TestCase;
 
 final class ConfigTest extends TestCase {
 
+    /** @var list<string> */
     private array $tempPaths = [];
 
-    protected function tearDown() : void {
+    protected function tearDown(): void {
         foreach (array_reverse($this->tempPaths) as $path) {
             if (is_file($path)) {
                 @unlink($path);
                 continue;
             }
-
             if (is_dir($path)) {
                 $this->removeDirectory($path);
             }
         }
-
         $this->tempPaths = [];
         parent::tearDown();
     }
 
-    public function testGetConfigByPathReturnsNestedValue() : void {
+    public function testGetConfigByPathReturnsNestedValue(): void {
         $config = $this->newConfigWithData([
             'database' => [
                 'host' => '127.0.0.1',
@@ -48,7 +44,7 @@ final class ConfigTest extends TestCase {
         self::assertSame('127.0.0.1', $config->getConfigByPath('database/host'));
     }
 
-    public function testGetConfigByPathReturnsNullWhenPathDoesNotExist() : void {
+    public function testGetConfigByPathReturnsNullWhenPathDoesNotExist(): void {
         $config = $this->newConfigWithData([
             'database' => [
                 'host' => '127.0.0.1',
@@ -58,7 +54,7 @@ final class ConfigTest extends TestCase {
         self::assertNull($config->getConfigByPath('database/port'));
     }
 
-    public function testSetConfigByPathUpdatesExistingPath() : void {
+    public function testSetConfigByPathUpdatesExistingPath(): void {
         $config = $this->newConfigWithData([
             'database' => [
                 'host' => '127.0.0.1',
@@ -71,7 +67,7 @@ final class ConfigTest extends TestCase {
         self::assertSame('localhost', $config->getConfigByPath('database/host'));
     }
 
-    public function testSetConfigByPathReturnsFalseWhenPathDoesNotExist() : void {
+    public function testSetConfigByPathReturnsFalseWhenPathDoesNotExist(): void {
         $config = $this->newConfigWithData([
             'database' => [
                 'host' => '127.0.0.1',
@@ -83,27 +79,23 @@ final class ConfigTest extends TestCase {
         self::assertFalse($updated);
     }
 
-    public function testLoadConfigReadsFromCacheFile() : void {
-        $cacheFile = $this->makeTempPath('cache.json');
-        $this->tempPaths[] = $cacheFile;
+    public function testLoadConfigReadsFromCacheFile(): void {
+        $cacheFile = $this->makeTempPath('MeowBase.conf');
         $cacheData = [
             'service' => [
                 'timeout' => 30,
             ],
         ];
-        file_put_contents($cacheFile, json_encode($cacheData));
+        file_put_contents($cacheFile, serialize($cacheData));
 
-        $config = $this->newConfigWithData();
-        $this->setProperty($config, 'cacheFile', $cacheFile);
-        $this->setProperty($config, 'configPath', $this->createTempDirectory('unused-config'));
-
+        $config = $this->newLoadableConfig($this->createTempDirectory('unused-config'), $cacheFile);
         $result = $config->loadConfig();
 
         self::assertIsArray($result);
         self::assertSame(30, $config->getConfigByPath('service/timeout'));
     }
 
-    public function testLoadConfigBuildsFromConfigDirectoryAndWritesCache() : void {
+    public function testLoadConfigBuildsFromConfigDirectoryAndWritesCache(): void {
         $configDir = $this->createTempDirectory('config-root');
         $moduleDir = $configDir . DIRECTORY_SEPARATOR . 'system';
         mkdir($moduleDir, 0777, true);
@@ -117,13 +109,10 @@ final class ConfigTest extends TestCase {
         $this->tempPaths[] = $configPhp;
 
         $cacheDir = $this->createTempDirectory('cache-root');
-        $cacheFile = $cacheDir . DIRECTORY_SEPARATOR . 'cache.json';
+        $cacheFile = $cacheDir . DIRECTORY_SEPARATOR . 'MeowBase.conf';
         $this->tempPaths[] = $cacheFile;
 
-        $config = $this->newConfigWithData();
-        $this->setProperty($config, 'configPath', $configDir);
-        $this->setProperty($config, 'cacheFile', $cacheFile);
-
+        $config = $this->newLoadableConfig($configDir, $cacheFile);
         $result = $config->loadConfig();
 
         self::assertIsArray($result);
@@ -131,38 +120,127 @@ final class ConfigTest extends TestCase {
         self::assertFileExists($cacheFile);
     }
 
-    private function newConfigWithData(array $data = []) : Config {
-        $config = new class extends Config {
-            public string $cacheFile = '';
-            public string $configPath = '';
+    public function testLoadConfigRebuildsWhenSourceFileIsNewerThanCache(): void {
+        $configDir = $this->createTempDirectory('config-stale');
+        $mailDir = $configDir . DIRECTORY_SEPARATOR . 'Mail';
+        mkdir($mailDir, 0777, true);
+        $this->tempPaths[] = $mailDir;
 
-            public function __construct() {
-            }
-        };
+        $defaults = $mailDir . DIRECTORY_SEPARATOR . '000-Mail.php';
+        file_put_contents(
+            $defaults,
+            "<?php\nreturn ['Mailer' => ['host' => 'smtp.example.com', 'username' => 'user']];\n"
+        );
+        $this->tempPaths[] = $defaults;
 
+        $cacheDir = $this->createTempDirectory('cache-stale');
+        $cacheFile = $cacheDir . DIRECTORY_SEPARATOR . 'MeowBase.conf';
+        $this->tempPaths[] = $cacheFile;
+
+        $config = $this->newLoadableConfig($configDir, $cacheFile);
+        $config->loadConfig();
+        self::assertSame('user', $config->getConfigByPath('Mail/Mailer/username'));
+
+        $override = $mailDir . DIRECTORY_SEPARATOR . 'smtpconfig.php';
+        file_put_contents(
+            $override,
+            "<?php\nreturn ['Mailer' => ['host' => 'smtp.mailgun.org', 'username' => 'mailer@example.com']];\n"
+        );
+        $this->tempPaths[] = $override;
+
+        $now = time();
+        touch($cacheFile, $now - 10);
+        touch($defaults, $now - 10);
+        touch($override, $now);
+
+        $reloaded = $this->newLoadableConfig($configDir, $cacheFile);
+        $reloaded->loadConfig(true);
+
+        self::assertSame('smtp.mailgun.org', $reloaded->getConfigByPath('Mail/Mailer/host'));
+        self::assertSame('mailer@example.com', $reloaded->getConfigByPath('Mail/Mailer/username'));
+    }
+
+    public function testLoadConfigSkipsMtimeCheckWhenCheckUpdateIsFalse(): void {
+        $configDir = $this->createTempDirectory('config-no-check');
+        $mailDir = $configDir . DIRECTORY_SEPARATOR . 'Mail';
+        mkdir($mailDir, 0777, true);
+        $this->tempPaths[] = $mailDir;
+
+        $defaults = $mailDir . DIRECTORY_SEPARATOR . '000-Mail.php';
+        file_put_contents(
+            $defaults,
+            "<?php\nreturn ['Mailer' => ['host' => 'smtp.example.com', 'username' => 'user']];\n"
+        );
+        $this->tempPaths[] = $defaults;
+
+        $cacheDir = $this->createTempDirectory('cache-no-check');
+        $cacheFile = $cacheDir . DIRECTORY_SEPARATOR . 'MeowBase.conf';
+        $this->tempPaths[] = $cacheFile;
+
+        $config = $this->newLoadableConfig($configDir, $cacheFile);
+        $config->loadConfig();
+        self::assertSame('user', $config->getConfigByPath('Mail/Mailer/username'));
+
+        $override = $mailDir . DIRECTORY_SEPARATOR . 'smtpconfig.php';
+        file_put_contents(
+            $override,
+            "<?php\nreturn ['Mailer' => ['host' => 'smtp.mailgun.org', 'username' => 'mailer@example.com']];\n"
+        );
+        $this->tempPaths[] = $override;
+
+        $now = time();
+        touch($cacheFile, $now - 10);
+        touch($override, $now);
+
+        $reloaded = $this->newLoadableConfig($configDir, $cacheFile);
+        $reloaded->loadConfig(false);
+
+        self::assertSame('smtp.example.com', $reloaded->getConfigByPath('Mail/Mailer/host'));
+        self::assertSame('user', $reloaded->getConfigByPath('Mail/Mailer/username'));
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function newConfigWithData(array $data = []): Config {
+        $config = new Config();
+        $this->setProperty($config, 'initialized', true);
         $this->setProperty($config, 'data', $data);
+
         return $config;
     }
 
-    private function setProperty(object $object, string $property, mixed $value) : void {
+    private function newLoadableConfig(string $configPath, string $cacheFile): Config {
+        $config = new Config();
+        $this->setProperty($config, 'initialized', true);
+        $this->setProperty($config, 'configPath', $configPath);
+        $this->setProperty($config, 'configFileName', $cacheFile);
+        $this->setProperty($config, 'data', []);
+
+        return $config;
+    }
+
+    private function setProperty(object $object, string $property, mixed $value): void {
         $refProperty = new \ReflectionProperty($object, $property);
         $refProperty->setAccessible(true);
         $refProperty->setValue($object, $value);
     }
 
-    private function createTempDirectory(string $prefix) : string {
+    private function createTempDirectory(string $prefix): string {
         $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . uniqid($prefix . '-', true);
         mkdir($dir, 0777, true);
         $this->tempPaths[] = $dir;
+
         return $dir;
     }
 
-    private function makeTempPath(string $fileName) : string {
+    private function makeTempPath(string $fileName): string {
         $dir = $this->createTempDirectory('config-test');
+
         return $dir . DIRECTORY_SEPARATOR . $fileName;
     }
 
-    private function removeDirectory(string $path) : void {
+    private function removeDirectory(string $path): void {
         if (!is_dir($path)) {
             return;
         }
@@ -176,7 +254,6 @@ final class ConfigTest extends TestCase {
             if ($item === '.' || $item === '..') {
                 continue;
             }
-
             $itemPath = $path . DIRECTORY_SEPARATOR . $item;
             if (is_dir($itemPath)) {
                 $this->removeDirectory($itemPath);

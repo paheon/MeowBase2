@@ -70,7 +70,7 @@ These objects are created when `webAccess` is on. Router matches against Request
 
 Mail wraps PHPMailer (`Mailer`) for outbound mail and Webklex PHPIMAP (`MailBox`) for inbound IMAP. Factories pull settings from config so send/receive stay testable and out of global state.
 
-Synchronous send is SMTP / Sendmail / mail(). With `async`, `Mailer` queues `mail.send` fire-and-forget jobs so the web request returns quickly; CLI or ProcessPool workers (`bin/smtpQueue.php`) deliver in the background. `MailBox` switches IMAP accounts and folders when the app must read, parse, or process incoming mail.
+Synchronous send is SMTP / Sendmail / mail(). With `async`, `Mailer` queues `mail.send` fire-and-forget jobs so the web request returns quickly; CLI or ProcessPool workers (`bin/queue.php`) deliver in the background. `MailBox` switches IMAP accounts and folders when the app must read, parse, or process incoming mail.
 
 [User guide](docs/user-guide/en/Mail.md)
 
@@ -102,7 +102,7 @@ Profiler measures where time goes: you `record()` named tags, then generate a re
 
 Queue splits transport, dispatch, and processing so the same job shape works in-process or across machines. Every job is a `QueueEnvelope` (id, type, service, payload, stamps). Transports include memory (tests), file, APCu (`shm`), Memcached, Redis, and a socket broker.
 
-`QueueDispatcher` produces: fire-and-forget, RPC-style `ask` / `waitForResponse`, or non-blocking `onResponse` + `tick()`. `QueueReceiver` plus `QueueWorker` consume, run handlers (registered or from the container), and optionally reply on the response channel. CLI is unified as `bin/queue.php --type=…`; mail uses `bin/smtpQueue.php`. Optional `apiKey` seals envelope `data` with AES-256-GCM; routing metadata stays cleartext.
+`QueueDispatcher` produces: fire-and-forget, RPC-style `ask` / `waitForResponse`, or non-blocking `onResponse` + `tick()`. `QueueReceiver` plus `QueueWorker` consume, run handlers (registered or from the container), and optionally reply on the response channel. CLI is unified as `bin/queue.php` (omit `--type` to use Config `Queue.driver`; includes `mail.send` via `MailSendHandler`). Optional `apiKey` seals envelope `data` with AES-256-GCM; routing metadata stays cleartext.
 
 [User guide](docs/user-guide/en/Queue.md)
 

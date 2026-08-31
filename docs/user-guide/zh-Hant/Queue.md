@@ -58,6 +58,226 @@ Producer (Web / CLI)                         Consumer (Worker / CLI)
 
 File / APCu / Memcached / Memory 在 `tick()` 內輪詢。Socket / Redis 在 `supportsNotify()` 為 true 時改用 `waitForNotify` 喚醒。Notify 只負責喚醒；Dispatcher 一律自行 `receiveById` + `ack`。
 
+## 端到端流程（非同步寄信範例）
+
+以下說明典型的 **fire-and-forget** 寄信任務——從 `example/sendmail.php`（Producer）到 `bin/queue.php`（Consumer）。Envelope 結構與 Transport API 對所有任務類型都相同。
+
+### CLI 進入點
+
+`bin/queue.php` 是唯一的 queue supervisor / worker / broker CLI。它啟動 `QueueCliRunner`、依設定建立 Transport（可用 `--type` 覆寫，或省略 `--type` 使用 `Config Queue.driver`）、建立 `QueueWorker` + `QueueReceiver`，並迴圈處理直到閒置或達到 `--once` / `--max` 限制。
+
+`QueueFactory::createWorker()` 會讀取 Config 的 `Queue.handler`，將每個 type → handler 類別（或 Container service id）註冊到 worker。預設設定已對應 `mail.send` → `MailSendHandler`，同一 worker 可處理非同步寄信與其他任務，無需修改 factory 程式碼。
+
+### 逐步說明（非同步寄信）
+
+```text
+Server A — Producer（Web / example/sendmail.php）
+────────────────────────────────────────────────
+1. 啟動 MeowBase + Config
+2. QueueFactory::createDispatcher($queueConfig)
+3. buildMailEnvelopePayload() → data.email
+4. QueueDispatcher::fireAndForget('mail.send', 'mailer', ['email' => …])
+   → 建立 QueueEnvelope { type, service, data: { email: … } }
+   → Transport::dispatch(envelope, request)   ← Envelope 寫入共享後端
+
+共享後端（file / Redis / Memcached / socket broker …）
+──────────────────────────────────────────────────────
+Envelope 留在 request 頻道，直到 worker 領取。
+
+Server B — Consumer（bin/queue.php）
+───────────────────────────────────
+5. QueueCliRunner 啟動；`Queue.handler` 設定註冊 `mail.send` → `MailSendHandler`
+6. QueueReceiver::run() 迴圈
+   → Transport::receive(request)              ← 領取 Envelope（processing）
+   → QueueWorker::processEnvelope()
+   → MailSendHandler::handle($envelope)
+   → Mailer::sendFromPayload() → SMTP
+   → Transport::ack(request)                  ← fire-and-forget：不寫 response 頻道
+```
+
+**僅 socket driver：** 在步驟 5 之前，於 producer 與 worker 都能連到的主機執行 `php bin/queue.php --type=socket --broker`。兩邊設定的 `driverList[socket][listen]` 必須一致（遠端時請用 `tcp://10.0.0.20:9630`，勿只用 `127.0.0.1`）。
+
+**Redis / Memcached：** 不需 broker 進程。Producer 與 worker 直接連同一組 `servers` 與 `prefix`。
+
+## Worker 路由：從 Envelope 到 Handler
+
+Worker 領取任務後，**`QueueWorker::dispatchToHandler()` 先依 `envelope.type` 路由**，找不到才從 Container 解析 `envelope.service`。內建的非同步寄信在 worker 啟動時已註冊 `mail.send`，因此 **`service = 'mailer'` 不參與路由**。
+
+### Envelope 欄位（Producer → Transport）
+
+| 欄位 | 範例（`mail.send`） | 用途 |
+|------|---------------------|------|
+| `type` | `mail.send` | **主要路由鍵** — 在 `$worker->handlers` 中查找 |
+| `service` | `mailer` | 無 type handler 時的 fallback — Container 綁定名稱 |
+| `data.email` | to/from/subject/body… | `MailSendHandler` 讀取的 payload |
+| `stamps.expectResponse` | `false` | 射後不理：worker 只 ack，不寫 response 頻道 |
+
+Producer（`example/sendmail.php` 或 `Mailer::send()` 開啟 `async`）：
+
+```php
+$dispatcher->fireAndForget(
+    Mailer::QUEUE_TYPE_SEND,  // 'mail.send'
+    'mailer',
+    ['email' => $emailData]
+);
+```
+
+`QueueDispatcher` 建立 `QueueEnvelope` 並寫入 transport 的 **request** 頻道。
+
+### Worker 啟動：註冊 Handler
+
+`bin/queue.php` → `QueueCliRunner::runWorker()` 建立 transport、worker、receiver：
+
+```php
+$worker = QueueFactory::createWorker($queueConfig, $transport, $container, $log);
+$receiver = QueueFactory::createReceiver($queueConfig, $transport, $worker);
+```
+
+`QueueFactory::createWorker()` 呼叫 `registerHandlersFromConfig()`，讀取 `Queue.handler`：
+
+```php
+// meowbase-data/config/Queue/000-Queue.php（節錄）
+'handler' => [
+    Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
+],
+```
+
+執行時等同：
+
+```php
+$worker->registerHandler('mail.send', $container->make(MailSendHandler::class));
+```
+
+結果：`$worker->handlers['mail.send']` → `MailSendHandler` 實例。
+
+### 領取 → 路由 → 執行
+
+```text
+QueueReceiver::run()
+  → Transport::receive(CHANNEL_REQUEST)
+  → QueueWorker::processEnvelope($envelope)
+       → dispatchToHandler($envelope)
+            1. 若 handlers[type] 存在 → handler->handle($envelope)
+            2. 否則 → container->get(service)->handle($envelope)
+  → 若 expectResponse：dispatch response + ack
+  → 否則：僅 ack（射後不理）
+```
+
+對 `mail.send` 而言，步驟 1 即命中 — **`service` 不會被用到**。
+
+### `dispatchToHandler()` 優先順序
+
+```php
+// QueueWorker（簡化）
+protected function dispatchToHandler(QueueEnvelope $envelope): ?array {
+    $type = $envelope->type;
+    if (isset($this->handlers[$type])) {
+        return $this->handlers[$type]->handle($envelope);
+    }
+    // Fallback：從 Container 解析 envelope.service
+    $service = $this->container->get($envelope->service);
+    return $service->handle($envelope);
+}
+```
+
+| 問題 | 答案 |
+|------|------|
+| 靠什麼路由？ | 主要靠 **`envelope.type`** |
+| `service = 'mailer'` 做什麼？ | 已註冊 `mail.send` handler 時**不用**；僅供 Container fallback |
+| 誰註冊 mail handler？ | Config `Queue.handler` → `QueueFactory::registerHandlersFromConfig()` |
+| 誰從 queue 取 job？ | `QueueReceiver::receive()` → `QueueWorker::processEnvelope()` |
+| SMTP 在哪跑？ | `MailSendHandler::handle()` → `Mailer::sendFromPayload()` |
+
+### `MailSendHandler` 與重試
+
+`MailSendHandler` 讀取 `$envelope->getDataValue('email')`，依 Config 建立 `Mailer`，再呼叫 `sendFromPayload()`。成功回傳 `['sent' => true]`；射後不理任務只 **ack**，不寫 response envelope。
+
+`processEnvelope()` 以 try/catch 包住執行：
+
+- **`InvalidArgumentException`**（例如缺少 `data.email`）→ 直接 **fail**，不重試
+- **其他錯誤**（例如 SMTP 失敗）→ 在 `attempts <= stamps.retry` 時 **nack** 重入隊，超過次數才 **fail**
+
+### 新增自訂任務類型
+
+在 Config 的 `Queue.handler` 加入項目即可（無需改程式）：
+
+```php
+// meowbase-data/config/Queue/000-Queue.php
+'handler' => [
+    Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
+    'my.job' => MyJobHandler::class,           // FQCN；由 Container 解析
+    'legacy.job' => 'myLegacyHandler',         // Container service id
+],
+```
+
+Handler 須實作 `QueueEnvelopeHandlerInterface`（或可呼叫）。類別名稱在未綁定時以 `$container->make()` 建立。
+
+測試或一次性腳本仍可在程式中 `$receiver->registerHandler('my.job', $handler)`。
+
+## 跨 server 部署
+
+Producer 與 worker **不必**在同一台機器。關鍵是兩邊都連到**同一個共享後端**（且 `driver`、`prefix`、以及有設定時的 `apiKey` 必須一致）。
+
+### 各 driver 跨 server 支援
+
+| Driver | 跨 server？ | 條件 |
+|--------|------------|------|
+| **socket** | 可以 | 執行 `php bin/queue.php --type=socket --broker`；`listen` 須讓遠端能連（例如 `tcp://0.0.0.0:9630` 或 broker 主機 IP）。 |
+| **redis** | 可以（建議） | 不需 broker。兩邊 `driverList[redis].servers` 指向同一 Redis；`dbindex` 建議與 Cache 分開。 |
+| **memcached** | 可以 | 不需 broker。兩邊共用相同 Memcached `servers` 與 `prefix`。 |
+| **file** | 理論上可以，不建議 | 兩台主機必須看到**同一目錄**（NFS、SMB 等）。各自本機路徑無法跨機互通。 |
+| **shm**（APCu） | 不行 | 僅限同一台機器。 |
+| **memory** | 不行 | 僅限同一 PHP 進程。 |
+
+> **注意：** `--broker` **僅適用於 socket**。Redis / Memcached worker 直接連資料庫服務，**不會**啟動 MeowBase broker 進程。
+
+### 架構示意
+
+```text
+Producer（Server A）                         Worker（Server B）
+      |                                           |
+      | enqueue                                   | dequeue + handler
+      v                                           v
+┌─────────────────────────────────────────────────────────────┐
+│  共享後端（擇一）                                              │
+│  • Redis / Memcached — 連中央服務，無 broker                   │
+│  • Socket broker     — 在可連主機跑 php bin/queue.php         │
+│                         --type=socket --broker               │
+│  • 共享檔案系統       — file driver + NFS/SMB 掛載             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### 實務建議
+
+- **多台 server、正式環境：** 優先 **Redis**（或已有 Memcached 時用它）。
+- **不想另架服務、規模較小：** **socket** broker + worker；遠端 producer 時 broker 勿只聽 `127.0.0.1`。
+- **同機多進程：** `file` 或 `shm` 即可。
+- **跨 server 用 file：** 僅在已有共享掛載的維運模式下考慮；否則用 Redis / Memcached。
+
+### 設定範例（Redis，兩台 server）
+
+Server A（Web / `sendmail.php`）與 Server B（`bin/queue.php`）使用相同 Queue 設定：
+
+```php
+'driver' => QueueFactory::DRIVER_REDIS,
+'driverList' => [
+    QueueFactory::DRIVER_REDIS => [
+        'prefix' => 'meowbase:queue',
+        'servers' => [
+            ['host' => '10.0.0.50', 'port' => 6379, 'dbindex' => 1],
+        ],
+    ],
+],
+```
+
+Server B：
+
+```bash
+php bin/queue.php --type=redis --workers=2
+```
+
+寄信流程與 socket 相同，僅 Transport 不同。
+
 ## 使用說明 (Usage)
 
 最小同進程範例（測試用 Memory transport）：
@@ -300,7 +520,7 @@ Receiver 內部會：`receive(request)` → `processEnvelope` → `dispatch(resp
 
 ### 8. Container 解析 handler（不註冊 type）
 
-`bin/queue.php` / `bin/smtpQueue.php` 預設不註冊 type map；Envelope 的 **`service`** 必須是 Container 綁定名稱，且實作 `QueueEnvelopeHandlerInterface`。
+`bin/queue.php` 預設 worker 從 Config `Queue.handler` 解析 handler。內建預設已註冊 `mail.send` → `MailSendHandler`。若 type 無對應 handler，仍可 fallback 至 Envelope 的 `service` 從 Container 解析（須實作 `QueueEnvelopeHandlerInterface`）。
 
 ```php
 use Paheon\MeowBase2\Queue\QueueEnvelope;
@@ -319,7 +539,7 @@ $dispatcher->dispatch('mail.send', 'mailer', ['to' => 'a@b.c']); // type 可任�
 
 ## Queue CLI
 
-所有 queue driver 共用相同的 supervisor / worker 體驗（`QueueCliRunner`）。一般任務使用 `bin/queue.php --type=…`；`mail.send` 非同步寄信使用 `bin/smtpQueue.php`（會自動註冊 `MailSendHandler`）。
+所有 queue driver 共用相同的 supervisor / worker 體驗（`QueueCliRunner`）。包含 `mail.send` 非同步寄信在內，一律使用 `bin/queue.php`（會自動註冊 `MailSendHandler`）。
 
 | `--type` | Driver | 說明 |
 |--------|--------|-------|
@@ -368,7 +588,7 @@ php bin/queue.php --type=file
 php bin/queue.php --type=file --workers=4
 php bin/queue.php --type=file --single --once --max=100
 php bin/queue.php --type=redis --workers=2
-php bin/smtpQueue.php --type=file --workers=2
+php bin/queue.php --type=file --workers=2
 ```
 
 ## 常用 members（精簡）
@@ -394,6 +614,7 @@ php bin/smtpQueue.php --type=file --workers=2
 | `method` | `static createTransport(array $queueConfig): QueueTransportInterface` | 根據設定建立傳輸實例。 |
 | `method` | `static createDispatcher(array $queueConfig, ?QueueTransportInterface $transport = null): QueueDispatcher` | 建立分發器實例。 |
 | `method` | `static createWorker(array $queueConfig, ?QueueTransportInterface $transport = null, ?ContainerInterface $container = null, ?SysLog $logger = null, array $handlers = []): QueueWorker` | 建立 Worker 實例。 |
+| `method` | `static registerHandlersFromConfig(QueueWorker $worker, array $queueConfig, ?ContainerInterface $container = null): void` | 依 `Queue.handler` 設定註冊 handler。 |
 | `method` | `static createReceiver(array $queueConfig, ?QueueTransportInterface $transport = null, ?QueueWorker $worker = null, ?ContainerInterface $container = null, ?SysLog $logger = null): QueueReceiver` | 建立接收器實例。 |
 | `method` | `static createTransportFromConfig(Config $config): QueueTransportInterface` | 使用全域 Config 物件建立傳輸實例。 |
 | `method` | `static createDispatcherFromConfig(Config $config, QueueTransportInterface $transport): QueueDispatcher` | 使用全域 Config 物件建立分發器實例。 |
@@ -616,7 +837,29 @@ Queue 組件依賴於 `meowbase-data/config/Queue/000-Queue.php` 檔案。
 | `workerMax` | int | `10` | 監督者池的最大 Worker 數量。 |
 | `workers` | int | `1` | 向後相容的別名（對應至 `workerMin`）。 |
 | `idleSleep` | int | `1` | 佇列閒置時的休眠秒數。 |
+| `handler` | array | `[]` | 任務 type → handler 類別或 Container service id。見下方 **Handler 設定**。 |
 | `driverList` | array | `[...]` | 特定驅動的設定陣列。 |
+
+**Handler 設定（`handler`）：**
+
+將每個 job `type` 對應到 worker 啟動時解析的 handler：
+
+| 值格式 | 範例 | 解析方式 |
+|--------|------|----------|
+| 類別名稱（字串） | `MailSendHandler::class` | 未綁定時 `$container->make(FQCN)`；已綁定則 `$container->get()` |
+| Container service id（字串） | `'myJobHandler'` | `$container->get('myJobHandler')` |
+| 陣列 | `['class' => MyHandler::class]` | 同類別名稱 |
+| 陣列 | `['service' => 'myJobHandler']` | 同 service id |
+
+預設 `000-Queue.php` 包含：
+
+```php
+'handler' => [
+    Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
+],
+```
+
+新增或移除項目即可註冊 handler，無需修改 `QueueFactory` 或 worker 腳本。
 
 **驅動清單設定 (Driver List Configuration):**
 
@@ -634,7 +877,7 @@ Queue 組件依賴於 `meowbase-data/config/Queue/000-Queue.php` 檔案。
 - **`socket`**: `listen`（如 `tcp://127.0.0.1:9630`）、`timeoutSec`、`persistMode`（`shutdown`|`mutation`）、`persistPath`。
   - `apiKey`: (string) 可選負載加密 key；空字串關閉（預設 `''`）。Broker 以 pass-through 儲存密封 `data`；客戶端在 wire 上 seal/open。
 
-**跨進程注意事項：** Worker 異常結束可能留下 `processing` 狀態訊息（v1 無自動回收）。驅動設定錯誤時不會靜默退回 `file`/`memory`。
+**跨進程注意事項：** Worker 異常結束可能留下 `processing` 狀態訊息（v1 無自動回收）。驅動設定錯誤時不會靜默退回 `file`/`memory`。Producer 與 worker 分屬不同主機時，見上文 **跨 server 部署**。
 
 **關於 Factory 與 Config 的注意事項：**
-Factory 方法使用 `workerMin` 與 `workerMax` 來設定 `ProcessPool`。保留 `workers` 鍵是為了向後相容，並作為 `workerMin` 的別名。`bin/queue.php` 與 `bin/smtpQueue.php` 也接受 `--workers`（會覆蓋 `workerMin` / `workers`）與 `--workerMax` 參數。
+Factory 方法使用 `workerMin` 與 `workerMax` 來設定 `ProcessPool`。保留 `workers` 鍵是為了向後相容，並作為 `workerMin` 的別名。`bin/queue.php` 也接受 `--workers`（會覆蓋 `workerMin` / `workers`）與 `--workerMax` 參數。

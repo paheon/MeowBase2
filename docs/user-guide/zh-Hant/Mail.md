@@ -14,7 +14,7 @@ Mail 元件為發送電子郵件與讀取 IMAP 信箱提供了一個強大且統
 - **MailBoxFactory**：解析 `MailBox` 實例，將扁平的 MeowBase 設定轉換為 Webklex 客戶端管理器所預期的巢狀結構。
 
 **何時使用：**
-- 當你需要發送交易郵件、電子報或通知時，請使用 `Mailer`。使用其 `async` 模式將發送任務卸載到 Queue worker（透過 `QueueFactory` 建立 worker 時會自動註冊 `MailSendHandler`）。
+- 當你需要發送交易郵件、電子報或通知時，請使用 `Mailer`。使用其 `async` 模式將發送任務卸載到 Queue worker（Config `Queue.handler` 列出 `mail.send` → `MailSendHandler` 時由 worker 處理）。
 - 當你的應用程式需要讀取、解析或處理傳入的電子郵件（例如：客服工單系統或自動退信處理）時，請使用 `MailBox`。
 
 ## 生命週期概覽 (Lifecycle)
@@ -31,7 +31,7 @@ Send (Mailer)                              Read (MailBox)
    [addAttachment / addEmbeddedImage]
 3a. async=false → send()  → SMTP / mail
 3b. async=true  → send()  → Queue 射後不理（mail.send）
-4. (CLI / worker) 執行 `php bin/smtpQueue.php` 的 `MailSendHandler`
+4. (CLI / worker) 執行 `php bin/queue.php` 的 `MailSendHandler`
    → sendFromPayload() → 真正 SMTP 發送
                                                1. MailBoxFactory::createFromConfig
                                                   或 $container->get(MailBox::class)
@@ -136,8 +136,8 @@ $mailer->send(); // fireAndForget mail.send — 立即返回
 ```
 
 ```bash
-# 非同步寄信 CLI worker（會自動註冊 MailSendHandler）
-php bin/smtpQueue.php --type=file --workers=2
+# 非同步寄信 CLI worker（MailSendHandler 來自 Queue.handler 設定）
+php bin/queue.php --type=file --workers=2
 # 可省略 --type 以使用 Config Queue.driver；--single --once 可批次清空
 ```
 
@@ -210,7 +210,7 @@ if ($mailbox->connect()) {
 - **Mailer**: `send()`, `setDispatcher()`, `sendFromPayload()`, `addAddress()`, `setSubject()`, `setBody()`, `addAttachment()`, `reset()`
 - **MailBox**: `connect()`, `disconnect()`, `setAccount()`, `getFolder()`, `listFolderNames()`
 - **MailSendHandler**: Queue 的 `mail.send` handler
-- **MailerFactory**: `createFromConfig()`, `buildMailerConfig()`, `registerQueueHandlers()`
+- **MailerFactory**: `createFromConfig()`, `buildMailerConfig()`
 - **MailBoxFactory**: `createFromConfig()`, `buildWebklexConfig()`
 
 ## Public API Reference
@@ -270,7 +270,7 @@ if ($mailbox->connect()) {
 | ---- | ------ | ----------- |
 | `method` | `static buildMailerConfig(Config $config): array` | 建構 Mailer 的設定陣列。 |
 | `method` | `static createFromConfig(Config $config, ?QueueDispatcher $dispatcher = null): Mailer` | 使用全域 Config 建立 Mailer 實例。 |
-| `method` | `static registerQueueHandlers(QueueWorker $worker, ContainerInterface $container): void` | 在 queue worker 上註冊 `mail.send` handler。 |
+| `method` | `static registerQueueHandlers(QueueWorker $worker, ContainerInterface $container): void` | **已棄用。** 請改在 Config `Queue.handler` 註冊 `mail.send`。 |
 | `method` | `static registerContainerBindings(Container $container): void` | 在 DI 容器中註冊預設的 Mailer 綁定。 |
 | `method` | `static getDefinitionsFromContainer(): array` | 回傳 Mailer 的 DI 容器定義。 |
 

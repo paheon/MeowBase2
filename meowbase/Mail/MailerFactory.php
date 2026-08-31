@@ -3,8 +3,8 @@
  * MailerFactory.php - Build Mailer from Config and inject QueueDispatcher
  *
  * Reads Config Mail.Mailer, constructs Mailer, attaches QueueDispatcher when
- * async is enabled, and registers container bindings. createWorker path also
- * registers MailSendHandler on the queue worker.
+ * async is enabled, and registers container bindings. Mail queue handlers are
+ * registered via Config Queue.handler (see QueueFactory::registerHandlersFromConfig).
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -15,6 +15,7 @@ namespace Paheon\MeowBase2\Mail;
 
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
+use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Queue\QueueDispatcher;
 use Paheon\MeowBase2\Queue\QueueWorker;
 use Psr\Container\ContainerInterface;
@@ -51,10 +52,13 @@ class MailerFactory {
         return $mailer;
     }
 
+    /**
+     * @deprecated Register `mail.send` in Config Queue.handler instead.
+     */
     public static function registerQueueHandlers(QueueWorker $worker, ContainerInterface $container): void {
         $worker->registerHandler(
             Mailer::QUEUE_TYPE_SEND,
-            new MailSendHandler($container->get(Config::class))
+            new MailSendHandler($container->get(MeowBase::class))
         );
     }
 

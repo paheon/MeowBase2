@@ -4,7 +4,10 @@
  *
  * Reads PathConfig.php, defines MEOWBASE_DATA_PATH / MEOWBASE_CONFIG_PATH, and
  * merges numbered PHP files from meowbase-data/config/* into $data (slash-path
- * access via PropertyCtrl). Optional compiled cache under cache/config. initialize()
+ * access via PropertyCtrl). Optional compiled cache under cache/config.
+ * loadConfig($checkUpdate) rebuilds that cache when $checkUpdate is true and a
+ * source PHP file is newer than MeowBase.conf; otherwise an existing cache is
+ * used as-is. initialize()
  * must run before loadConfig(). This is the single source of settings for factories
  * (Cache, Queue, Mail, Profiler, SysLog, Router, CachedDB).
  *
@@ -22,6 +25,7 @@ class Config {
     use PropertyCtrl;
 
     // Constants //
+    const DEF_DOC_ROOT     = "./";
     const DEF_DATA_PATH    = "./meowbase-data";
     const PATH_CONFIG_FILE = "./PathConfig.php";
     const CONFIG_DIR       = "/config";
@@ -30,6 +34,7 @@ class Config {
     const CONFIG_FILE_EXT  = ".conf";
 
     // Properties //
+	protected string  $docRoot;
 	protected string  $meowDataPath;
     protected string  $configPath;
     protected string  $configName;
@@ -45,21 +50,33 @@ class Config {
 
 
     // Initialize config //
-    public function initialize(?string $configName = null, ?string $meowDataPath = null):void {
+    public function initialize(?string $configName = null, ?string $meowDocRoot = null, ?string $meowDataPath = null):void {
         // Clear previous data //
         $this->data = [];
  
         // Load configdir.php for meowbase data path if not provided //
-        if (is_null($meowDataPath)) {
-            if (file_exists(self::PATH_CONFIG_FILE)) {
+        if (file_exists(self::PATH_CONFIG_FILE)) {
+            if (is_null($meowDocRoot) || is_null($meowDataPath)) {
                 $dirConfig = @include(self::PATH_CONFIG_FILE);
-                if (is_array($dirConfig) && isset($dirConfig["meowDataPath"])) {
-                    $meowDataPath = $dirConfig["meowDataPath"];
+                if (is_array($dirConfig)) {
+                    if (is_null($meowDocRoot) && isset($dirConfig["meowDocRoot"])) {
+                        $meowDocRoot = $dirConfig["meowDocRoot"];
+                    }
+                    if (is_null($meowDataPath) && isset($dirConfig["meowDataPath"])) {
+                        $meowDataPath = $dirConfig["meowDataPath"];
+                    }    
                 }
             }
         }
 
         if (is_null($meowDataPath)) $meowDataPath = self::DEF_DATA_PATH;
+        if (is_null($meowDocRoot)) $meowDocRoot = self::DEF_DOC_ROOT;
+
+        // Exit if data directory not found //
+        if (!is_dir($meowDocRoot)) {
+            file_put_contents("php://stderr", "MeowBase document root directory '" . $meowDocRoot . "' not found!\n");
+            exit(1);
+        }
 
         // Exit if data directory not found //
         if (!is_dir($meowDataPath)) {
@@ -69,6 +86,7 @@ class Config {
 
         // Set properties //
         $this->meowDataPath = $meowDataPath;
+        $this->meowDocRoot = $meowDocRoot;
         $this->configPath = $meowDataPath.self::CONFIG_DIR;
         $this->configName = $configName ?? self::DEF_CONFIG_NAME;
         $this->configFileName = $meowDataPath.self::CACHE_DIR."/".$this->configName.self::CONFIG_FILE_EXT;
@@ -86,50 +104,89 @@ class Config {
         $this->initialized = true;
     }
 
-    // Load config //
-    public function loadConfig():array|null {
+    // Load config. $checkUpdate true: rebuild cache if any source PHP file is newer. //
+    public function loadConfig(bool $checkUpdate = false):array|null {
         if (!$this->initialized) {
             return null;
         }
 
-        // Build config //
-        if (file_exists($this->configFileName)) {
-            // Load config from cache file //
+        $useCache = is_file($this->configFileName)
+            && (!$checkUpdate || $this->isConfigCacheFresh());
+        if ($useCache) {
             $cache = @file_get_contents($this->configFileName);
-            $config = @unserialize($cache, ['allowed_classes' => false]);
+            $config = is_string($cache) ? @unserialize($cache, ['allowed_classes' => false]) : false;
             if (is_array($config)) {
-                $this->data= $config;
-            } else {
-                return null;
-            }
-        } else {
-            // Load config from all config files //
-            $config = [];
-            // Scan all subfolders under $this->configPath
-            if (is_dir($this->configPath)) {
-                $subfolders = array_filter(glob($this->configPath . '/*'), 'is_dir');
-                foreach ($subfolders as $folderPath) {
-                    $folderName = basename($folderPath);
-                    $config[$folderName] = [];
-                    // Find all PHP files under subfolder
-                    $phpFiles = glob($folderPath . '/*.php') ?: [];
-                    sort($phpFiles, SORT_STRING);
-                    foreach ($phpFiles as $phpFile) {
-                        // Include and merge configs; skip files that do not return an array
-                        $fileConfig = @include $phpFile;
-                        if (is_array($fileConfig)) {
-                            $config[$folderName] = array_replace_recursive($config[$folderName], $fileConfig);                            
-                        }
-                    }
-                }
                 $this->data = $config;
-            }
-            // Save to cache file //
-            if (file_put_contents($this->configFileName, serialize($config)) === false && !$this->config) {
-                return null;
+                return $config;
             }
         }
+
+        $config = $this->loadConfigFromPhpFiles();
+        $this->data = $config;
+        $this->writeConfigCache($config);
+
         return $config;
+    }
+
+    /**
+     * True when MeowBase.conf exists and is at least as new as every PHP file under config/.
+     */
+    protected function isConfigCacheFresh(): bool {
+        if (!is_file($this->configFileName)) {
+            return false;
+        }
+        $cacheMtime = @filemtime($this->configFileName);
+        if ($cacheMtime === false) {
+            return false;
+        }
+        if (!is_dir($this->configPath)) {
+            return true;
+        }
+        $phpFiles = glob($this->configPath . '/*/*.php') ?: [];
+        foreach ($phpFiles as $phpFile) {
+            $mtime = @filemtime($phpFile);
+            if ($mtime !== false && $mtime > $cacheMtime) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function loadConfigFromPhpFiles(): array {
+        $config = [];
+        if (!is_dir($this->configPath)) {
+            return $config;
+        }
+        $subfolders = array_filter(glob($this->configPath . '/*') ?: [], 'is_dir');
+        foreach ($subfolders as $folderPath) {
+            $folderName = basename($folderPath);
+            $config[$folderName] = [];
+            $phpFiles = glob($folderPath . '/*.php') ?: [];
+            sort($phpFiles, SORT_STRING);
+            foreach ($phpFiles as $phpFile) {
+                $fileConfig = @include $phpFile;
+                if (is_array($fileConfig)) {
+                    $config[$folderName] = array_replace_recursive($config[$folderName], $fileConfig);
+                }
+            }
+        }
+
+        return $config;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    protected function writeConfigCache(array $config): void {
+        $cacheDir = dirname($this->configFileName);
+        if (!is_dir($cacheDir)) {
+            @mkdir($cacheDir, 0777, true);
+        }
+        @file_put_contents($this->configFileName, serialize($config));
     }
 
     public function getConfigByName(string $name): array {

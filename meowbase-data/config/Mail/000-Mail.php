@@ -7,7 +7,7 @@
  * mail.send via QueueDispatcher::fireAndForget instead of talking to SMTP in the
  * request. MailBox section: default IMAP account, host, protocol, encryption,
  * timeout, and Webklex PHPIMAP fetch options for inbound mail.
- *
+ * 
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT

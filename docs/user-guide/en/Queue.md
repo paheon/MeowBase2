@@ -58,6 +58,226 @@ Producer (Web / CLI)                         Consumer (Worker / CLI)
 
 File / APCu / Memcached / Memory poll inside `tick()`. Socket / Redis upgrade to `waitForNotify` when `supportsNotify()` is true. Notify is wake-up only; Dispatcher always `receiveById` + `ack`.
 
+## End-to-end flow (async mail example)
+
+The following walks through a typical **fire-and-forget** mail job — from `example/sendmail.php` (producer) to `bin/queue.php` (consumer). The envelope shape and transport API are the same for every job type.
+
+### CLI entry
+
+`bin/queue.php` is the single queue supervisor / worker / broker CLI. It boots `QueueCliRunner`, builds transport from config (override with `--type`, or omit `--type` to use `Config Queue.driver`), creates `QueueWorker` + `QueueReceiver`, and loops until idle or `--once` / `--max` limits.
+
+`QueueFactory::createWorker()` reads `Queue.handler` from config and registers each type → handler class (or Container service id). The default config maps `mail.send` to `MailSendHandler`, so the same worker process handles async mail and other job types without factory code changes.
+
+### Step-by-step (async mail)
+
+```text
+Server A — Producer (Web / example/sendmail.php)
+────────────────────────────────────────────────
+1. Bootstrap MeowBase + Config
+2. QueueFactory::createDispatcher($queueConfig)
+3. buildMailEnvelopePayload() → data.email
+4. QueueDispatcher::fireAndForget('mail.send', 'mailer', ['email' => …])
+   → builds QueueEnvelope { type, service, data: { email: … } }
+   → Transport::dispatch(envelope, request)   ← envelope lands in shared backend
+
+Shared backend (file / Redis / Memcached / socket broker, …)
+────────────────────────────────────────────────────────────
+Envelope sits in the request channel until a worker claims it.
+
+Server B — Consumer (bin/queue.php)
+───────────────────────────────────
+5. QueueCliRunner boots; Queue.handler config registers MailSendHandler for mail.send
+6. QueueReceiver::run() loop
+   → Transport::receive(request)              ← claim envelope (processing)
+   → QueueWorker::processEnvelope()
+   → MailSendHandler::handle($envelope)
+   → Mailer::sendFromPayload() → SMTP
+   → Transport::ack(request)                  ← fire-and-forget: no response channel write
+```
+
+**Socket driver only:** before step 5, run `php bin/queue.php --type=socket --broker` on a host reachable from both producer and workers. Producer and worker configs must use the same `driverList[socket][listen]` (e.g. `tcp://10.0.0.20:9630`, not `127.0.0.1` when remote).
+
+**Redis / Memcached:** no broker process. Producer and workers connect directly to the same `servers` and `prefix` in config.
+
+## Worker routing: from envelope to handler
+
+When a worker claims a job, **`QueueWorker::dispatchToHandler()` routes by `envelope.type` first**, then falls back to resolving `envelope.service` from the Container. For built-in async mail, `mail.send` is registered at worker bootstrap — the `service = 'mailer'` field is **not** used for routing.
+
+### Envelope fields (producer → transport)
+
+| Field | Example (`mail.send`) | Role |
+|-------|----------------------|------|
+| `type` | `mail.send` | **Primary routing key** — lookup in `$worker->handlers` |
+| `service` | `mailer` | Fallback when no type handler — Container binding id |
+| `data.email` | to/from/subject/body… | Payload read by `MailSendHandler` |
+| `stamps.expectResponse` | `false` | Fire-and-forget: worker acks without writing response channel |
+
+Producer (`example/sendmail.php` or `Mailer::send()` with `async`):
+
+```php
+$dispatcher->fireAndForget(
+    Mailer::QUEUE_TYPE_SEND,  // 'mail.send'
+    'mailer',
+    ['email' => $emailData]
+);
+```
+
+`QueueDispatcher` builds a `QueueEnvelope` and writes it to the transport **request** channel.
+
+### Worker bootstrap: register handlers
+
+`bin/queue.php` → `QueueCliRunner::runWorker()` creates transport, worker, and receiver:
+
+```php
+$worker = QueueFactory::createWorker($queueConfig, $transport, $container, $log);
+$receiver = QueueFactory::createReceiver($queueConfig, $transport, $worker);
+```
+
+`QueueFactory::createWorker()` calls `registerHandlersFromConfig()` using `Queue.handler`:
+
+```php
+// meowbase-data/config/Queue/000-Queue.php (excerpt)
+'handler' => [
+    Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
+],
+```
+
+At runtime:
+
+```php
+$worker->registerHandler('mail.send', $container->make(MailSendHandler::class));
+```
+
+Result: `$worker->handlers['mail.send']` → `MailSendHandler` instance.
+
+### Receive → route → execute
+
+```text
+QueueReceiver::run()
+  → Transport::receive(CHANNEL_REQUEST)
+  → QueueWorker::processEnvelope($envelope)
+       → dispatchToHandler($envelope)
+            1. if handlers[type] exists → handler->handle($envelope)
+            2. else → container->get(service)->handle($envelope)
+  → if expectResponse: dispatch response + ack
+  → else: ack only (fire-and-forget)
+```
+
+For `mail.send`, step 1 matches immediately — **`service` is ignored**.
+
+### `dispatchToHandler()` priority
+
+```php
+// QueueWorker (simplified)
+protected function dispatchToHandler(QueueEnvelope $envelope): ?array {
+    $type = $envelope->type;
+    if (isset($this->handlers[$type])) {
+        return $this->handlers[$type]->handle($envelope);
+    }
+    // Fallback: resolve envelope.service from Container
+    $service = $this->container->get($envelope->service);
+    return $service->handle($envelope);
+}
+```
+
+| Question | Answer |
+|----------|--------|
+| What routes the job? | Primarily **`envelope.type`** |
+| What does `service = 'mailer'` do? | Unused when `mail.send` handler is registered; for Container fallback only |
+| Who registers mail handler? | `Queue.handler` in config → `QueueFactory::registerHandlersFromConfig()` |
+| Who pulls from queue? | `QueueReceiver::receive()` → `QueueWorker::processEnvelope()` |
+| Where does SMTP run? | `MailSendHandler::handle()` → `Mailer::sendFromPayload()` |
+
+### `MailSendHandler` and retries
+
+`MailSendHandler` reads `$envelope->getDataValue('email')`, builds a `Mailer` from Config, and calls `sendFromPayload()`. On success it returns `['sent' => true]`; fire-and-forget jobs are **acked** without a response envelope.
+
+`processEnvelope()` wraps execution in try/catch:
+
+- **`InvalidArgumentException`** (e.g. missing `data.email`) → **fail** permanently (no retry)
+- **Other errors** (e.g. SMTP failure) → **nack** with requeue while `attempts <= stamps.retry`, then **fail**
+
+### Adding custom job types
+
+Add entries to `Queue.handler` in config (no program changes):
+
+```php
+// meowbase-data/config/Queue/000-Queue.php
+'handler' => [
+    Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
+    'my.job' => MyJobHandler::class,           // FQCN; resolved via Container
+    'legacy.job' => 'myLegacyHandler',         // Container service id
+],
+```
+
+Handlers must implement `QueueEnvelopeHandlerInterface` (or be callable). Class names are instantiated with `$container->make()` when not already bound.
+
+For one-off tests or scripts you can still call `$receiver->registerHandler('my.job', $handler)` in code.
+
+## Cross-server deployment
+
+Producer and worker do **not** have to run on the same machine. What matters is that both sides talk to the **same shared backend** (and use matching `driver`, `prefix`, and `apiKey` when set).
+
+### Driver support across servers
+
+| Driver | Cross-server? | Requirement |
+|--------|---------------|-------------|
+| **socket** | Yes | Run `php bin/queue.php --type=socket --broker`; `listen` must be reachable remotely (e.g. `tcp://0.0.0.0:9630` or the broker host IP). |
+| **redis** | Yes (recommended) | No broker. Both sides point `driverList[redis].servers` at the same Redis; use a distinct `dbindex` from Cache. |
+| **memcached** | Yes | No broker. Both sides share the same Memcached `servers` and `prefix`. |
+| **file** | Possible, not ideal | Both hosts must see the **same directory** (NFS, SMB, etc.). Local-only paths do not work across machines. |
+| **shm** (APCu) | No | Same machine only. |
+| **memory** | No | Same PHP process only. |
+
+> **Important:** `--broker` is **socket-only**. Redis and Memcached workers connect to the datastore directly — they never start a MeowBase broker process.
+
+### Architecture sketch
+
+```text
+Producer (Server A)                         Worker (Server B)
+      |                                           |
+      | enqueue                                   | dequeue + handler
+      v                                           v
+┌─────────────────────────────────────────────────────────────┐
+│  Shared backend (pick one)                                   │
+│  • Redis / Memcached  — TCP to central service, no broker    │
+│  • Socket broker      — php bin/queue.php --type=socket      │
+│                         --broker on a reachable host         │
+│  • Shared filesystem  — file driver + NFS/SMB mount            │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Practical recommendations
+
+- **Multiple servers, production:** prefer **Redis** (or Memcached if already in stack).
+- **No extra infra, small deployment:** **socket** broker + workers; ensure broker does not bind only to `127.0.0.1` when producers are remote.
+- **Same host, multiple processes:** `file` or `shm` is enough.
+- **Cross-server `file`:** only when a shared mount is already standard ops; otherwise use Redis/Memcached.
+
+### Config example (Redis, two servers)
+
+Both Server A (web / `sendmail.php`) and Server B (`bin/queue.php`) use the same Queue config:
+
+```php
+'driver' => QueueFactory::DRIVER_REDIS,
+'driverList' => [
+    QueueFactory::DRIVER_REDIS => [
+        'prefix' => 'meowbase:queue',
+        'servers' => [
+            ['host' => '10.0.0.50', 'port' => 6379, 'dbindex' => 1],
+        ],
+    ],
+],
+```
+
+Server B:
+
+```bash
+php bin/queue.php --type=redis --workers=2
+```
+
+The mail flow is identical to socket — only the transport changes.
+
 ## Usage
 
 Minimal in-process example (Memory transport for tests):
@@ -281,7 +501,7 @@ Inside Receiver: `receive(request)` → `processEnvelope` → `dispatch(response
 
 ### 8. Container-resolved handler (no type registration)
 
-Default `bin/queue.php` / `bin/smtpQueue.php` workers do not register a type map; Envelope **`service`** must name a Container binding that implements `QueueEnvelopeHandlerInterface`.
+Default `bin/queue.php` workers resolve handlers from `Queue.handler` in config. The shipped default registers `mail.send` → `MailSendHandler`. Envelope jobs with no matching type can still fall back to Container `service` bindings that implement `QueueEnvelopeHandlerInterface`.
 
 ```php
 use Paheon\MeowBase2\Queue\QueueEnvelope;
@@ -298,7 +518,7 @@ $dispatcher->dispatch('mail.send', 'mailer', ['to' => 'a@b.c']);
 ```
 ## Queue CLI
 
-All queue drivers share the same supervisor / worker UX via `QueueCliRunner`. Use `bin/queue.php --type=…` for general jobs, or `bin/smtpQueue.php` for `mail.send` async delivery (registers `MailSendHandler` automatically).
+All queue drivers share the same supervisor / worker UX via `QueueCliRunner`. Use `bin/queue.php` for every job type, including `mail.send` async delivery (`MailSendHandler` is registered automatically).
 
 | `--type` | Driver | Notes |
 |----------|--------|-------|
@@ -347,7 +567,7 @@ php bin/queue.php --type=file
 php bin/queue.php --type=file --workers=4
 php bin/queue.php --type=file --single --once --max=100
 php bin/queue.php --type=redis --workers=2
-php bin/smtpQueue.php --type=file --workers=2
+php bin/queue.php --type=file --workers=2
 ```
 
 ## Common members (concise)
@@ -373,6 +593,7 @@ php bin/smtpQueue.php --type=file --workers=2
 | `method` | `static createTransport(array $queueConfig): QueueTransportInterface` | Creates a transport instance based on config. |
 | `method` | `static createDispatcher(array $queueConfig, ?QueueTransportInterface $transport = null): QueueDispatcher` | Creates a dispatcher instance. |
 | `method` | `static createWorker(array $queueConfig, ?QueueTransportInterface $transport = null, ?ContainerInterface $container = null, ?SysLog $logger = null, array $handlers = []): QueueWorker` | Creates a worker instance. |
+| `method` | `static registerHandlersFromConfig(QueueWorker $worker, array $queueConfig, ?ContainerInterface $container = null): void` | Registers handlers from `Queue.handler` config. |
 | `method` | `static createReceiver(array $queueConfig, ?QueueTransportInterface $transport = null, ?QueueWorker $worker = null, ?ContainerInterface $container = null, ?SysLog $logger = null): QueueReceiver` | Creates a receiver instance. |
 | `method` | `static createTransportFromConfig(Config $config): QueueTransportInterface` | Creates a transport using the global Config object. |
 | `method` | `static createDispatcherFromConfig(Config $config, QueueTransportInterface $transport): QueueDispatcher` | Creates a dispatcher using the global Config object. |
@@ -595,7 +816,29 @@ The Queue component relies on the `meowbase-data/config/Queue/000-Queue.php` fil
 | `workerMax` | int | `10` | Maximum number of workers for the supervisor pool. |
 | `workers` | int | `1` | Backward-compatible alias (maps to `workerMin`). |
 | `idleSleep` | int | `1` | Seconds to sleep when the queue is idle. |
+| `handler` | array | `[]` | Job type → handler class or Container service id. See **Handler config** below. |
 | `driverList` | array | `[...]` | Configuration arrays for specific drivers. |
+
+**Handler config (`handler`):**
+
+Map each job `type` string to a handler resolved at worker bootstrap:
+
+| Value form | Example | Resolution |
+|------------|---------|------------|
+| Class name (string) | `MailSendHandler::class` | `$container->make(FQCN)` when not bound; otherwise `$container->get()` |
+| Container service id (string) | `'myJobHandler'` | `$container->get('myJobHandler')` |
+| Array | `['class' => MyHandler::class]` | Same as class name |
+| Array | `['service' => 'myJobHandler']` | Same as service id |
+
+Default `000-Queue.php` includes:
+
+```php
+'handler' => [
+    Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
+],
+```
+
+Add or remove entries to register handlers without editing `QueueFactory` or worker scripts.
 
 **Driver List Configuration:**
 
@@ -613,7 +856,7 @@ The Queue component relies on the `meowbase-data/config/Queue/000-Queue.php` fil
 - **`socket`**: `listen` (e.g. `tcp://127.0.0.1:9630`), `timeoutSec`, `persistMode` (`shutdown`|`mutation`), `persistPath`.
   - `apiKey`: (string) Optional payload encryption key; empty disables (default `''`). Broker stores sealed `data` pass-through; client seals/opens on wire.
 
-**Cross-process notes:** Crashed workers may leave messages in `processing` state until ops intervene (no auto-reaper in v1). Queue drivers do not fall back silently to `file`/`memory` when misconfigured.
+**Cross-process notes:** Crashed workers may leave messages in `processing` state until ops intervene (no auto-reaper in v1). Queue drivers do not fall back silently to `file`/`memory` when misconfigured. For producer/worker on different hosts, see **Cross-server deployment** above.
 
 **Note on Factory vs Config:**
-The factory methods use `workerMin` and `workerMax` to configure the `ProcessPool`. The `workers` key is maintained for backward compatibility and acts as an alias for `workerMin`. `bin/queue.php` and `bin/smtpQueue.php` also accept `--workers` (which overrides `workerMin` / `workers`) and `--workerMax`.
+The factory methods use `workerMin` and `workerMax` to configure the `ProcessPool`. The `workers` key is maintained for backward compatibility and acts as an alias for `workerMin`. `bin/queue.php` also accepts `--workers` (which overrides `workerMin` / `workers`) and `--workerMax`.

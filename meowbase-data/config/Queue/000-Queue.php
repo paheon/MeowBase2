@@ -3,7 +3,8 @@
  * 000-Queue.php - Queue configuration (merged into Config::$data['Queue'])
  *
  * QueueFactory defaults: enable, driver, defaultRetry, workerMin/workerMax
- * (and legacy workers alias), idleSleep, and per-driver driverList.
+ * (and legacy workers alias), idleSleep, handler (type => class/service),
+ * and per-driver driverList.
  * Drivers: memory (in-process tests), file (filesystem spool), shm (APCu; CLI
  * needs apc.enable_cli=1), memcached, redis, socket (TCP/Unix broker with optional
  * JSON snapshot persistMode/persistPath). Queue prefixes/db indexes must stay
@@ -16,11 +17,16 @@
  * @license MIT
  * @package Paheon\MeowBase2
  */
+use Paheon\MeowBase2\Mail\MailSendHandler;
+use Paheon\MeowBase2\Mail\Mailer;
 use Paheon\MeowBase2\Queue\QueueFactory;
 
 return [
     'enable' => true,
     'driver' => QueueFactory::DRIVER_SOCKET,
+    'handler' => [
+        Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
+    ],
     'defaultRetry' => 0,
     'workerMin' => 1,
     'workerMax' => 10,

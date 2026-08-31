@@ -13,6 +13,12 @@
  * @package Paheon\MeowBase2
  */
 // Config directories and files //
+$rootPath = __DIR__;
+if (file_exists($rootPath."/../PathConfig.php")) {
+    $pathConfig = require $rootPath."/../PathConfig.php";
+    $rootPath = $pathConfig["meowDocRoot"]."/..";
+}
 return [
-    "meowDataPath" => "./meowbase-data",    // Full / Relative path to the meowbase data directory (default: ./meowbase-data)
+    "meowDocRoot"  => $rootPath,                        // Full path to the meowbase document root directory (default: ./)
+    "meowDataPath" => $rootPath."/meowbase-data",       // Full path to the meowbase data directory (default: ./meowbase-data)
 ];

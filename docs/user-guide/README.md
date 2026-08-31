@@ -21,7 +21,7 @@ This is the English index for the MeowBase2 User Guide.
 | Model       | [en](en/Model.md)       | [zh-Hant](zh-Hant/Model.md)       | Model + `onBeforeRunModel` (run not auto-called)                              |
 | ProcessPool | [en](en/ProcessPool.md) | [zh-Hant](zh-Hant/ProcessPool.md) | start/tick/stop; EXIT_HAD_WORK / IDLE                                         |
 | Profiler    | [en](en/Profiler.md)    | [zh-Hant](zh-Hant/Profiler.md)    | record → report; memory / file drivers                                        |
-| Queue       | [en](en/Queue.md)       | [zh-Hant](zh-Hant/Queue.md)       | Transports + Dispatcher/Receiver/Worker; `bin/queue.php`, `bin/smtpQueue.php` |
+| Queue       | [en](en/Queue.md)       | [zh-Hant](zh-Hant/Queue.md)       | Transports + Dispatcher/Receiver/Worker; `bin/queue.php` |
 | Router      | [en](en/Router.md)      | [zh-Hant](zh-Hant/Router.md)      | Handler chain → Model; cache; RouteException                                  |
 | SysLog      | [en](en/SysLog.md)      | [zh-Hant](zh-Hant/SysLog.md)      | PSR-3 + backTrace; Log/SysLog config note                                     |
 | Tools       | [en](en/Tools.md)       | [zh-Hant](zh-Hant/Tools.md)       | File, Mime, Password, PHPTools, Url                                           |

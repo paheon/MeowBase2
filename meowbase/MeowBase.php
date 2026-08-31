@@ -63,7 +63,7 @@ class MeowBase {
     /**
      * @param bool|null $webAccess null = init when not CLI; true/false forces for tests
      */
-    public function __construct(Container $container, Config $config, ?bool $webAccess = null) {
+    public function __construct(Container $container, Config $config, array $localConfig = [], ?bool $webAccess = null) {
         $startTime = microtime(true);
         // model stays writable — Router assigns the resolved Model during route()
         $this->denyWrite = array_merge($this->denyWrite, [ 'container', 'config', 'profiler', 'log', 'request', 'router', 'response', 'webAccess' ]);
@@ -71,8 +71,8 @@ class MeowBase {
 
         // Set config //
         $this->config = $config;
-        $this->config->initialize($localConfig['configName'] ?? null, $localConfig['meowDataPath'] ?? null);
-        $this->config->loadConfig();
+        $this->config->initialize($localConfig['configName'] ?? null, $localConfig['meowDocRoot'] ?? null, $localConfig['meowDataPath'] ?? null);
+        $this->config->loadConfig($localConfig['checkUpdate'] ?? false);
 
         // Set container //
         $this->container = $container;

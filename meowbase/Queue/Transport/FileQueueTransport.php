@@ -199,6 +199,39 @@ class FileQueueTransport implements QueueTransportInterface {
         }
     }
 
+    public function getRootPath(): string {
+        return $this->rootPath;
+    }
+
+    /**
+     * Read-only depth snapshot (does not claim jobs).
+     *
+     * @return array{
+     *   reachable: bool,
+     *   pending: int|null,
+     *   processing: int|null,
+     *   failed: int|null,
+     *   note: string|null,
+     *   recentFailed: list<array{id: string, type: string, error: string, failedAt: string}>
+     * }
+     */
+    public function inspect(string $channel = self::CHANNEL_REQUEST, int $recentFailedLimit = 5): array {
+        $channel = $this->assertChannel($channel);
+        $reachable = $this->detect();
+        $pending = $this->countJsonFiles($this->dir('pending', $channel));
+        $processing = $this->countJsonFiles($this->dir('processing', $channel));
+        $failed = $this->countJsonFiles($this->dir('failed', $channel));
+
+        return [
+            'reachable' => $reachable,
+            'pending' => $pending,
+            'processing' => $processing,
+            'failed' => $failed,
+            'note' => $reachable ? null : 'Spool directories missing; run a worker/init first',
+            'recentFailed' => $this->recentFailedSummaries($channel, $recentFailedLimit),
+        ];
+    }
+
     /** @deprecated Use channel-aware dir helpers; kept for older demos during migration */
     public function __get(string $prop): mixed {
         if ($prop === 'pendingDir') {
@@ -216,6 +249,53 @@ class FileQueueTransport implements QueueTransportInterface {
 
     private function dir(string $state, string $channel): string {
         return $this->rootPath . DIRECTORY_SEPARATOR . $state . '-' . $channel;
+    }
+
+    private function countJsonFiles(string $dir): int {
+        if (!is_dir($dir)) {
+            return 0;
+        }
+
+        return count($this->listJsonFiles($dir));
+    }
+
+    /**
+     * @return list<array{id: string, type: string, error: string, failedAt: string}>
+     */
+    private function recentFailedSummaries(string $channel, int $limit): array {
+        if ($limit < 1) {
+            return [];
+        }
+        $dir = $this->dir('failed', $channel);
+        if (!is_dir($dir)) {
+            return [];
+        }
+        $files = $this->listJsonFiles($dir);
+        usort($files, static fn(string $a, string $b): int => (filemtime($b) ?: 0) <=> (filemtime($a) ?: 0));
+        $out = [];
+        foreach (array_slice($files, 0, $limit) as $path) {
+            try {
+                $arr = $this->readJson($path);
+                $id = isset($arr['id']) && is_string($arr['id']) ? $arr['id'] : basename($path, '.json');
+                $type = isset($arr['type']) && is_string($arr['type']) ? $arr['type'] : '';
+                $stamps = is_array($arr['stamps'] ?? null) ? $arr['stamps'] : [];
+                $out[] = [
+                    'id' => $id,
+                    'type' => $type,
+                    'error' => isset($stamps['error']) && is_string($stamps['error']) ? $stamps['error'] : '',
+                    'failedAt' => isset($stamps['failedAt']) && is_string($stamps['failedAt']) ? $stamps['failedAt'] : '',
+                ];
+            } catch (\Throwable) {
+                $out[] = [
+                    'id' => basename($path, '.json'),
+                    'type' => '',
+                    'error' => 'unreadable failed envelope',
+                    'failedAt' => '',
+                ];
+            }
+        }
+
+        return $out;
     }
 
     private function processingPath(string $id, string $channel): string {

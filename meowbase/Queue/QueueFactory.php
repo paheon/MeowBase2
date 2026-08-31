@@ -4,12 +4,12 @@
  *
  * resolveDriverType() maps aliases (apcu -> shm). createTransport() instantiates
  * Memory, File, APCu, Memcached, Redis, or Socket transports from Config
- * Queue.driverList. createWorker() builds QueueWorker and registers
- * MailSendHandler. Container bindings expose dispatcher/receiver/worker.
+ * Queue.driverList. createWorker() builds QueueWorker and registers handlers
+ * from Queue.handler config. Container bindings expose dispatcher/receiver/worker.
  * Missing extension or invalid DSN throws - no silent fallback.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 1.0.0
+ * @version 1.1.0
  * @license MIT
  * @package Paheon\MeowBase2\Queue
  */
@@ -19,7 +19,6 @@ namespace Paheon\MeowBase2\Queue;
 
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
-use Paheon\MeowBase2\Mail\MailerFactory;
 use Paheon\MeowBase2\ProcessPool\ProcessPool;
 use Paheon\MeowBase2\Queue\Transport\ApcuQueueTransport;
 use Paheon\MeowBase2\Queue\Transport\FileQueueTransport;
@@ -133,11 +132,95 @@ class QueueFactory {
         $transport ??= self::createTransport($queueConfig);
 
         $worker = new QueueWorker($transport, $container, $logger, $handlers);
-        if ($container !== null) {
-            MailerFactory::registerQueueHandlers($worker, $container);
-        }
+        self::registerHandlersFromConfig($worker, $queueConfig, $container);
 
         return $worker;
+    }
+
+    /**
+     * Register worker handlers declared in Queue config (`handler` key).
+     *
+     * Each entry maps job type => handler class or Container service id.
+     * Optional array form: ['class' => FQCN] or ['service' => 'bindingId'].
+     *
+     * @param array<string, mixed> $queueConfig
+     */
+    public static function registerHandlersFromConfig(
+        QueueWorker $worker,
+        array $queueConfig,
+        ?ContainerInterface $container = null,
+    ): void {
+        $handlers = $queueConfig['handler'] ?? [];
+        if (!is_array($handlers) || $handlers === []) {
+            return;
+        }
+
+        if ($container === null) {
+            $helper = new self();
+            $helper->exceptionClass = InvalidArgumentException::class;
+            $helper->useException = true;
+            $helper->lastError = 'Queue handler config requires a Container to resolve handlers';
+            $helper->throwException($helper->lastError, 3);
+            return;
+        }
+
+        foreach ($handlers as $type => $spec) {
+            $type = trim((string)$type);
+            if ($type === '') {
+                continue;
+            }
+
+            $worker->registerHandler($type, self::resolveConfiguredHandler($spec, $container));
+        }
+    }
+
+    /**
+     * @return QueueEnvelopeHandlerInterface|callable(QueueEnvelope):(?array)
+     */
+    protected static function resolveConfiguredHandler(mixed $spec, ContainerInterface $container): QueueEnvelopeHandlerInterface|callable {
+        $helper = new self();
+        $helper->exceptionClass = InvalidArgumentException::class;
+        $helper->useException = true;
+
+        $serviceId = self::normalizeHandlerSpec($spec);
+        if ($serviceId === '') {
+            $helper->lastError = 'Queue handler entry must specify a class or Container service id';
+            $helper->throwException($helper->lastError, 4);
+            return static fn (): array => [];
+        }
+
+        if ($container->has($serviceId)) {
+            $handler = $container->get($serviceId);
+        } elseif (class_exists($serviceId) && method_exists($container, 'make')) {
+            /** @var callable $make */
+            $make = [$container, 'make'];
+            $handler = $make($serviceId);
+        } else {
+            $helper->lastError = "Queue handler \"{$serviceId}\" is not a Container service or class";
+            $helper->throwException($helper->lastError, 5);
+            return static fn (): array => [];
+        }
+
+        if (!$handler instanceof QueueEnvelopeHandlerInterface && !is_callable($handler)) {
+            $helper->lastError = "Queue handler \"{$serviceId}\" must implement "
+                . QueueEnvelopeHandlerInterface::class . ' or be callable';
+            $helper->throwException($helper->lastError, 6);
+            return static fn (): array => [];
+        }
+
+        return $handler;
+    }
+
+    protected static function normalizeHandlerSpec(mixed $spec): string {
+        if (is_string($spec)) {
+            return trim($spec);
+        }
+
+        if (is_array($spec)) {
+            return trim((string)($spec['class'] ?? $spec['service'] ?? ''));
+        }
+
+        return '';
     }
 
     /**

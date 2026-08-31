@@ -2,8 +2,8 @@
 /**
  * QueueCliTypeTest.php - PHPUnit tests for queue CLI --type resolution
  *
- * Covers QueueCliRunner::resolveCliDriver, apcu->shm alias, smtpQueue config default, and
- * required --type for bin/queue.php.
+ * Covers QueueCliRunner::resolveCliDriver, apcu->shm alias, config driver default, and
+ * required --type when config default disallowed.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

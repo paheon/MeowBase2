@@ -2,9 +2,9 @@
 /**
  * QueueCliRunner.php - Shared CLI for queue workers and socket broker
  *
- * Entry used by bin/queue.php and bin/smtpQueue.php. Parses getopt flags
+ * Entry used by bin/queue.php. Parses getopt flags
  * (--type, --once, --max, --sleep, --single, --workers, --workerMax, --broker).
- * Resolves driver (required unless smtpQueue allows Config default), then either
+ * Resolves driver (--type optional; falls back to Config Queue.driver), then either
  * runs SocketQueueBroker, a ProcessPool of --single children, or a single
  * QueueWorker loop. Exits with ProcessPool codes (had-work vs idle) so the pool
  * can scale.
@@ -54,9 +54,9 @@ class QueueCliRunner {
                 : ($allowConfigDriverDefault ? (string)($queueConfig['driver'] ?? '') : ''));
 
         if ($candidate === '') {
-            $runner->lastError = 'Queue CLI requires --type=file|shm|apcu|memcached|redis|socket|memory (or Config Queue.driver for smtpQueue)';
-            $runner->throwException($runner->lastError, 1);
+            $runner->lastError = 'Queue CLI requires --type=file|shm|apcu|memcached|redis|socket|memory or Config Queue.driver';
             fwrite(STDERR, $runner->lastError . PHP_EOL);
+            $runner->throwException($runner->lastError, 1);
             exit(1);
         }
 
@@ -293,12 +293,13 @@ class QueueCliRunner {
             exit(1);
         }
 
+        
         $log->sysLogContext("{$logPrefix} worker started", [
             'once' => $once,
             'max' => $maxJobs,
             'sleep' => $sleepSec,
             'driver' => $queueConfig['driver'],
-        ], Syslog::DEBUG);
+        ], SysLog::DEBUG);
 
         $processedTotal = 0;
 

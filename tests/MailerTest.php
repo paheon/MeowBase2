@@ -88,6 +88,14 @@ final class MailerTest extends TestCase {
         self::assertSame(['good@example.com' => 'Good'], $valid);
     }
 
+    public function testAddAddressFromRejectsInvalidLocalhost(): void {
+        $mailer = $this->createMailer(['exceptions' => false]);
+
+        self::assertFalse($mailer->addAddress('from', ['noreply@localhost' => 'MeowBase2']));
+        self::assertSame([], $mailer->getFrom());
+        self::assertNotSame('', $mailer->lastError);
+    }
+
     public function testAddAddressAndGetters(): void {
         $mailer = $this->createMailer();
 
@@ -225,5 +233,27 @@ final class MailerTest extends TestCase {
         self::assertSame('secret', $smtp['password']);
         self::assertSame('tls', $smtp['encryption']);
         self::assertTrue($smtp['auth']);
+    }
+
+    public function testSetConfigEnablesSmtpAuthWhenUsernameIsSet(): void {
+        $mailer = $this->createMailer([
+            'host' => 'smtp.example.com',
+            'username' => 'user@example.com',
+            'password' => 'secret',
+            'encryption' => 'tls',
+        ]);
+        $mailer->setMode(Mailer::MODE_SMTP);
+
+        self::assertTrue($mailer->getSMTP()['auth']);
+    }
+
+    public function testSetConfigAuthFalseWinsOverUsername(): void {
+        $mailer = $this->createMailer([
+            'username' => 'user@example.com',
+            'auth' => false,
+        ]);
+        $mailer->setMode(Mailer::MODE_SMTP);
+
+        self::assertFalse($mailer->getSMTP()['auth']);
     }
 }

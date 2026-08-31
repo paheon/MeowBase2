@@ -21,7 +21,7 @@
 | Model       | [zh-Hant](zh-Hant/Model.md)       | [en](en/Model.md)       | Model + `onBeforeRunModel`（不會自動 run）                                       |
 | ProcessPool | [zh-Hant](zh-Hant/ProcessPool.md) | [en](en/ProcessPool.md) | start/tick/stop；EXIT_HAD_WORK / IDLE                                       |
 | Profiler    | [zh-Hant](zh-Hant/Profiler.md)    | [en](en/Profiler.md)    | record → report；記憶體／檔案驅動                                                   |
-| Queue       | [zh-Hant](zh-Hant/Queue.md)       | [en](en/Queue.md)       | Transport + Dispatcher/Receiver/Worker；`bin/queue.php`、`bin/smtpQueue.php` |
+| Queue       | [zh-Hant](zh-Hant/Queue.md)       | [en](en/Queue.md)       | Transport + Dispatcher/Receiver/Worker；`bin/queue.php` |
 | Router      | [zh-Hant](zh-Hant/Router.md)      | [en](en/Router.md)      | Handler 鏈 → Model；快取；RouteException                                        |
 | SysLog      | [zh-Hant](zh-Hant/SysLog.md)      | [en](en/SysLog.md)      | PSR-3 + backTrace；Log/SysLog 設定注意                                          |
 | Tools       | [zh-Hant](zh-Hant/Tools.md)       | [en](en/Tools.md)       | File、Mime、Password、PHPTools、Url                                            |

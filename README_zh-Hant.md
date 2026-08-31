@@ -70,7 +70,7 @@ HTML 群組用 `Request` 與 `Response` 取代直接操作 `$_SERVER`、`header(
 
 Mail 以 PHPMailer（`Mailer`）寄信、以 Webklex PHPIMAP（`MailBox`）讀 IMAP。工廠從設定注入，讓寄收與全域狀態脫鉤、便於測試。
 
-同步寄送走 SMTP / Sendmail / mail()。開啟 `async` 時，`Mailer` 把 `mail.send` 以射後不理排進 Queue，Web 請求可立刻返回；由 CLI 或 ProcessPool worker（`bin/smtpQueue.php`）在背景投遞。應用需要讀取、解析或處理來信時使用 `MailBox` 切換帳號與資料夾。
+同步寄送走 SMTP / Sendmail / mail()。開啟 `async` 時，`Mailer` 把 `mail.send` 以射後不理排進 Queue，Web 請求可立刻返回；由 CLI 或 ProcessPool worker（`bin/queue.php`）在背景投遞。應用需要讀取、解析或處理來信時使用 `MailBox` 切換帳號與資料夾。
 
 [使用指南](docs/user-guide/zh-Hant/Mail.md)
 
@@ -102,7 +102,7 @@ Profiler 用來量測時間花在哪：在標記點 `record()`，再產出各段
 
 Queue 把傳輸、分發、處理分開，讓同一種工作形狀能在行程內或跨機器使用。每件工作都是 `QueueEnvelope`（id、type、service、payload、stamps）。傳輸包含記憶體（測試）、檔案、APCu（`shm`）、Memcached、Redis，以及 socket broker。
 
-`QueueDispatcher` 負責生產：射後不理、RPC 式 `ask` / `waitForResponse`，或非阻塞 `onResponse` + `tick()`。`QueueReceiver` 搭配 `QueueWorker` 消費、執行 handler（直接註冊或從容器解析），必要時走回應通道回覆。CLI 統一為 `bin/queue.php --type=…`；寄信用 `bin/smtpQueue.php`。可選 `apiKey` 以 AES-256-GCM 密封 envelope 的 `data`；路由用的中繼資料維持明文。
+`QueueDispatcher` 負責生產：射後不理、RPC 式 `ask` / `waitForResponse`，或非阻塞 `onResponse` + `tick()`。`QueueReceiver` 搭配 `QueueWorker` 消費、執行 handler（直接註冊或從容器解析），必要時走回應通道回覆。CLI 統一為 `bin/queue.php`（可省略 `--type` 使用 Config `Queue.driver`；透過 `MailSendHandler` 處理 `mail.send`）。可選 `apiKey` 以 AES-256-GCM 密封 envelope 的 `data`；路由用的中繼資料維持明文。
 
 [使用指南](docs/user-guide/zh-Hant/Queue.md)
 

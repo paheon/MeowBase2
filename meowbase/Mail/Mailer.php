@@ -105,8 +105,13 @@ class Mailer {
         if (isset($setting['username'])) $this->mailer->Username = $setting['username'];
         if (isset($setting['password'])) $this->mailer->Password = $setting['password'];
         if (isset($setting['encryption'])) $this->mailer->SMTPSecure = $setting['encryption'];
-        if (isset($setting['auth'])) $this->mailer->SMTPAuth = $setting['auth'];
+        if (isset($setting['auth'])) {
+            $this->mailer->SMTPAuth = (bool)$setting['auth'];
+        } elseif (!empty($setting['username'])) {
+            $this->mailer->SMTPAuth = true;
+        }
         if (isset($setting['helo'])) $this->mailer->Helo = $setting['helo'];
+        if (isset($setting['hello']) && !isset($setting['helo'])) $this->mailer->Helo = $setting['hello'];
         if (isset($setting['debug'])) $this->mailer->SMTPDebug = $setting['debug'];
         if (isset($setting['autoTLS'])) $this->mailer->SMTPAutoTLS = $setting['autoTLS'];
         if (isset($setting['timeout'])) $this->mailer->Timeout = $setting['timeout'];
@@ -202,8 +207,14 @@ class Mailer {
                 }
             } else if ($type == "from") {
                 foreach($address as $email => $name) {
-                    $this->mailer->setFrom($email, $name, true);
-                    $this->mailer->Sender = $email;
+                    if (!$this->mailer->setFrom((string)$email, (string)$name, true)) {
+                        $this->lastError = $this->mailer->ErrorInfo !== ''
+                            ? $this->mailer->ErrorInfo
+                            : "Invalid From address: $email";
+                        $this->throwException($this->lastError, 3);
+                        return false;
+                    }
+                    $this->mailer->Sender = (string)$email;
                     break;
                 }
             } else if ($type == "cc") {
@@ -555,6 +566,11 @@ class Mailer {
 
         try {
             $emailData = $this->buildEmailPayload();
+            if ($emailData['from'] === [] || $emailData['to'] === []) {
+                $this->lastError = "Cannot queue mail.send without From and To";
+                $this->throwException($this->lastError, 5);
+                return false;
+            }
             $this->dispatcher->fireAndForget(
                 self::QUEUE_TYPE_SEND,
                 'mailer',

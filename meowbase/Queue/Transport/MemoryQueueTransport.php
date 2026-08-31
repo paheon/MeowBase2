@@ -175,6 +175,50 @@ class MemoryQueueTransport implements QueueTransportInterface {
     }
 
     /**
+     * Read-only depth snapshot for the current process only.
+     *
+     * @return array{
+     *   reachable: bool,
+     *   pending: int|null,
+     *   processing: int|null,
+     *   failed: int|null,
+     *   note: string|null,
+     *   recentFailed: list<array{id: string, type: string, error: string, failedAt: string}>
+     * }
+     */
+    public function inspect(string $channel = self::CHANNEL_REQUEST, int $recentFailedLimit = 5): array {
+        $channel = $this->assertChannel($channel);
+        $pending = count($this->pending[$channel] ?? []);
+        $processing = 0;
+        foreach ($this->messages[$channel] ?? [] as $entry) {
+            if (($entry['status'] ?? '') === 'processing') {
+                $processing++;
+            }
+        }
+        $failedList = $this->failed[$channel] ?? [];
+        $recent = [];
+        if ($recentFailedLimit > 0) {
+            foreach (array_slice(array_reverse($failedList), 0, $recentFailedLimit) as $envelope) {
+                $recent[] = [
+                    'id' => $envelope->id,
+                    'type' => $envelope->type,
+                    'error' => (string)($envelope->stamps['error'] ?? ''),
+                    'failedAt' => (string)($envelope->stamps['failedAt'] ?? ''),
+                ];
+            }
+        }
+
+        return [
+            'reachable' => $this->detect(),
+            'pending' => $pending,
+            'processing' => $processing,
+            'failed' => count($failedList),
+            'note' => 'memory transport is in-process only',
+            'recentFailed' => $recent,
+        ];
+    }
+
+    /**
      * @return array{channels: array<string, array{pending: list<string>, messages: array<string, array{status: string, envelope: array<string, mixed>}>, failed: list<array<string, mixed>>}>}
      */
     public function exportState(): array {

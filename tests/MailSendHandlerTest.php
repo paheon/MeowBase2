@@ -12,11 +12,11 @@
  */
 declare(strict_types=1);
 
-use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\Mail\Mailer;
 use Paheon\MeowBase2\Mail\MailSendHandler;
 use Paheon\MeowBase2\Mail\MailerFactory;
+use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Queue\QueueDispatcher;
 use Paheon\MeowBase2\Queue\QueueEnvelope;
 use Paheon\MeowBase2\Queue\QueueFactory;
@@ -27,28 +27,14 @@ use PHPUnit\Framework\TestCase;
 
 final class MailSendHandlerTest extends TestCase {
 
-    /**
-     * @param array<string, mixed> $data
-     */
-    private function configWith(array $data): Config {
-        $config = new Config();
-        $config->data = $data;
+    private function meow(): MeowBase {
+        $container = new Container();
 
-        $initialized = new \ReflectionProperty(Config::class, 'initialized');
-        $initialized->setAccessible(true);
-        $initialized->setValue($config, true);
-
-        return $config;
+        return $container->get(MeowBase::class);
     }
 
     public function testHandleRejectsMissingEmailPayload(): void {
-        $handler = new MailSendHandler($this->configWith([
-            'Mail' => [
-                'Mailer' => [
-                    'mode' => Mailer::MODE_MAIL,
-                ],
-            ],
-        ]));
+        $handler = new MailSendHandler($this->meow());
 
         $envelope = new QueueEnvelope(
             '550e8400-e29b-41d4-a716-446655440000',
@@ -63,15 +49,7 @@ final class MailSendHandlerTest extends TestCase {
     }
 
     public function testHandleReturnsSentWhenSendFromPayloadSucceeds(): void {
-        $handler = new class($this->configWith([
-            'Mail' => [
-                'Mailer' => [
-                    'mode' => Mailer::MODE_MAIL,
-                ],
-            ],
-        ])) extends MailSendHandler {
-            public static ?array $lastPayload = null;
-
+        $handler = new class($this->meow()) extends MailSendHandler {
             protected function createMailer(): Mailer {
                 return new class(['mode' => Mailer::MODE_MAIL]) extends Mailer {
                     public function sendFromPayload(array $emailData): bool {
@@ -110,26 +88,18 @@ final class MailSendHandlerTest extends TestCase {
     }
 
     public function testMailSendEndToEndViaQueue(): void {
-        $config = $this->configWith([
-            'Mail' => [
-                'Mailer' => [
-                    'mode' => Mailer::MODE_MAIL,
-                ],
-            ],
-        ]);
+        $container = new Container();
+        $meow = $container->get(MeowBase::class);
+        $config = $meow->config;
 
         $transport = new MemoryQueueTransport();
         $transport->init();
         $dispatcher = new QueueDispatcher($transport);
 
-        $container = new Container([
-            Config::class => $config,
-        ]);
-
         $worker = QueueFactory::createWorker([], $transport, $container);
         $worker->registerHandler(
             Mailer::QUEUE_TYPE_SEND,
-            new class($config) extends MailSendHandler {
+            new class($meow) extends MailSendHandler {
                 protected function createMailer(): Mailer {
                     return new class(['mode' => Mailer::MODE_MAIL]) extends Mailer {
                         public function sendFromPayload(array $emailData): bool {

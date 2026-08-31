@@ -205,6 +205,48 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         $this->store->listPush($this->failedKey($channel), $id);
     }
 
+    /**
+     * Read-only depth snapshot (does not claim jobs).
+     * Processing depth is N/A: claims leave the pending list without a separate processing list.
+     *
+     * @return array{
+     *   reachable: bool,
+     *   pending: int|null,
+     *   processing: int|null,
+     *   failed: int|null,
+     *   note: string|null,
+     *   recentFailed: list<array{id: string, type: string, error: string, failedAt: string}>
+     * }
+     */
+    public function inspect(string $channel = self::CHANNEL_REQUEST, int $recentFailedLimit = 5): array {
+        $channel = $this->assertChannel($channel);
+        $pendingIds = $this->store->listGetAll($this->pendingKey($channel));
+        $failedIds = $this->store->listGetAll($this->failedKey($channel));
+        $recent = [];
+        if ($recentFailedLimit > 0) {
+            foreach (array_slice(array_reverse($failedIds), 0, $recentFailedLimit) as $id) {
+                $record = $this->loadRecord($channel, $id);
+                $payload = is_array($record['envelope'] ?? null) ? $record['envelope'] : [];
+                $stamps = is_array($payload['stamps'] ?? null) ? $payload['stamps'] : [];
+                $recent[] = [
+                    'id' => isset($payload['id']) && is_string($payload['id']) ? $payload['id'] : (string)$id,
+                    'type' => isset($payload['type']) && is_string($payload['type']) ? $payload['type'] : '',
+                    'error' => isset($stamps['error']) && is_string($stamps['error']) ? $stamps['error'] : '',
+                    'failedAt' => isset($stamps['failedAt']) && is_string($stamps['failedAt']) ? $stamps['failedAt'] : '',
+                ];
+            }
+        }
+
+        return [
+            'reachable' => $this->detect(),
+            'pending' => count($pendingIds),
+            'processing' => null,
+            'failed' => count($failedIds),
+            'note' => 'processing count N/A for keyed transports',
+            'recentFailed' => $recent,
+        ];
+    }
+
     protected function pendingKey(string $channel): string {
         return "{$this->prefix}:{$channel}:pending";
     }

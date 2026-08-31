@@ -14,7 +14,7 @@ The Mail component provides a robust, unified interface for both sending emails 
 - **MailBoxFactory**: Resolves the `MailBox` instance, converting flat MeowBase configuration into the nested structure expected by the Webklex client manager.
 
 **When to use:**
-- Use `Mailer` when you need to send transactional emails, newsletters, or notifications. Use its `async` mode to offload sending to a Queue worker (`MailSendHandler` is registered automatically when you create a worker via `QueueFactory`).
+- Use `Mailer` when you need to send transactional emails, newsletters, or notifications. Use its `async` mode to offload sending to a Queue worker (`mail.send` is handled by `MailSendHandler` when listed in Config `Queue.handler`).
 - Use `MailBox` when your application needs to read, parse, or process incoming emails (e.g., a support ticketing system or automated bounce handling).
 
 ## Lifecycle
@@ -31,7 +31,7 @@ Send (Mailer)                              Read (MailBox)
    [addAttachment / addEmbeddedImage]
 3a. async=false → send()  → SMTP / mail
 3b. async=true  → send()  → Queue fire-and-forget (mail.send)
-4. (CLI / worker) `MailSendHandler` via `php bin/smtpQueue.php`
+4. (CLI / worker) `MailSendHandler` via `php bin/queue.php`
    → sendFromPayload() → real SMTP send
                                                1. MailBoxFactory::createFromConfig
                                                   or $container->get(MailBox::class)
@@ -136,8 +136,8 @@ $mailer->send(); // fireAndForget mail.send — returns immediately
 ```
 
 ```bash
-# CLI worker for async mail (MailSendHandler registered automatically)
-php bin/smtpQueue.php --type=file --workers=2
+# CLI worker for async mail (MailSendHandler from Queue.handler config)
+php bin/queue.php --type=file --workers=2
 # Or omit --type to use Config Queue.driver; --single --once for batch drain
 ```
 
@@ -210,7 +210,7 @@ if ($mailbox->connect()) {
 - **Mailer**: `send()`, `setDispatcher()`, `sendFromPayload()`, `addAddress()`, `setSubject()`, `setBody()`, `addAttachment()`, `reset()`
 - **MailBox**: `connect()`, `disconnect()`, `setAccount()`, `getFolder()`, `listFolderNames()`
 - **MailSendHandler**: Queue handler for `mail.send`
-- **MailerFactory**: `createFromConfig()`, `buildMailerConfig()`, `registerQueueHandlers()`
+- **MailerFactory**: `createFromConfig()`, `buildMailerConfig()`
 - **MailBoxFactory**: `createFromConfig()`, `buildWebklexConfig()`
 
 ## Public API Reference
@@ -270,7 +270,7 @@ if ($mailbox->connect()) {
 | ---- | ------ | ----------- |
 | `method` | `static buildMailerConfig(Config $config): array` | Builds the configuration array for Mailer. |
 | `method` | `static createFromConfig(Config $config, ?QueueDispatcher $dispatcher = null): Mailer` | Creates a Mailer instance using the global Config. |
-| `method` | `static registerQueueHandlers(QueueWorker $worker, ContainerInterface $container): void` | Registers `mail.send` handler on a queue worker. |
+| `method` | `static registerQueueHandlers(QueueWorker $worker, ContainerInterface $container): void` | **Deprecated.** Register `mail.send` in Config `Queue.handler` instead. |
 | `method` | `static registerContainerBindings(Container $container): void` | Registers default Mailer bindings in the DI container. |
 | `method` | `static getDefinitionsFromContainer(): array` | Returns DI container definitions for Mailer. |
 
