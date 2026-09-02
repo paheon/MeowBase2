@@ -332,4 +332,58 @@ final class UserCtrlTest extends TestCase {
         self::assertSame(8, $writeValues[$groupID] ?? null);
     }
 
+    public function testUserRecordUsesAppKeysAndUnixDates(): void {
+        $stack = $this->createUserCtrlStack();
+        $user = $stack['user'];
+        $hash = $stack['password']->getPasswordHash('Date#Pass1');
+        $loginTs = (int) strtotime('2026-01-15 12:00:00');
+
+        $userID = $user->createUser('dater', $hash, [
+            'userName' => 'Dater',
+            'email' => 'dater@example.com',
+            'loginTime' => 0,
+        ]);
+        self::assertGreaterThanOrEqual(0, $userID);
+
+        $rec = $user->getUserByID($userID, true);
+        self::assertIsArray($rec);
+        self::assertArrayHasKey('userID', $rec);
+        self::assertArrayNotHasKey('user_id', $rec);
+        self::assertArrayNotHasKey('csvRowID', $rec);
+        self::assertSame(0, $rec['loginTime']);
+        self::assertSame(0, $rec['logoutTime']);
+        self::assertSame(0, $rec['lastActive']);
+
+        self::assertTrue($user->updateUser(['loginTime' => $loginTs], $userID));
+        $rec2 = $user->getUserByID($userID, true);
+        self::assertSame($loginTs, $rec2['loginTime'] ?? null);
+
+        $raw = $stack['user']->db->get('users', null, '*', ['user_id' => $userID]);
+        self::assertIsArray($raw);
+        self::assertSame('2026-01-15 12:00:00', $raw['login_time'] ?? null);
+    }
+
+    public function testGetMultiUserByIDSelectsByAppUserID(): void {
+        $stack = $this->createUserCtrlStack();
+        $user = $stack['user'];
+        $hash = $stack['password']->getPasswordHash('x');
+        $id1 = $user->createUser('multi_a', $hash, ['userName' => 'A']);
+        $id2 = $user->createUser('multi_b', $hash, ['userName' => 'B']);
+        $rows = $user->getMultiUserByID([$id1, $id2]);
+        self::assertCount(2, $rows);
+        $ids = array_column($rows, 'userID');
+        self::assertContains($id1, $ids);
+        self::assertContains($id2, $ids);
+    }
+
+    public function testForceLoadRestoresCachedDbEnableCache(): void {
+        $stack = $this->createUserCtrlStack();
+        $user = $stack['user'];
+        $user->db->enableCache = true;
+        $hash = $stack['password']->getPasswordHash('x');
+        $id = $user->createUser('cache_user', $hash, ['userName' => 'C']);
+        $user->getUserByID($id, true);
+        self::assertTrue($user->db->enableCache);
+    }
+
 }

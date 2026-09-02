@@ -55,15 +55,21 @@ class User {
             $this->userFields = array_merge($this->userFields, $config['userFields']);
         }
 
+        $schema = $this->schemaFromFieldMap(
+            $this->userFields,
+            ['userID', 'status'],
+            ['loginTime', 'logoutTime', 'lastActive']
+        );
+        foreach (['loginTime', 'logoutTime', 'lastActive'] as $dateField) {
+            if (isset($schema[$dateField])) {
+                $schema[$dateField]['transform'] = fn (mixed $value, array $row = []): int => $this->inboundUnixTime($value, $row);
+            }
+        }
         $this->users = $this->makeCachedDbDataSource(
             $meow,
             $db,
             $this->userTable,
-            $this->schemaFromFieldMap(
-                $this->userFields,
-                ['userID', 'status'],
-                ['loginTime', 'logoutTime', 'lastActive']
-            )
+            $schema
         );
     }
 
@@ -75,52 +81,6 @@ class User {
         // Records are managed by UserManager.
     }
 
-    protected function normUserRec(array $record, bool $load = true): array {
-        $newRecord = [];
-        $intFields = ['userID', 'status'];
-        $dateFields = ['loginTime', 'logoutTime', 'lastActive'];
-
-        if ($load) {
-            foreach ($record as $fieldName => $value) {
-                $key = array_search($fieldName, $this->userFields, true);
-                if ($key !== false) {
-                    if (in_array($key, $intFields, true)) {
-                        $newRecord[$key] = ($value === '' || $value === null)
-                            ? (int)($record['csvRowID'] ?? 0)
-                            : (int)$value;
-                    } elseif (in_array($key, $dateFields, true)) {
-                        $newRecord[$key] = ($value === '0000-00-00 00:00:00' || $value === '' || $value === null)
-                            ? 0
-                            : (int)strtotime((string)$value);
-                    } else {
-                        $newRecord[$key] = $value;
-                    }
-                } else {
-                    $newRecord[$fieldName] = $value;
-                }
-            }
-            if (!isset($newRecord['userID']) && isset($record['csvRowID'])) {
-                $newRecord['userID'] = (int)$record['csvRowID'];
-            }
-        } else {
-            foreach ($record as $fieldName => $value) {
-                if (isset($this->userFields[$fieldName])) {
-                    if (in_array($fieldName, $dateFields, true)) {
-                        $newRecord[$this->userFields[$fieldName]] = empty($value)
-                            ? '0000-00-00 00:00:00'
-                            : date('Y-m-d H:i:s', (int)$value);
-                    } else {
-                        $newRecord[$this->userFields[$fieldName]] = $value;
-                    }
-                } else {
-                    $newRecord[$fieldName] = $value;
-                }
-            }
-        }
-
-        return $newRecord;
-    }
-
     public function getUserByID(int $userID, bool $forceLoad = false, bool $checkExists = false): ?array {
         $this->lastError = '';
 
@@ -130,50 +90,26 @@ class User {
             return null;
         }
 
-        $userIDField = $this->getUserField('userID', 'user_id');
-        $result = $this->withCacheBypass($forceLoad, fn () => $this->db->get(
-            $this->userTable,
-            null,
-            '*',
-            [$userIDField => $userID]
-        ));
-
+        $result = $this->withCacheBypass($forceLoad, fn () => $this->users->get(null, ['userID' => $userID]));
         if (!$result) {
             $this->lastError = 'User ID not found';
             $this->throwException($this->lastError, 2);
             return null;
         }
-        $result = is_array($result) ? $result : []; // If result is not an array, return an empty array
-
-        return $this->normUserRec($result);
+        return $result;
     }
 
     public function getMultiUserByID(array $userID = [], bool $forceLoad = false): ?array {
         $this->lastError = '';
 
-        $userIDField = $this->getUserField('userID', 'user_id');
-        $criteria = $userID === [] ? null : [$userIDField => $userID];
-        $userRecList = [];
-        $self = $this;
-
-        $rows = $this->withCacheBypass($forceLoad, fn () => $this->db->select(
-            $this->userTable,
-            null,
-            '*',
-            $criteria,
-            static function (array $data) use (&$userRecList, $self): array {
-                $userRecList[] = $self->normUserRec($data);
-                return $data;
-            }
-        ));
-
-        if ($rows === null || $userRecList === []) {
+        $where = $userID === [] ? null : ['userID' => $userID];
+        $rows = $this->withCacheBypass($forceLoad, fn () => $this->users->select(null, $where));
+        if ($rows === []) {
             $this->lastError = 'User ID not found';
             $this->throwException($this->lastError, 2);
             return [];
         }
-
-        return $userRecList;
+        return $rows;
     }
 
     public function getUserByLoginName(string $loginName, bool $forceLoad = false): ?array {
@@ -185,23 +121,13 @@ class User {
             return null;
         }
 
-        $loginNameField = $this->getUserField('loginName', 'login_name');
-        $result = $this->withCacheBypass($forceLoad, fn () => $this->db->get(
-            $this->userTable,
-            null,
-            '*',
-            [$loginNameField => $loginName]
-        ));
-
+        $result = $this->withCacheBypass($forceLoad, fn () => $this->users->get(null, ['loginName' => $loginName]));
         if (!$result) {
             $this->lastError = 'Login name not found';
             $this->throwException($this->lastError, 4);
             return null;
         }
-
-        $result = is_array($result) ? $result : []; // If result is not an array, return an empty array`
-
-        return $this->normUserRec($result);
+        return $result;
     }
 
     public function createUser(string $loginName, string $passwordHash, array $fieldList = []): int {
@@ -213,35 +139,26 @@ class User {
             return -3;
         }
 
-        $loginNameField = $this->getUserField('loginName', 'login_name');
-        if ($this->db->has($this->userTable, null, [$loginNameField => $loginName])) {
+        if ($this->users->has(['loginName' => $loginName])) {
             $this->lastError = 'Login name already exists';
             $this->throwException($this->lastError, 4);
             return -4;
         }
 
-        $passwordField = $this->getUserField('password');
-        $userIDField = $this->getUserField('userID', 'user_id');
-
-        $newUser = [
-            $loginNameField => $loginName,
-            $passwordField => $passwordHash,
-        ];
-        $recordList = [];
-        foreach ($fieldList as $key => $value) {
-            $recordList[$this->getUserField((string)$key)] = $value;
-        }
-        $newUserRec = $this->normUserRec(array_merge($recordList, $newUser), false);
-
-        $rowInsert = 0;
-        $this->db->insert($this->userTable, $newUserRec, null, $rowInsert);
-        if ($rowInsert === 0) {
+        $payload = array_merge($fieldList, [
+            'loginName' => $loginName,
+            'password' => $passwordHash,
+        ]);
+        $payload = $this->applyOutboundDates($payload, ['loginTime', 'logoutTime', 'lastActive']);
+        if ($this->users->insert($payload) === false) {
             $this->lastError = 'Failed to create user record';
+            $this->appendDataSourceError($this->users);
             $this->appendDbError();
             $this->throwException($this->lastError, 5);
             return -5;
         }
 
+        $loginNameField = $this->getUserField('loginName', 'login_name');
         $userIDField = $this->getUserField('userID', 'user_id');
         $rec = $this->db->get($this->userTable, null, '*', [$loginNameField => $loginName]);
         if (!$rec) {
@@ -249,18 +166,15 @@ class User {
             $this->throwException($this->lastError, 6);
             return -6;
         }
-
         $userID = $this->resolveRecordPrimaryKey($rec, $userIDField);
         if ($userID < 0) {
             $this->lastError = 'Failed to get new user record';
             $this->throwException($this->lastError, 6);
             return -6;
         }
-
         if (!array_key_exists($userIDField, $rec) || $rec[$userIDField] === '' || $rec[$userIDField] === null) {
             $this->syncPrimaryKeyAfterInsert($this->userTable, $userIDField, $userID);
         }
-
         return $userID;
     }
 
@@ -281,18 +195,15 @@ class User {
             return false;
         }
 
-        $userIDField = $this->getUserField('userID', 'user_id');
-        $updateRec = $this->normUserRec($fieldList, false);
-
-        $rowUpdate = 0;
-        $this->db->update($this->userTable, $updateRec, [$userIDField => $userID], $rowUpdate);
-        if ($rowUpdate === 0) {
+        $payload = $this->applyOutboundDates($fieldList, ['loginTime', 'logoutTime', 'lastActive']);
+        $n = $this->users->update($payload, ['userID' => $userID]);
+        if ($n === 0) {
             $this->lastError = 'Failed to update user record';
+            $this->appendDataSourceError($this->users);
             $this->appendDbError();
             $this->throwException($this->lastError, 7);
             return false;
         }
-
         return true;
     }
 
@@ -309,11 +220,10 @@ class User {
             return false;
         }
 
-        $userIDField = $this->getUserField('userID', 'user_id');
-        $rowDelete = 0;
-        $this->db->delete($this->userTable, [$userIDField => $userID], $rowDelete);
-        if ($rowDelete === 0) {
+        $n = $this->users->delete(['userID' => $userID]);
+        if ($n === 0) {
             $this->lastError = 'Failed to delete user record';
+            $this->appendDataSourceError($this->users);
             $this->appendDbError();
             $this->throwException($this->lastError, 9);
             return false;
