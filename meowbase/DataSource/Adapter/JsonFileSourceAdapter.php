@@ -99,7 +99,8 @@ class JsonFileSourceAdapter implements SourceAdapterInterface {
     }
 
     protected function save(ArraySourceAdapter $inner): bool {
-        $json = json_encode($inner->allRows(), JSON_UNESCAPED_UNICODE);
+        $rows = array_map(fn(array $row): object => (object) $row, $inner->allRows());
+        $json = json_encode($rows, JSON_UNESCAPED_UNICODE);
         if ($json === false) {
             $this->lastError = 'JsonFileSourceAdapter: cannot encode JSON: ' . $this->path;
             $this->throwException($this->lastError);

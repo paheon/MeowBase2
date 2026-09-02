@@ -69,6 +69,38 @@ final class JsonFileSourceAdapterTest extends TestCase {
         }
     }
 
+    public function testEmptyObjectRowRoundTrip(): void {
+        $path = $this->tempJsonPath();
+        try {
+            $db = new JsonFileSourceAdapter($path);
+            self::assertTrue($db->insert([]));
+            self::assertSame('[{}]', file_get_contents($path));
+            $again = new JsonFileSourceAdapter($path);
+            self::assertSame('', $again->lastError);
+            self::assertSame([[]], $again->select());
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    public function testNumericPropertyRowRoundTrip(): void {
+        $path = $this->tempJsonPath();
+        try {
+            $db = new JsonFileSourceAdapter($path);
+            self::assertTrue($db->insert(['0' => 'a']));
+            self::assertSame('[{"0":"a"}]', file_get_contents($path));
+            $again = new JsonFileSourceAdapter($path);
+            self::assertSame('', $again->lastError);
+            self::assertSame([['0' => 'a']], $again->select());
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
     public function testWritesUnescapedUnicode(): void {
         $path = $this->tempJsonPath();
         try {
