@@ -35,7 +35,7 @@ class ArraySourceAdapter implements SourceAdapterInterface {
 
     public static function fromSerialized(string $payload): self {
         $adapter = new self([]);
-        $data = @unserialize($payload);
+        $data = @unserialize($payload, ['allowed_classes' => false]);
         if (!$adapter->isRowList($data)) {
             $adapter->lastError = 'ArraySourceAdapter: invalid serialized payload';
             $adapter->throwException($adapter->lastError);
