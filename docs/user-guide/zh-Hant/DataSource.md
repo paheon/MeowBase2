@@ -57,7 +57,7 @@ Array  CachedDB     JsonFile       Api
 
 空 schema 代表恆等對應（保留所有來源鍵）。非空 schema 是嚴格的：讀取時丟棄未列出的來源鍵；寫入時丟棄未列出的應用鍵。
 
-預設 `skipInvalid = true`：無效讀取列會被略過、寫入 SysLog，並把 `lastError` 設成最後一次略過原因。設 `skipInvalid = false` 則中止（`select` → `[]`，`get` → `null`）。設 `useException = true` 會以相同的 `lastError` 訊息丟出例外。
+預設 `skipInvalid = true`：無效讀取列會被略過、寫入 SysLog，並設定 `lastError`——即使 `useException = true` 亦然。設 `skipInvalid = false` 則中止讀取（`select` → `[]`，`get` → `null`）；若 `useException = true`，該中止會丟例外。
 
 ## 使用說明 (Usage)
 
@@ -193,9 +193,9 @@ $rows = $ds->select(null, ['title[~]' => '%report%']);
 | `bool` | `$skipInvalid` | 略過無效讀取列（預設 `true`）。可寫。 |
 | `array` | `$schema` | 應用欄位 schema。可寫。 |
 | `string` | `$lastError` | 最後錯誤（ErrorCtrl，經 PropertyCtrl）。 |
-| `bool` | `$useException` | 為 `true` 時失敗會丟例外。 |
+| `bool` | `$useException` | 為 `true` 時 DataSource `fail()` 會丟例外；不覆寫 `skipInvalid`。 |
 
-`denyWrite` 包含 `meow` 與 `adapter`。Adapter I/O 失敗時，DataSource 會複製 `adapter->lastError`（adapter 的 SysLog 由各 adapter 自行決定）。`skipInvalid` 為真時，DataSource 會對每一筆被略過的無效讀取列 SysLog：`__METHOD__ . " - " . $message`。
+`denyWrite` 包含 `meow` 與 `adapter`。`useException = true` 時，DataSource `fail()` 會丟例外（錯誤 `$where`／`$columns`、唯讀寫入、空讀取時 adapter 的 `lastError`、insert adapter 失敗）。Adapter `update()`／`delete()` 回傳 `0` 時只複製 `lastError`，不丟例外。`skipInvalid` 為真時，DataSource 會對每一筆被略過的無效讀取列 SysLog：`__METHOD__ . " - " . $message`。
 
 唯讀 adapter：`insert`／`update`／`delete` 把 `lastError` 設為 `DataSource: adapter is read-only`，回傳 `false`／`0`，且不呼叫 adapter。
 

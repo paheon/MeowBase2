@@ -57,7 +57,7 @@ map → type → validate → transform → calc → project $columns
 
 Empty schema means identity mapping (keep all source keys). A non-empty schema is strict: unlisted source keys are dropped on read; unlisted app keys are dropped on write.
 
-Default `skipInvalid = true`: invalid read rows are skipped, SysLog’d, and `lastError` is set to the last skip reason. Set `skipInvalid = false` to abort (`select` → `[]`, `get` → `null`). Set `useException = true` to throw with the same `lastError` message.
+Default `skipInvalid = true`: invalid read rows are skipped, SysLog’d, and `lastError` is set — even when `useException = true`. Set `skipInvalid = false` to abort the read (`select` → `[]`, `get` → `null`); with `useException = true`, that abort throws.
 
 ## Usage
 
@@ -193,9 +193,9 @@ If `$where` names a calc-only field, or `$where` / `$columns` names a field not 
 | `bool` | `$skipInvalid` | Skip invalid read rows (default `true`). Writable. |
 | `array` | `$schema` | App-field schema. Writable. |
 | `string` | `$lastError` | Last error (ErrorCtrl via PropertyCtrl). |
-| `bool` | `$useException` | Throw on failure when `true`. |
+| `bool` | `$useException` | Throw on DataSource `fail()` when `true`; does not override `skipInvalid`. |
 
-`denyWrite` includes `meow` and `adapter`. On adapter I/O failure, DataSource copies `adapter->lastError` (adapter SysLog is adapter-specific). DataSource SysLogs each skipped invalid read row when `skipInvalid` is true: `__METHOD__ . " - " . $message`.
+`denyWrite` includes `meow` and `adapter`. With `useException = true`, DataSource `fail()` throws (bad `$where`/`$columns`, read-only writes, empty-read adapter `lastError`, insert adapter failure). Adapter `update()`/`delete()` returning `0` copy `lastError` but do not throw. DataSource SysLogs each skipped invalid read row when `skipInvalid` is true: `__METHOD__ . " - " . $message`.
 
 Read-only adapters: `insert` / `update` / `delete` set `lastError` to `DataSource: adapter is read-only` and return `false` / `0` without calling the adapter.
 
