@@ -14,6 +14,8 @@
 namespace Paheon\MeowBase2\UserCtrl;
 
 use Paheon\MeowBase2\CachedDB\CachedDBInterface;
+use Paheon\MeowBase2\DataSource\DataSource;
+use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\UserCtrl\UserCtrlTrait;
 
 class UserPerm {
@@ -37,11 +39,15 @@ class UserPerm {
         'value' => 'value',
     ];
 
-    public function __construct(CachedDBInterface $db, array $config = [], ?CachedDBInterface $groupPermDb = null) {
+    protected DataSource $userPerms;
+    protected DataSource $groupPerms;
+
+    public function __construct(MeowBase $meow, CachedDBInterface $db, array $config = [], ?CachedDBInterface $groupPermDb = null) {
         $this->db = $db;
         $this->groupPermDb = $groupPermDb ?? $db;
         $this->denyWrite = array_merge($this->denyWrite, [
             'db', 'groupPermDb', 'userPermTable', 'userGroupPermTable', 'userPermFields', 'userGroupPermFields',
+            'userPerms', 'groupPerms',
         ]);
 
         if (isset($config['userPermTable'])) {
@@ -56,6 +62,19 @@ class UserPerm {
         if (isset($config['userGroupPermFields']) && is_array($config['userGroupPermFields'])) {
             $this->userGroupPermFields = array_merge($this->userGroupPermFields, $config['userGroupPermFields']);
         }
+
+        $this->userPerms = $this->makeCachedDbDataSource(
+            $meow,
+            $this->db,
+            $this->userPermTable,
+            $this->schemaFromFieldMap($this->userPermFields, ['userID', 'value'])
+        );
+        $this->groupPerms = $this->makeCachedDbDataSource(
+            $meow,
+            $this->groupPermDb,
+            $this->userGroupPermTable,
+            $this->schemaFromFieldMap($this->userGroupPermFields, ['groupID', 'value'])
+        );
     }
 
     public function getUserPermField(string $fieldName, ?string $default = null): string {

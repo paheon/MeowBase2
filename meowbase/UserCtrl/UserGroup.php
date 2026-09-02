@@ -13,6 +13,8 @@
 namespace Paheon\MeowBase2\UserCtrl;
 
 use Paheon\MeowBase2\CachedDB\CachedDBInterface;
+use Paheon\MeowBase2\DataSource\DataSource;
+use Paheon\MeowBase2\MeowBase;
 
 class UserGroup {
 
@@ -32,11 +34,15 @@ class UserGroup {
         'groupID' => 'group_id',
     ];
 
-    public function __construct(CachedDBInterface $db, array $config = [], ?CachedDBInterface $linkDb = null) {
+    protected DataSource $groups;
+    protected DataSource $groupLinks;
+
+    public function __construct(MeowBase $meow, CachedDBInterface $db, array $config = [], ?CachedDBInterface $linkDb = null) {
         $this->db = $db;
         $this->linkDb = $linkDb ?? $db;
         $this->denyWrite = array_merge($this->denyWrite, [
             'db', 'linkDb', 'userGroupFields', 'userGroupTable', 'userGroupLinkTable', 'userGroupLinkFields',
+            'groups', 'groupLinks',
         ]);
 
         if (isset($config['userGroupTable'])) {
@@ -51,6 +57,19 @@ class UserGroup {
         if (isset($config['userGroupLinkFields']) && is_array($config['userGroupLinkFields'])) {
             $this->userGroupLinkFields = array_merge($this->userGroupLinkFields, $config['userGroupLinkFields']);
         }
+
+        $this->groups = $this->makeCachedDbDataSource(
+            $meow,
+            $this->db,
+            $this->userGroupTable,
+            $this->schemaFromFieldMap($this->userGroupFields, ['groupID'])
+        );
+        $this->groupLinks = $this->makeCachedDbDataSource(
+            $meow,
+            $this->linkDb,
+            $this->userGroupLinkTable,
+            $this->schemaFromFieldMap($this->userGroupLinkFields, ['userID', 'groupID'])
+        );
     }
 
     public function getUserGroupField(string $fieldName, ?string $default = null): string {

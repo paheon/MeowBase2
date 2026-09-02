@@ -16,6 +16,9 @@ use Paheon\MeowBase2\Cache\Cache;
 use Paheon\MeowBase2\Cache\CacheFactory;
 use Paheon\MeowBase2\CachedDB\CachedDBFactory;
 use Paheon\MeowBase2\CachedDB\CachedDBInterface;
+use Paheon\MeowBase2\Config;
+use Paheon\MeowBase2\Container;
+use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\SysLog\SysLog;
 use Paheon\MeowBase2\Tools\Password;
 use Paheon\MeowBase2\UserCtrl\User;
@@ -79,6 +82,11 @@ final class UserCtrlTest extends TestCase {
         ], CacheFactory::create($this->arrayCacheConfig()), new SysLog(sys_get_temp_dir(), SysLog::DEBUG));
     }
 
+    private function meow(): MeowBase {
+        $container = new Container();
+        return new MeowBase($container, $container->get(Config::class), [], false);
+    }
+
     /**
      * @param list<string>|null $reusePaths
      * @return array{
@@ -131,9 +139,10 @@ final class UserCtrlTest extends TestCase {
             'password' => ['type' => UserManager::PASSWORD_ENCRYPTED],
         ];
 
-        $user = new User($userDb, $config);
-        $group = new UserGroup($groupDb, $config, $linkDb);
-        $perm = new UserPerm($permDb, $config, $groupPermDb);
+        $meow = $this->meow();
+        $user = new User($meow, $userDb, $config);
+        $group = new UserGroup($meow, $groupDb, $config, $linkDb);
+        $perm = new UserPerm($meow, $permDb, $config, $groupPermDb);
         $manager = new UserManager($user, $config, $password, $group, $perm);
 
         return compact('user', 'group', 'perm', 'manager', 'password', 'paths');

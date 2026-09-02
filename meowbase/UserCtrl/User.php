@@ -14,6 +14,8 @@
 namespace Paheon\MeowBase2\UserCtrl;
 
 use Paheon\MeowBase2\CachedDB\CachedDBInterface;
+use Paheon\MeowBase2\DataSource\DataSource;
+use Paheon\MeowBase2\MeowBase;
 
 class User {
 
@@ -40,9 +42,11 @@ class User {
         'sessionID' => 'session_id',
     ];
 
-    public function __construct(CachedDBInterface $db, array $config = []) {
+    protected DataSource $users;
+
+    public function __construct(MeowBase $meow, CachedDBInterface $db, array $config = []) {
         $this->db = $db;
-        $this->denyWrite = array_merge($this->denyWrite, ['db', 'userTable', 'userFields']);
+        $this->denyWrite = array_merge($this->denyWrite, ['db', 'userTable', 'userFields', 'users']);
 
         if (isset($config['userTable'])) {
             $this->userTable = (string)$config['userTable'];
@@ -50,6 +54,17 @@ class User {
         if (isset($config['userFields']) && is_array($config['userFields'])) {
             $this->userFields = array_merge($this->userFields, $config['userFields']);
         }
+
+        $this->users = $this->makeCachedDbDataSource(
+            $meow,
+            $db,
+            $this->userTable,
+            $this->schemaFromFieldMap(
+                $this->userFields,
+                ['userID', 'status'],
+                ['loginTime', 'logoutTime', 'lastActive']
+            )
+        );
     }
 
     public function getUserField(string $fieldName, ?string $default = null): string {
