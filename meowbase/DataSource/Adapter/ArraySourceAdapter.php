@@ -56,6 +56,13 @@ class ArraySourceAdapter implements SourceAdapterInterface {
         return self::fromSerialized($payload);
     }
 
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function allRows(): array {
+        return $this->rows;
+    }
+
     public function canWrite(): bool {
         return true;
     }
