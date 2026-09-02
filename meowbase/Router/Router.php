@@ -14,6 +14,7 @@
  */
 namespace Paheon\MeowBase2\Router;
 
+use Paheon\MeowBase2\Cache\Cache;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\Router\RouteException;
@@ -70,8 +71,13 @@ class Router {
         // Check cache enable //
         if (!$this->cacheEnable) {
             $lastError = "Router cache disabled!";
-            $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::DEBUG);
+            $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::DEBUG);
             return null;
+        }
+
+        // Lazy-init cache (same as MeowBase::clearAllCache) //
+        if ($this->meow->cache === null) {
+            $this->meow->cache = $this->meow->container->get(Cache::class);
         }
 
         // Cache hit? //
@@ -89,24 +95,24 @@ class Router {
                     $controller = new $modelClass($this->meow);
                     if (!$controller instanceof Controller) {
                         $lastError = "Cannot create controller from class '$modelClass'!";
-                        $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::WARNING);
-                        $this->meow->throwException($this->lastError, 2);
+                        $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
+                        $this->meow->throwException($lastError, 2);
                         return null;
                     } 
 
                 } else {
                     $lastError = "Controller class '$modelClass' not found!";
-                    $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::WARNING);
-                    $this->meow->throwException($this->lastError, 1);
+                    $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
+                    $this->meow->throwException($lastError, 1);
                 }
             } else {
                 $lastError = "Invalid cache data detected!";
-                $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::WARNING);
-                $this->meow->throwException($this->lastError, 3);
+                $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
+                $this->meow->throwException($lastError, 3);
             }
         } else {
             $lastError = "Router cache miss!";
-            $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::DEBUG);
+            $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::DEBUG);
         }
         return $controller;
     }
@@ -116,8 +122,13 @@ class Router {
         
         if (!$this->cacheEnable) {
             $lastError = "Router cache disabled!";
-            $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::DEBUG);
+            $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::DEBUG);
             return null;
+        }
+
+        // Lazy-init cache (same as MeowBase::clearAllCache) //
+        if ($this->meow->cache === null) {
+            $this->meow->cache = $this->meow->container->get(Cache::class);
         }
 
         // Get controller class name //
@@ -129,8 +140,8 @@ class Router {
             $className = $controller;
         } else {
             $lastError = "Invalid controller detected!";
-            $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::WARNING);
-            $this->meow->throwException($this->lastError, 4);
+            $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
+            $this->meow->throwException($lastError, 4);
             return null;
         }
 
@@ -147,8 +158,8 @@ class Router {
         // Save data to cache //
         if (!$this->meow->cache->save()) {
             $lastError = "Failed to save data to cache!";
-            $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::WARNING);
-            $this->meow->throwException($this->lastError, 5);
+            $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
+            $this->meow->throwException($lastError, 5);
             return false;
         }
         return true;

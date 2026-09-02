@@ -70,6 +70,8 @@ require __DIR__ . '/vendor/autoload.php';
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\Cache\Cache;
+use Paheon\MeowBase2\Cache\CacheFactory;
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\Router\RouteHandler;
@@ -78,6 +80,8 @@ $container = new Container();
 $config = $container->get(Config::class);
 $meow = new MeowBase($container, $config); // webAccess defaults to true when not CLI
 $container->set(MeowBase::class, $meow);
+CacheFactory::registerContainerBindings($container);
+$meow->cache = $container->get(Cache::class);
 
 final class HomeController extends Controller {
     public function run(): Response {

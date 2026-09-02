@@ -99,4 +99,39 @@ final class MeowBaseTest extends TestCase {
         self::assertTrue($sawController);
         self::assertInstanceOf(MeowBaseRunTestController::class, $meow->controller);
     }
+
+    public function testRunLazyInitsCacheWhenNullAndEnabled(): void {
+        $_SERVER['REQUEST_SCHEME'] = 'http';
+        $_SERVER['HTTP_HOST'] = 'localhost';
+        $_SERVER['SERVER_PORT'] = '80';
+        $_SERVER['REQUEST_URI'] = '/run-cache-null';
+        $_SERVER['QUERY_STRING'] = '';
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+        $container = new Container();
+        $meow = new MeowBase($container, $container->get(Config::class), [], true);
+        self::assertNull($meow->cache);
+        self::assertTrue($meow->router->cacheEnable);
+
+        $meow->router->registerRouteHandler(
+            new ExactRouteHandler($meow, '/run-cache-null', MeowBaseRunTestController::class, 'GET')
+        );
+
+        $meow->registerEvent('onBeforeResponse', static function (array $payload): void {
+            $ref = new ReflectionProperty($payload['caller'], 'response');
+            $ref->setAccessible(true);
+            $ref->setValue($payload['caller'], null);
+        });
+
+        $level = ob_get_level();
+        ob_start();
+        $meow->run();
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+
+        self::assertInstanceOf(Cache::class, $meow->cache);
+        self::assertInstanceOf(MeowBaseRunTestController::class, $meow->controller);
+    }
 }

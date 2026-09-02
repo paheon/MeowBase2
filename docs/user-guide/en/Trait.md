@@ -40,7 +40,7 @@ class MyThing {
 | Unhook | `unregisterEvent($event, $id)` | Remove one handler; `$id = 0` removes all for that event |
 | Fail | `throwException` | Throws only when `$useException` is true; else no-op (caller usually set `$lastError` first) |
 
-Framework hosts (e.g. `MeowBase`) use `EventList` for lifecycle names like `onBeforeRunModel` — see [Core](Core.md).
+Framework hosts (e.g. `MeowBase`) use `EventList` for lifecycle names like `onBeforeController` — see [Core](Core.md).
 
 ## Usage
 
@@ -98,18 +98,18 @@ $host->doSomething();
 $host->unregisterEvent('demo.event', $id);
 ```
 
-### 3. EventList like `onBeforeRunModel` (MeowBase)
+### 3. EventList like `onBeforeController` (MeowBase)
 
-`MeowBase::run()` triggers `onBeforeRunModel` but does **not** call `$model->run()` itself (commented). Wire it:
+`MeowBase::run()` triggers `onBeforeController`, then calls `$controller->run()` itself. Hook for side effects:
 
 ```php
 use Paheon\MeowBase2\MeowBase;
 
 /** @var MeowBase $meow */
-$meow->registerEvent('onBeforeRunModel', static function (array $payload): void {
+$meow->registerEvent('onBeforeController', static function (array $payload): void {
     /** @var MeowBase $host */
     $host = $payload['caller']; // EventList always passes [event, caller, handlerID] + args
-    $host->model?->run();
+    // optional: auth / logging before controller->run()
 });
 
 $meow->run();

@@ -3,10 +3,10 @@
  * index.php - MeowBase2 web front controller
  *
  * Browser entry point for a MeowBase2 application. It loads Composer autoload,
- * constructs the PHP-DI Container, resolves MeowBase, and calls run() so routing
- * events fire. MeowBase::run() does not execute the matched Model or send Response
- * automatically - the application (or an event such as onBeforeRunModel /
- * onBeforeResponse) must do that. CLI scripts should not use this file.
+ * constructs the PHP-DI Container, resolves MeowBase, assigns Cache, and calls
+ * run() so routing resolves a Controller, controller->run() executes, and
+ * response->send() delivers output (events: onBefore/After Routing, Controller,
+ * Response). CLI scripts should not use this file.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0

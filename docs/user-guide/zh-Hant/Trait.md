@@ -40,7 +40,7 @@ class MyThing {
 | 卸載 | `unregisterEvent($event, $id)` | 移除單一 handler；`$id = 0` 移除該事件全部 |
 | 失敗 | `throwException` | 僅在 `$useException` 為 true 時拋出；否則為 no-op（呼叫端通常先設 `$lastError`） |
 
-框架宿主（例如 `MeowBase`）用 `EventList` 觸發如 `onBeforeRunModel` 的生命週期名稱——見 [Core](Core.md)。
+框架宿主（例如 `MeowBase`）用 `EventList` 觸發如 `onBeforeController` 的生命週期名稱——見 [Core](Core.md)。
 
 ## 使用說明 (Usage)
 
@@ -98,18 +98,18 @@ $host->doSomething();
 $host->unregisterEvent('demo.event', $id);
 ```
 
-### 3. 類似 `onBeforeRunModel` 的 EventList（MeowBase）
+### 3. 類似 `onBeforeController` 的 EventList（MeowBase）
 
-`MeowBase::run()` 會觸發 `onBeforeRunModel`，但**不會**自行呼叫 `$model->run()`（該行已註解）。請自行掛線：
+`MeowBase::run()` 會觸發 `onBeforeController`，然後自行呼叫 `$controller->run()`。可用來掛副作用：
 
 ```php
 use Paheon\MeowBase2\MeowBase;
 
 /** @var MeowBase $meow */
-$meow->registerEvent('onBeforeRunModel', static function (array $payload): void {
+$meow->registerEvent('onBeforeController', static function (array $payload): void {
     /** @var MeowBase $host */
     $host = $payload['caller']; // EventList 一律傳入 [event, caller, handlerID] + args
-    $host->model?->run();
+    // 可選：在 controller->run() 前做驗證／記錄
 });
 
 $meow->run();

@@ -18,7 +18,7 @@
 
 ## 生命週期概覽 (Lifecycle)
 
-當 `webAccess` 為 true 時，HTTP 物件在建構期建立；實際送出則在 `MeowBase::run()`（或由你的 Model）完成。
+當 `webAccess` 為 true 時，HTTP 物件在建構期建立；實際送出則在 `MeowBase::run()` 完成。
 
 ```text
 Bootstrap (webAccess = true)
@@ -29,23 +29,23 @@ Bootstrap (webAccess = true)
 
 MeowBase::run()
 ───────────────
-4. onBeforeRouting → route → Model
-5. onBeforeRunModel → (應用) model->run()
+4. onBeforeRouting → loadControllerFromCache / route → Controller
+5. onAfterRouting
+6. onBeforeController → controller->run()
       └─ 設定 response->content / headers / statusCode
-      └─ （可選）response->send()
-6. onBeforeResponse
-      // $this->response->send();   ← 已註解 — 若 Model 未 send，在此串接
-7. onAfterProcessResponse
+7. onAfterController
+8. onBeforeResponse → response->send()
+9. onAfterResponse
 ```
 
 | 步驟 | 誰做 | 做什麼 |
 |------|------|--------|
 | 建立 Request | `MeowBase` 建構子 | 將 Method、Host、Uri、Query、Remote-Ip 標準化進 `info` |
 | 建立 Response | `MeowBase` 建構子 | 從 `MeowBase` 設定載入預設標頭；依輸出類型設 `contentType` |
-| 讀取輸入 | Model / RouteHandler | `info['Method']`、`getPath()`、`getURL()`、`getQuery()` |
-| 組裝輸出 | Model | 設定 `content`、`statusCode`、`header`，或建立 typed `Response` |
-| 送出 | Model **或** `onBeforeResponse` | 呼叫 `response->send()` — 框架內呼叫**已註解** |
-| 之後 | `onAfterProcessResponse` | 計量 / 清理 |
+| 讀取輸入 | Controller / RouteHandler | `info['Method']`、`getPath()`、`getURL()`、`getQuery()` |
+| 組裝輸出 | `Controller::run()` | 設定 `content`、`statusCode`、`header`，或回傳 typed `Response` |
+| 送出 | `MeowBase::run()` | 在 `onBeforeResponse` 之後呼叫 `response->send()` |
+| 之後 | `onAfterResponse` | 計量 / 清理 |
 
 CLI 且 `webAccess = false` 時：`$meow->request` 與 `$meow->response` 為 `null`。測試可傳 `webAccess: true`，或獨立使用 `new Request()` / `new Response($meow, …)`。
 
@@ -65,16 +65,14 @@ $response->content = "Hello World";
 $response->send();
 ```
 
-框架不會自動 `send()` 時，建議這樣串接（見 [Core](Core.md) / [Model](Model.md)）：
+可在 controller／response 前後掛鉤（見 [Core](Core.md)）：
 
 ```php
-$meow->registerEvent('onBeforeRunModel', static function (MeowBase $meow): void {
-    $meow->model?->run(); // model 內可自行 response->send()
+$meow->registerEvent('onBeforeController', static function (MeowBase $meow): void {
+    // 可選：在 controller->run() 前做驗證／記錄
 });
 $meow->registerEvent('onBeforeResponse', static function (MeowBase $meow): void {
-    if ($meow->response !== null && !$meow->response->sendOut) {
-        $meow->response->send();
-    }
+    // 可選：在 MeowBase 呼叫 response->send() 前調整標頭
 });
 ```
 
@@ -141,25 +139,24 @@ $response->send();
 
 > **備註：** `TYPE_JSON` 原樣輸出內容（適合已編碼字串）；`TYPE_JSON_ENCODE` 會代你編碼陣列/物件。
 
-### 4. Model 設定 HTML，由 `onBeforeResponse` 送出
+### 4. Controller 設定 HTML；由 `MeowBase::run()` 送出
 
 ```php
+use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\MeowBase;
-use Paheon\MeowBase2\Model\Model;
+use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 
-final class HomeModel extends Model {
-    public function run(): void {
-        parent::run();
+final class HomeController extends Controller {
+    public function run(): Response {
         $this->meow->response->content = '<h1>Hello</h1>';
-        // 刻意不在此呼叫 send()
+        return $this->meow->response;
     }
 }
 
-$meow->registerEvent('onBeforeRunModel', static function (MeowBase $meow): void {
-    $meow->model?->run();
-});
+$meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/', HomeController::class));
 $meow->registerEvent('onBeforeResponse', static function (MeowBase $meow): void {
-    $meow->response?->send();
+    // 可選：在 MeowBase 呼叫 response->send() 前調整標頭
 });
 $meow->run();
 ```

@@ -18,7 +18,7 @@ These objects are tightly integrated with the [Router](Router.md), which uses `R
 
 ## Lifecycle
 
-HTTP objects are created in the constructor when `webAccess` is true; delivery happens later in `MeowBase::run()` (or by your Model).
+HTTP objects are created in the constructor when `webAccess` is true; delivery happens later in `MeowBase::run()`.
 
 ```text
 Bootstrap (webAccess = true)
@@ -29,23 +29,23 @@ Bootstrap (webAccess = true)
 
 MeowBase::run()
 ───────────────
-4. onBeforeRouting → route → Model
-5. onBeforeRunModel → (app) model->run()
+4. onBeforeRouting → loadControllerFromCache / route → Controller
+5. onAfterRouting
+6. onBeforeController → controller->run()
       └─ set response->content / headers / statusCode
-      └─ (optional) response->send()
-6. onBeforeResponse
-      // $this->response->send();   ← COMMENTED — wire here if Model did not send
-7. onAfterProcessResponse
+7. onAfterController
+8. onBeforeResponse → response->send()
+9. onAfterResponse
 ```
 
 | Step | Who | What |
 |------|-----|------|
 | Create Request | `MeowBase` ctor | Normalize Method, Host, Uri, Query, Remote-Ip into `info` |
 | Create Response | `MeowBase` ctor | Default headers from `MeowBase` config; `contentType` from output type |
-| Read input | Model / RouteHandler | `info['Method']`, `getPath()`, `getURL()`, `getQuery()` |
-| Build output | Model | Set `content`, `statusCode`, `header`, or construct typed `Response` |
-| Send | Model **or** `onBeforeResponse` | Call `response->send()` — framework call is **commented out** |
-| After | `onAfterProcessResponse` | Metrics / cleanup |
+| Read input | Controller / RouteHandler | `info['Method']`, `getPath()`, `getURL()`, `getQuery()` |
+| Build output | `Controller::run()` | Set `content`, `statusCode`, `header`, or return typed `Response` |
+| Send | `MeowBase::run()` | Calls `response->send()` after `onBeforeResponse` |
+| After | `onAfterResponse` | Metrics / cleanup |
 
 CLI with `webAccess = false`: `$meow->request` and `$meow->response` stay `null`. For tests, pass `webAccess: true` or `new Request()` / `new Response($meow, …)` standalone.
 
@@ -65,16 +65,14 @@ $response->content = "Hello World";
 $response->send();
 ```
 
-Wire send when the framework does not call it (recommended pattern from [Core](Core.md) / [Model](Model.md)):
+Wire hooks around controller / response (see [Core](Core.md)):
 
 ```php
-$meow->registerEvent('onBeforeRunModel', static function (MeowBase $meow): void {
-    $meow->model?->run(); // model may call response->send()
+$meow->registerEvent('onBeforeController', static function (MeowBase $meow): void {
+    // optional: auth / logging before controller->run()
 });
 $meow->registerEvent('onBeforeResponse', static function (MeowBase $meow): void {
-    if ($meow->response !== null && !$meow->response->sendOut) {
-        $meow->response->send();
-    }
+    // optional: adjust headers before MeowBase calls response->send()
 });
 ```
 
@@ -141,25 +139,24 @@ $response->send();
 
 > **Note:** `TYPE_JSON` outputs content as-is (pre-encoded string). `TYPE_JSON_ENCODE` encodes arrays/objects for you.
 
-### 4. Model sets HTML, `onBeforeResponse` sends
+### 4. Controller sets HTML; `MeowBase::run()` sends
 
 ```php
+use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\MeowBase;
-use Paheon\MeowBase2\Model\Model;
+use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 
-final class HomeModel extends Model {
-    public function run(): void {
-        parent::run();
+final class HomeController extends Controller {
+    public function run(): Response {
         $this->meow->response->content = '<h1>Hello</h1>';
-        // intentionally not calling send() here
+        return $this->meow->response;
     }
 }
 
-$meow->registerEvent('onBeforeRunModel', static function (MeowBase $meow): void {
-    $meow->model?->run();
-});
+$meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/', HomeController::class));
 $meow->registerEvent('onBeforeResponse', static function (MeowBase $meow): void {
-    $meow->response?->send();
+    // optional: adjust headers before MeowBase calls response->send()
 });
 $meow->run();
 ```

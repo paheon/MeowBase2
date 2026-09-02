@@ -19,11 +19,11 @@ This is the English index for the MeowBase2 User Guide.
 | DTree       | [en](en/DTree.md)       | [zh-Hant](zh-Hant/DTree.md)       | Tree build → path → iterator                                                  |
 | HTML        | [en](en/HTML.md)        | [zh-Hant](zh-Hant/HTML.md)        | Request / Response; wire `send()` via events                                  |
 | Mail        | [en](en/Mail.md)        | [zh-Hant](zh-Hant/Mail.md)        | Mailer send / async; MailBox IMAP                                             |
-| Model       | [en](en/Model.md)       | [zh-Hant](zh-Hant/Model.md)       | Model + `onBeforeRunModel` (run not auto-called)                              |
+| Model       | [en](en/Model.md)       | [zh-Hant](zh-Hant/Model.md)       | Optional Model; Controllers run via `MeowBase::run()`                         |
 | ProcessPool | [en](en/ProcessPool.md) | [zh-Hant](zh-Hant/ProcessPool.md) | start/tick/stop; EXIT_HAD_WORK / IDLE                                         |
 | Profiler    | [en](en/Profiler.md)    | [zh-Hant](zh-Hant/Profiler.md)    | record → report; memory / file drivers                                        |
 | Queue       | [en](en/Queue.md)       | [zh-Hant](zh-Hant/Queue.md)       | Transports + Dispatcher/Receiver/Worker; `bin/queue.php` |
-| Router      | [en](en/Router.md)      | [zh-Hant](zh-Hant/Router.md)      | Handler chain → Model; cache; RouteException                                  |
+| Router      | [en](en/Router.md)      | [zh-Hant](zh-Hant/Router.md)      | Handler chain → Controller; cache; RouteException                             |
 | SysLog      | [en](en/SysLog.md)      | [zh-Hant](zh-Hant/SysLog.md)      | PSR-3 + backTrace; Log/SysLog config note                                     |
 | Tools       | [en](en/Tools.md)       | [zh-Hant](zh-Hant/Tools.md)       | File, Mime, Password, PHPTools, Url                                           |
 | Trait       | [en](en/Trait.md)       | [zh-Hant](zh-Hant/Trait.md)       | PropertyCtrl, EventList, ErrorCtrl                                            |

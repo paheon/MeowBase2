@@ -19,11 +19,11 @@
 | DTree       | [zh-Hant](zh-Hant/DTree.md)       | [en](en/DTree.md)       | 建樹 → 路徑 → iterator                                                         |
 | HTML        | [zh-Hant](zh-Hant/HTML.md)        | [en](en/HTML.md)        | Request / Response；以事件串接 `send()`                                          |
 | Mail        | [zh-Hant](zh-Hant/Mail.md)        | [en](en/Mail.md)        | Mailer 寄送／非同步；MailBox IMAP                                                 |
-| Model       | [zh-Hant](zh-Hant/Model.md)       | [en](en/Model.md)       | Model + `onBeforeRunModel`（不會自動 run）                                       |
+| Model       | [zh-Hant](zh-Hant/Model.md)       | [en](en/Model.md)       | 可選 Model；由 `MeowBase::run()` 執行 Controller                                  |
 | ProcessPool | [zh-Hant](zh-Hant/ProcessPool.md) | [en](en/ProcessPool.md) | start/tick/stop；EXIT_HAD_WORK / IDLE                                       |
 | Profiler    | [zh-Hant](zh-Hant/Profiler.md)    | [en](en/Profiler.md)    | record → report；記憶體／檔案驅動                                                   |
 | Queue       | [zh-Hant](zh-Hant/Queue.md)       | [en](en/Queue.md)       | Transport + Dispatcher/Receiver/Worker；`bin/queue.php` |
-| Router      | [zh-Hant](zh-Hant/Router.md)      | [en](en/Router.md)      | Handler 鏈 → Model；快取；RouteException                                        |
+| Router      | [zh-Hant](zh-Hant/Router.md)      | [en](en/Router.md)      | Handler 鏈 → Controller；快取；RouteException                                   |
 | SysLog      | [zh-Hant](zh-Hant/SysLog.md)      | [en](en/SysLog.md)      | PSR-3 + backTrace；Log/SysLog 設定注意                                          |
 | Tools       | [zh-Hant](zh-Hant/Tools.md)       | [en](en/Tools.md)       | File、Mime、Password、PHPTools、Url                                            |
 | Trait       | [zh-Hant](zh-Hant/Trait.md)       | [en](en/Trait.md)       | PropertyCtrl、EventList、ErrorCtrl                                           |
