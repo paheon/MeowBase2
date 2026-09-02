@@ -50,3 +50,4 @@ docs/superpowers/specs/*
 .superpowers/sdd/*
 .vscode/
 stubs/
+.worktrees/
