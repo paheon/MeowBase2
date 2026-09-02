@@ -86,6 +86,29 @@ final class ApiSourceAdapterTest extends TestCase {
         self::assertSame(0, $adapter->count());
     }
 
+    public function testEmptyJsonObjectReturnsOneEmptyRow(): void {
+        $api = $this->mockApi();
+        $api->expects($this->once())
+            ->method('request')
+            ->willReturn(['header' => '', 'body' => '{}']);
+
+        $adapter = new ApiSourceAdapter($api, ['path' => '/users']);
+        $rows = $adapter->select();
+
+        self::assertCount(1, $rows);
+        self::assertSame([], $rows[0]);
+    }
+
+    public function testEmptyJsonArrayReturnsZeroRows(): void {
+        $api = $this->mockApi();
+        $api->expects($this->once())
+            ->method('request')
+            ->willReturn(['header' => '', 'body' => '[]']);
+
+        $adapter = new ApiSourceAdapter($api, ['path' => '/users']);
+        self::assertSame([], $adapter->select());
+    }
+
     public function testEmptyListPathWrapsSingleObject(): void {
         $api = $this->mockApi();
         $api->expects($this->once())

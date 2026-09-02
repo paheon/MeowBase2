@@ -131,7 +131,7 @@ class ApiSourceAdapter implements SourceAdapterInterface {
             return [];
         }
 
-        $decoded = json_decode($body, true);
+        $decoded = json_decode($body);
         if (json_last_error() !== JSON_ERROR_NONE) {
             $this->fail('ApiSourceAdapter: invalid JSON response');
             return [];
@@ -143,12 +143,8 @@ class ApiSourceAdapter implements SourceAdapterInterface {
             return [];
         }
 
-        $rows = $walked['value'];
-        if (is_array($rows) && !array_is_list($rows)) {
-            $rows = [$rows];
-        }
-
-        if (!$this->isRowList($rows)) {
+        $rows = $this->normalizeToRowList($walked['value']);
+        if ($rows === null) {
             $this->fail('ApiSourceAdapter: response is not a list of objects');
             return [];
         }
@@ -184,24 +180,47 @@ class ApiSourceAdapter implements SourceAdapterInterface {
             if ($segment === '') {
                 continue;
             }
-            if (!is_array($data) || !array_key_exists($segment, $data)) {
+            if ($data instanceof \stdClass) {
+                if (!property_exists($data, $segment)) {
+                    return ['ok' => false, 'value' => null];
+                }
+                $data = $data->$segment;
+            } elseif (is_array($data)) {
+                if (!array_key_exists($segment, $data)) {
+                    return ['ok' => false, 'value' => null];
+                }
+                $data = $data[$segment];
+            } else {
                 return ['ok' => false, 'value' => null];
             }
-            $data = $data[$segment];
         }
         return ['ok' => true, 'value' => $data];
     }
 
-    private function isRowList(mixed $data): bool {
-        if (!is_array($data) || !array_is_list($data)) {
-            return false;
+    /**
+     * @return list<array<string, mixed>>|null
+     */
+    private function normalizeToRowList(mixed $value): ?array {
+        if ($value instanceof \stdClass) {
+            $value = [$value];
         }
-        foreach ($data as $row) {
-            if (!is_array($row)) {
-                return false;
+        if (!is_array($value)) {
+            return null;
+        }
+        if ($value === []) {
+            return [];
+        }
+        if (!array_is_list($value)) {
+            return null;
+        }
+        $rows = [];
+        foreach ($value as $item) {
+            if (!$item instanceof \stdClass) {
+                return null;
             }
+            $rows[] = get_object_vars($item);
         }
-        return true;
+        return $rows;
     }
 
     private function copyApiError(): void {
