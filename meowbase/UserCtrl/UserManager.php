@@ -14,6 +14,7 @@
 namespace Paheon\MeowBase2\UserCtrl;
 
 use Paheon\MeowBase2\CachedDB\CachedDBInterface;
+use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 use Paheon\MeowBase2\Tools\PHPTools;
@@ -134,11 +135,15 @@ class UserManager {
     }
 
     /**
-     * Build UserManager with storage objects sharing one CachedDB (SQL) or pre-built instances (CSV).
+     * Build UserManager with MeowBase plus storage DBs.
+     *
+     * Extra DBs are optional. Null falls back the same for SQL and CSV:
+     * `$groupDb ?? $db`, `$linkDb ?? $groupDb`, `$permDb ?? $db`, `$groupPermDb ?? $permDb`.
      *
      * @param array<string, mixed> $config
      */
     public static function create(
+        MeowBase $meow,
         CachedDBInterface $db,
         array $config = [],
         ?Password $pwdObj = null,
@@ -148,14 +153,16 @@ class UserManager {
         ?CachedDBInterface $groupPermDb = null,
     ): self {
         $groupDb = $groupDb ?? $db;
+        $linkDb = $linkDb ?? $groupDb;
         $permDb = $permDb ?? $db;
+        $groupPermDb = $groupPermDb ?? $permDb;
 
         return new self(
-            new User($db, $config),
+            new User($meow, $db, $config),
             $config,
             $pwdObj,
-            new UserGroup($groupDb, $config, $linkDb ?? $groupDb),
-            new UserPerm($permDb, $config, $groupPermDb ?? $permDb),
+            new UserGroup($meow, $groupDb, $config, $linkDb),
+            new UserPerm($meow, $permDb, $config, $groupPermDb),
         );
     }
 

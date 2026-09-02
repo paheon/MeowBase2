@@ -409,4 +409,46 @@ final class UserCtrlTest extends TestCase {
         self::assertTrue($user->db->enableCache);
     }
 
+    public function testCreateCoalescesNullExtraDbsAndHonorsNonNull(): void {
+        $stack = $this->createUserCtrlStack();
+        $meow = $this->meow();
+        $config = [
+            'sessionVarName' => 'userctrl_create_session',
+            'singleLogin' => false,
+            'lifeTime' => 3600,
+            'password' => ['type' => UserManager::PASSWORD_ENCRYPTED],
+        ];
+
+        $managerSame = UserManager::create($meow, $stack['user']->db, $config, $stack['password']);
+        self::assertSame($stack['user']->db, $this->storageDb($managerSame->userObj));
+        self::assertSame($stack['user']->db, $this->storageDb($managerSame->userGroupObj));
+        self::assertSame($stack['user']->db, $this->storageDb($managerSame->userPermObj));
+
+        $paths = $stack['paths'];
+        $groupDb = $this->createCsvDb(['group_id', 'group_name', 'group_desc'], 'g2', $paths[1]);
+        $linkDb = $this->createCsvDb(['user_id', 'group_id'], 'l2', $paths[2]);
+        $permDb = $this->createCsvDb(['user_id', 'item', 'permission', 'value'], 'p2', $paths[3]);
+        $groupPermDb = $this->createCsvDb(['group_id', 'item', 'permission', 'value'], 'gp2', $paths[4]);
+
+        $managerSplit = UserManager::create(
+            $meow,
+            $stack['user']->db,
+            $config,
+            $stack['password'],
+            $groupDb,
+            $linkDb,
+            $permDb,
+            $groupPermDb
+        );
+        self::assertSame($groupDb, $this->storageDb($managerSplit->userGroupObj));
+        self::assertNotSame($this->storageDb($managerSplit->userObj), $this->storageDb($managerSplit->userGroupObj));
+    }
+
+    private function storageDb(object $storage): CachedDBInterface {
+        $ref = new ReflectionObject($storage);
+        $prop = $ref->getProperty('db');
+        $prop->setAccessible(true);
+        return $prop->getValue($storage);
+    }
+
 }
