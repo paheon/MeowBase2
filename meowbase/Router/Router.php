@@ -1,11 +1,11 @@
 <?php
 /**
- * Router.php - First-match HTTP router to a Model
+ * Router.php - First-match HTTP router to a Controller
  *
- * Walks registered RouteHandler instances until one returns a Model (early
- * exit). On miss or throw, RouteException supplies fallback models (404, error).
+ * Walks registered RouteHandler instances until one returns a Controller (early
+ * exit). On miss or throw, RouteException supplies fallback controllers (404, error).
  * Optional route cache (Config Router.cacheEnable) is checked from MeowBase::run()
- * via getModelFromCache() before route(). Does not execute the model.
+ * via loadControllerFromCache() before route(). Does not execute the controller.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -63,7 +63,7 @@ class Router {
         return $this->cache->delItemByTag([ self::CACHE_TAG ]);
     }
 
-    // Get Model from cache //
+    // Get Controller from cache //
     public function loadControllerFromCache() : ?Controller {
         $lastError = "";
 
@@ -88,14 +88,14 @@ class Router {
                     // Create controller //
                     $controller = new $modelClass($this->meow);
                     if (!$controller instanceof Controller) {
-                        $lastError = "Cannot create model from class '$modelClass'!";
+                        $lastError = "Cannot create controller from class '$modelClass'!";
                         $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::WARNING);
                         $this->meow->throwException($this->lastError, 2);
                         return null;
                     } 
 
                 } else {
-                    $lastError = "Model class '$modelClass' not found!";
+                    $lastError = "Controller class '$modelClass' not found!";
                     $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::WARNING);
                     $this->meow->throwException($this->lastError, 1);
                 }
@@ -111,7 +111,7 @@ class Router {
         return $controller;
     }
 
-    // Save cache for model
+    // Save controller to cache
     public function saveControllerToCache(Controller|String $controller) : ?bool {
         
         if (!$this->cacheEnable) {
@@ -120,12 +120,12 @@ class Router {
             return null;
         }
 
-        // Get model name //
+        // Get controller class name //
         if ($controller instanceof Controller) {
-            // model is class
+            // controller is class
             $className = get_class($controller);
         } else if ($controller) {
-            // model is string 
+            // controller is string 
             $className = $controller;
         } else {
             $lastError = "Invalid controller detected!";
@@ -136,7 +136,7 @@ class Router {
 
         // Prepare dataset saved in cache //
         $data = [
-            "model" => $className,
+            "modelClass" => $className,
             "routeInfo" => $this->routeInfo,
         ];
 

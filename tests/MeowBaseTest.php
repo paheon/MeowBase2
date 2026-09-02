@@ -2,8 +2,8 @@
 /**
  * MeowBaseTest.php - PHPUnit tests for MeowBase
  *
- * Covers CLI vs webAccess construction, event order in run(), and that model->run /
- * response->send are not auto-invoked.
+ * Covers CLI vs webAccess construction and that run() resolves a Controller,
+ * invokes controller->run(), and reaches the response stage without fataling.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -12,24 +12,91 @@
  */
 declare(strict_types=1);
 
+use Paheon\MeowBase2\Cache\Cache;
+use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
+use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\HTML\Request;
 use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Router;
 use PHPUnit\Framework\TestCase;
 
+/** Controller for MeowBase::run() test — returns existing Response. */
+final class MeowBaseRunTestController extends Controller {
+    public function run(): Response {
+        return $this->meow->response;
+    }
+}
+
 final class MeowBaseTest extends TestCase {
+
+    /** @var array<string, mixed> */
+    private array $serverBackup = [];
+
+    protected function setUp(): void {
+        $this->serverBackup = $_SERVER;
+    }
+
+    protected function tearDown(): void {
+        $_SERVER = $this->serverBackup;
+        parent::tearDown();
+    }
 
     public function testHttpBootstrapDoesNotCircularDependOnRouter(): void {
         $container = new Container();
         $config = $container->get(\Paheon\MeowBase2\Config::class);
 
-        $meow = new MeowBase($container, $config, true);
+        $meow = new MeowBase($container, $config, [], true);
 
         self::assertInstanceOf(Request::class, $meow->request);
         self::assertInstanceOf(Router::class, $meow->router);
         self::assertInstanceOf(Response::class, $meow->response);
         self::assertNull($meow->model);
+    }
+
+    public function testRunResolvesControllerAndSendsResponse(): void {
+        $_SERVER['REQUEST_SCHEME'] = 'http';
+        $_SERVER['HTTP_HOST'] = 'localhost';
+        $_SERVER['SERVER_PORT'] = '80';
+        $_SERVER['REQUEST_URI'] = '/run-ok';
+        $_SERVER['QUERY_STRING'] = '';
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+        $container = new Container();
+        $meow = new MeowBase($container, $container->get(Config::class), [], true);
+        // loadControllerFromCache / saveControllerToCache need a Cache instance.
+        $meow->cache = $meow->container->get(Cache::class);
+        $meow->router->cacheEnable = false;
+
+        $meow->router->registerRouteHandler(
+            new ExactRouteHandler($meow, '/run-ok', MeowBaseRunTestController::class, 'GET')
+        );
+
+        $sawController = false;
+        $meow->registerEvent('onAfterController', static function (array $payload) use (&$sawController): void {
+            $sawController = $payload['caller']->controller instanceof MeowBaseRunTestController
+                && $payload['caller']->response instanceof Response;
+        });
+
+        // Avoid Response::send() closing PHPUnit output buffers; still run the
+        // full routing + controller path (send is guarded by if ($this->response)).
+        $meow->registerEvent('onBeforeResponse', static function (array $payload): void {
+            $ref = new ReflectionProperty($payload['caller'], 'response');
+            $ref->setAccessible(true);
+            $ref->setValue($payload['caller'], null);
+        });
+
+        $level = ob_get_level();
+        ob_start();
+        $meow->run();
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+
+        self::assertTrue($sawController);
+        self::assertInstanceOf(MeowBaseRunTestController::class, $meow->controller);
     }
 }

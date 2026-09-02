@@ -81,7 +81,7 @@ abstract class RouteHandler implements RouteHandlerInterface {
         $class = $this->dispatch;
         if (!class_exists($class) || !is_a($class, Controller::class, true)) {
             $this->lastError = 'RouteHandler: not a Controller: ' . $class;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, RouteException::ROUTE_EXP_ERROR);
             return RouteException::ROUTE_EXP_ERROR;
         }
         return new $class($this->meow);

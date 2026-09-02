@@ -109,6 +109,14 @@ final class RouteHandlerTest extends TestCase {
         self::assertSame(RouteException::ROUTE_EXP_REDIRECT, $meow->router->routeInfo['dispatch']);
     }
 
+    public function testMissingClassOnHandleThrowsErrorCode(): void {
+        $meow = $this->createMeow('/gone');
+        $h = $this->exactLike($meow, '/gone', 'NonExistentControllerClassXYZ');
+        $this->expectException(\Exception::class);
+        $this->expectExceptionCode(RouteException::ROUTE_EXP_ERROR);
+        $h->handleRoute();
+    }
+
     public function testExactHitAndMiss(): void {
         $h = new ExactRouteHandler($this->createMeow(), '/users', Controller::class);
         self::assertSame([], $h->match('/users'));
