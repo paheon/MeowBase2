@@ -41,6 +41,10 @@ final class JsonFileSourceAdapterTest extends TestCase {
         $this->assertInvalidPayloadYieldsEmpty('[1,2,3]');
     }
 
+    public function testListOfArrayRowsSetsLastErrorAndEmpty(): void {
+        $this->assertInvalidPayloadYieldsEmpty('[[1,2]]');
+    }
+
     public function testWritesUnescapedUnicode(): void {
         $path = $this->tempJsonPath();
         try {

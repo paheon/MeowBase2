@@ -115,7 +115,7 @@ class JsonFileSourceAdapter implements SourceAdapterInterface {
             return false;
         }
         foreach ($data as $row) {
-            if (!is_array($row)) {
+            if (!is_array($row) || array_is_list($row)) {
                 return false;
             }
         }
