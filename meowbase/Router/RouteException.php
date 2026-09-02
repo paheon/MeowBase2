@@ -84,13 +84,13 @@ class RouteException implements RouteExceptionInterface {
     }
 
     protected function error(): ?Controller {
-        $model = new Controller($this->meow);
-        return $model;
+        $controller = new Controller($this->meow);
+        return $controller;
     }
 
     protected function unknown(): ?Controller {
-        $model = new Controller($this->meow);
-        return $model;
+        $controller = new Controller($this->meow);
+        return $controller;
     }
 
 }

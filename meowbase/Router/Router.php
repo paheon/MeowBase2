@@ -71,7 +71,7 @@ class Router {
         }
 
         // Cache hit? //
-        $model = null;
+        $controller = null;
         $cacheKey = $this->meow->request->getURL();
         if ($this->meow->cache->isHit($cacheKey)) {
             $this->meow->log->sysLog(__METHOD__." - Router cache hit!", SysLog::DEBUG);
@@ -81,9 +81,9 @@ class Router {
                 $this->routeInfo = $cacheData['routeInfo'] ?? [];
                 if (class_exists($modelClass)) {
 
-                    // Create model //
-                    $model = new $modelClass($this->meow);
-                    if (!$model instanceof Model) {
+                    // Create controller //
+                    $controller = new $modelClass($this->meow);
+                    if (!$controller instanceof Controller) {
                         $lastError = "Cannot create model from class '$modelClass'!";
                         $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::WARNING);
                         $this->meow->throwException($this->lastError, 2);
@@ -104,7 +104,7 @@ class Router {
             $lastError = "Router cache miss!";
             $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::DEBUG);
         }
-        return $model;
+        return $controller;
     }
 
     // Save cache for model
