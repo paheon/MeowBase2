@@ -145,20 +145,15 @@ class ArraySourceAdapter implements SourceAdapterInterface {
      * @return list<int>
      */
     private function matchingIndices(?array $where): array {
-        $matched = (new WhereMatcher())->filter($this->rows, $where);
+        $indexKey = "\0idx";
+        $indexed = [];
+        foreach ($this->rows as $i => $row) {
+            $indexed[] = [$indexKey => $i] + $row;
+        }
+        $matched = (new WhereMatcher())->filter($indexed, $where);
         $indices = [];
-        $used = [];
         foreach ($matched as $hit) {
-            foreach ($this->rows as $i => $row) {
-                if (isset($used[$i])) {
-                    continue;
-                }
-                if ($row === $hit) {
-                    $indices[] = $i;
-                    $used[$i] = true;
-                    break;
-                }
-            }
+            $indices[] = (int) $hit[$indexKey];
         }
         return $indices;
     }

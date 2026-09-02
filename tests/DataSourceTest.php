@@ -34,4 +34,18 @@ final class DataSourceTest extends TestCase {
         self::assertSame([], $adapter->select());
         self::assertNotSame('', $adapter->lastError);
     }
+
+    public function testLimitOffsetUpdateDeleteTargetSecondDuplicateRow(): void {
+        $adapter = new ArraySourceAdapter([
+            ['n' => 'dup'],
+            ['n' => 'dup'],
+        ]);
+        self::assertSame(1, $adapter->update(['n' => 'second'], ['LIMIT' => [1, 1]]));
+        self::assertSame(
+            [['n' => 'dup'], ['n' => 'second']],
+            $adapter->select()
+        );
+        self::assertSame(1, $adapter->delete(['LIMIT' => [1, 1]]));
+        self::assertSame([['n' => 'dup']], $adapter->select());
+    }
 }
