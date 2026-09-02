@@ -183,7 +183,7 @@ $rows = $ds->select(null, ['title[~]' => '%report%']);
 
 `$columns = null` 表示：完整管線後回傳每個 schema 欄位（schema 為空則回傳所有鍵）。`$columns` 中的 calc 欄位名稱不會送給 adapter；管線完成後再套用並投影。即使那些欄位沒出現在回傳的 `$columns` 裡，calc 閉包仍看得到同列已對應的欄位。
 
-若 `$where` 或 `$columns` 指名僅 calc 的欄位、或非空 schema 中不存在的名稱，呼叫失敗（`lastError`，空／`null`／`false`／`0`）。
+若 `$where` 指名僅 calc 的欄位，或 `$where`／`$columns` 指名非空 schema 中不存在的名稱，呼叫失敗（`lastError`，空／`null`／`false`／`0`）。`$columns` 中的 calc 名稱會保留，經管線計算後再投影。
 
 ### `Paheon\MeowBase2\DataSource\DataSource`
 
@@ -195,7 +195,7 @@ $rows = $ds->select(null, ['title[~]' => '%report%']);
 | `string` | `$lastError` | 最後錯誤（ErrorCtrl，經 PropertyCtrl）。 |
 | `bool` | `$useException` | 為 `true` 時失敗會丟例外。 |
 
-`denyWrite` 包含 `meow` 與 `adapter`。Adapter I/O 失敗時，DataSource 會複製 `adapter->lastError`。Adapter I/O 失敗與每一筆被略過的無效讀取列都會 SysLog：`__METHOD__ . " - " . $message`。
+`denyWrite` 包含 `meow` 與 `adapter`。Adapter I/O 失敗時，DataSource 會複製 `adapter->lastError`（adapter 的 SysLog 由各 adapter 自行決定）。`skipInvalid` 為真時，DataSource 會對每一筆被略過的無效讀取列 SysLog：`__METHOD__ . " - " . $message`。
 
 唯讀 adapter：`insert`／`update`／`delete` 把 `lastError` 設為 `DataSource: adapter is read-only`，回傳 `false`／`0`，且不呼叫 adapter。
 
@@ -267,4 +267,4 @@ $rows = $ds->select(null, ['title[~]' => '%report%']);
 
 支援的 Medoo 子集：相等；運算子 `[>]`、`[>=]`、`[<]`、`[<=]`、`[!]`、`[~]`（SQL LIKE；`%`／`_`）、`[IN]`（值必須是陣列）；`AND`／`OR` 群組；`ORDER` => `['field' => 'ASC'|'DESC']` 或單一欄位名稱（ASC）；`LIMIT` => `int` 或 `[offset, length]`。
 
-不支援的運算子會讓該條件視為不符合（列被排除），除非 adapter 開啟 `useException`，否則不丟例外。
+不支援的運算子一律讓該條件視為不符合（列被排除）；即使 `useException` 為真也不丟例外。

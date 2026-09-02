@@ -183,7 +183,7 @@ Type-hint this. `$columns` and `$where` use **app** field names. `ORDER` and `LI
 
 `$columns = null` means: after the full pipeline, return every schema field (or every key if schema is empty). Calc field names in `$columns` are not sent to the adapter; they are applied after the pipeline, then the result is projected. Calc closures still see sibling mapped fields even when those fields are omitted from `$columns`.
 
-If `$where` or `$columns` names a calc-only field or a name not in a non-empty schema, the call fails (`lastError`, empty / `null` / `false` / `0`).
+If `$where` names a calc-only field, or `$where` / `$columns` names a field not in a non-empty schema, the call fails (`lastError`, empty / `null` / `false` / `0`). Calc names in `$columns` are kept, computed by the pipeline, then projected.
 
 ### `Paheon\MeowBase2\DataSource\DataSource`
 
@@ -195,7 +195,7 @@ If `$where` or `$columns` names a calc-only field or a name not in a non-empty s
 | `string` | `$lastError` | Last error (ErrorCtrl via PropertyCtrl). |
 | `bool` | `$useException` | Throw on failure when `true`. |
 
-`denyWrite` includes `meow` and `adapter`. On adapter I/O failure, DataSource copies `adapter->lastError`. SysLog on adapter I/O failure and on each skipped invalid read row: `__METHOD__ . " - " . $message`.
+`denyWrite` includes `meow` and `adapter`. On adapter I/O failure, DataSource copies `adapter->lastError` (adapter SysLog is adapter-specific). DataSource SysLogs each skipped invalid read row when `skipInvalid` is true: `__METHOD__ . " - " . $message`.
 
 Read-only adapters: `insert` / `update` / `delete` set `lastError` to `DataSource: adapter is read-only` and return `false` / `0` without calling the adapter.
 
@@ -267,4 +267,4 @@ Used by Array, JsonFile, and Api adapters only. CachedDB does **not** use it: re
 
 Supported Medoo subset: equality; operators `[>]`, `[>=]`, `[<]`, `[<=]`, `[!]`, `[~]` (SQL LIKE; `%` / `_`), `[IN]` (value must be array); `AND` / `OR` groups; `ORDER` => `['field' => 'ASC'|'DESC']` or a single field name (ASC); `LIMIT` => `int` or `[offset, length]`.
 
-Unsupported operators fail that clause as a non-match (row excluded) and do not throw unless `useException` is on the adapter.
+Unsupported operators always fail that clause as a non-match (row excluded); they do not throw, even if `useException` is on.
