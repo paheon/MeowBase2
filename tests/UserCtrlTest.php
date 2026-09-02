@@ -224,6 +224,19 @@ final class UserCtrlTest extends TestCase {
         self::assertContains($groupID, $group->getGroupsByUser($userID) ?? []);
     }
 
+    public function testUserGroupRecordUsesAppKeys(): void {
+        $stack = $this->createUserCtrlStack();
+        $group = $stack['group'];
+        $groupID = $group->createUserGroup('mapped_group', ['groupDesc' => 'Mapped']);
+        self::assertGreaterThanOrEqual(0, $groupID);
+        $rec = $group->getUserGroupByID($groupID, true);
+        self::assertIsArray($rec);
+        self::assertArrayHasKey('groupID', $rec);
+        self::assertArrayNotHasKey('group_id', $rec);
+        self::assertArrayNotHasKey('csvRowID', $rec);
+        self::assertSame('mapped_group', $rec['groupName'] ?? null);
+    }
+
     public function testUserPermStorageRoundTrip(): void {
         $stack = $this->createUserCtrlStack();
         $perm = $stack['perm'];

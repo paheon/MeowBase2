@@ -80,63 +80,6 @@ class UserGroup {
         return $this->userGroupLinkFields[$fieldName] ?? ($default ?? $fieldName);
     }
 
-    protected function normUserGroupRec(array $record, bool $load = true): array {
-        $newRecord = [];
-        $intField = ['groupID'];
-
-        if ($load) {
-            foreach ($record as $fieldName => $value) {
-                $key = array_search($fieldName, $this->userGroupFields, true);
-                if ($key !== false) {
-                    if (in_array($key, $intField, true)) {
-                        $newRecord[$key] = ($value === '' || $value === null)
-                            ? (int)($record['csvRowID'] ?? 0)
-                            : (int)$value;
-                    } else {
-                        $newRecord[$key] = $value;
-                    }
-                } else {
-                    $newRecord[$fieldName] = $value;
-                }
-            }
-            if (!isset($newRecord['groupID']) && isset($record['csvRowID'])) {
-                $newRecord['groupID'] = (int)$record['csvRowID'];
-            }
-        } else {
-            foreach ($record as $fieldName => $value) {
-                if (isset($this->userGroupFields[$fieldName])) {
-                    $newRecord[$this->userGroupFields[$fieldName]] = $value;
-                }
-            }
-        }
-
-        return $newRecord;
-    }
-
-    protected function normUserGroupLinkRecord(array $record, bool $load = true): array {
-        $newRecord = [];
-        $intField = ['userID', 'groupID'];
-
-        if ($load) {
-            foreach ($record as $fieldName => $value) {
-                $key = array_search($fieldName, $this->userGroupLinkFields, true);
-                if ($key !== false) {
-                    $newRecord[$key] = (int)$value;
-                } else {
-                    $newRecord[$fieldName] = $value;
-                }
-            }
-        } else {
-            foreach ($record as $fieldName => $value) {
-                if (isset($this->userGroupLinkFields[$fieldName])) {
-                    $newRecord[$this->userGroupLinkFields[$fieldName]] = $value;
-                }
-            }
-        }
-
-        return $newRecord;
-    }
-
     public function getUserGroupByID(int $userGroupID, bool $forceLoad = false, bool $checkExists = false): ?array {
         $this->lastError = '';
 
@@ -146,23 +89,13 @@ class UserGroup {
             return null;
         }
 
-        $userGroupIDField = $this->getUserGroupField('groupID', 'group_id');
-        $result = $this->withCacheBypass($forceLoad, fn () => $this->db->get(
-            $this->userGroupTable,
-            null,
-            '*',
-            [$userGroupIDField => $userGroupID]
-        ));
-
+        $result = $this->withCacheBypass($forceLoad, fn () => $this->groups->get(null, ['groupID' => $userGroupID]));
         if (!$result) {
             $this->lastError = 'User group ID not found';
             $this->throwException($this->lastError, 2);
             return null;
         }
-
-        $result = is_array($result) ? $result : []; // If result is not an array, return an empty array
-
-        return $this->normUserGroupRec($result);
+        return $result;
     }
 
     public function getUserGroupByName(string $userGroupName, bool $forceLoad = false): ?array {
@@ -174,27 +107,13 @@ class UserGroup {
             return null;
         }
 
-        $userGroupNameField = $this->getUserGroupField('groupName', 'group_name');
-        $result = $this->withCacheBypass($forceLoad, fn () => $this->db->get(
-            $this->userGroupTable,
-            null,
-            '*',
-            [$userGroupNameField => $userGroupName]
-        ));
-
+        $result = $this->withCacheBypass($forceLoad, fn () => $this->groups->get(null, ['groupName' => $userGroupName]));
         if (!$result) {
             $this->lastError = 'User group name not found';
             $this->throwException($this->lastError, 4);
             return null;
         }
-
-        if (!is_array($result)) {
-            $this->lastError = 'User group name not found';
-            $this->throwException($this->lastError, 4);
-            return null;
-        }
-
-        return $this->normUserGroupRec($result);
+        return $result;
     }
 
     public function createUserGroup(string $userGroupName, array $fieldList = []): int {
@@ -212,20 +131,10 @@ class UserGroup {
             return -4;
         }
 
-        $userGroupNameField = $this->getUserGroupField('groupName', 'group_name');
-        $userGroupIDField = $this->getUserGroupField('groupID', 'group_id');
-
-        $newUserGroup = [$userGroupNameField => $userGroupName];
-        $recordList = [];
-        foreach ($fieldList as $key => $value) {
-            $recordList[$this->getUserGroupField((string)$key)] = $value;
-        }
-        $newUserGroupRec = array_merge($recordList, $newUserGroup);
-
-        $rowInsert = 0;
-        $this->db->insert($this->userGroupTable, $newUserGroupRec, null, $rowInsert);
-        if ($rowInsert === 0) {
+        $payload = array_merge($fieldList, ['groupName' => $userGroupName]);
+        if ($this->groups->insert($payload) === false) {
             $this->lastError = 'Failed to create user group record';
+            $this->appendDataSourceError($this->groups);
             $this->appendDbError();
             $this->throwException($this->lastError, 5);
             return -5;
@@ -273,13 +182,10 @@ class UserGroup {
             return false;
         }
 
-        $userGroupIDField = $this->getUserGroupField('groupID', 'group_id');
-        $updateRec = $this->normUserGroupRec($fieldList, false);
-
-        $rowUpdate = 0;
-        $this->db->update($this->userGroupTable, $updateRec, [$userGroupIDField => $userGroupID], $rowUpdate);
-        if ($rowUpdate === 0) {
+        $n = $this->groups->update($fieldList, ['groupID' => $userGroupID]);
+        if ($n === 0) {
             $this->lastError = 'Failed to update user group';
+            $this->appendDataSourceError($this->groups);
             $this->appendDbError();
             $this->throwException($this->lastError, 9);
             return false;
@@ -303,18 +209,16 @@ class UserGroup {
             return false;
         }
 
-        $userGroupIDField = $this->getUserGroupField('groupID', 'group_id');
-        $rowDelete = 0;
-        $this->db->delete($this->userGroupTable, [$userGroupIDField => $userGroupID], $rowDelete);
-        if ($rowDelete === 0) {
+        $n = $this->groups->delete(['groupID' => $userGroupID]);
+        if ($n === 0) {
             $this->lastError = 'Failed to delete user group';
+            $this->appendDataSourceError($this->groups);
             $this->appendDbError();
             $this->throwException($this->lastError, 10);
             return false;
         }
 
-        $userGroupIDFieldLink = $this->getUserGroupLinkField('groupID', 'group_id');
-        $this->linkDb->delete($this->userGroupLinkTable, [$userGroupIDFieldLink => $userGroupID]);
+        $this->groupLinks->delete(['groupID' => $userGroupID]);
 
         return true;
     }
@@ -322,71 +226,50 @@ class UserGroup {
     public function isUserInGroup(int $userID, int $userGroupID, bool $forceLoad = false): bool {
         $this->lastError = '';
 
-        $userIDField = $this->getUserGroupLinkField('userID', 'user_id');
-        $userGroupIDField = $this->getUserGroupLinkField('groupID', 'group_id');
-
-        return (bool)$this->withCacheBypass($forceLoad, fn () => $this->linkDb->has(
-            $this->userGroupLinkTable,
-            null,
-            [
-                $userIDField => $userID,
-                $userGroupIDField => $userGroupID,
-            ]
-        ));
+        return (bool) $this->withCacheBypass(
+            $forceLoad,
+            fn () => $this->groupLinks->has(['userID' => $userID, 'groupID' => $userGroupID]),
+            $this->linkDb
+        );
     }
 
     public function getUsersInGroup(int $userGroupID, bool $forceLoad = false): ?array {
         $this->lastError = '';
 
-        $userGroupIDField = $this->getUserGroupLinkField('groupID', 'group_id');
-        $linkRecords = $this->withCacheBypass($forceLoad, fn () => $this->linkDb->select(
-            $this->userGroupLinkTable,
-            null,
-            '*',
-            [$userGroupIDField => $userGroupID]
-        ));
-
-        if ($linkRecords === null || $linkRecords === []) {
+        $linkRecords = $this->withCacheBypass(
+            $forceLoad,
+            fn () => $this->groupLinks->select(null, ['groupID' => $userGroupID]),
+            $this->linkDb
+        );
+        if ($linkRecords === []) {
             return [];
         }
-
         $userIDs = [];
         foreach ($linkRecords as $record) {
-            $normalized = $this->normUserGroupLinkRecord($record);
-            $id = $normalized['userID'] ?? null;
-            if ($id !== null) {
-                $userIDs[] = (int)$id;
+            if (isset($record['userID'])) {
+                $userIDs[] = (int) $record['userID'];
             }
         }
-
         return array_values(array_unique($userIDs));
     }
 
     public function getGroupsByUser(int $userID, bool $forceLoad = false): ?array {
         $this->lastError = '';
 
-        $userIDField = $this->getUserGroupLinkField('userID', 'user_id');
-        $groupIDField = $this->getUserGroupLinkField('groupID', 'group_id');
-        $linkRecords = $this->withCacheBypass($forceLoad, fn () => $this->linkDb->select(
-            $this->userGroupLinkTable,
-            null,
-            [$groupIDField],
-            [$userIDField => $userID]
-        ));
-
-        if ($linkRecords === null || $linkRecords === []) {
+        $linkRecords = $this->withCacheBypass(
+            $forceLoad,
+            fn () => $this->groupLinks->select(['groupID'], ['userID' => $userID]),
+            $this->linkDb
+        );
+        if ($linkRecords === []) {
             return [];
         }
-
         $groupIDs = [];
         foreach ($linkRecords as $record) {
-            $normalized = $this->normUserGroupLinkRecord($record);
-            $groupID = $normalized['groupID'] ?? null;
-            if ($groupID !== null) {
-                $groupIDs[] = (int)$groupID;
+            if (isset($record['groupID'])) {
+                $groupIDs[] = (int) $record['groupID'];
             }
         }
-
         return array_values(array_unique($groupIDs));
     }
 
@@ -397,17 +280,9 @@ class UserGroup {
             return true;
         }
 
-        $userIDField = $this->getUserGroupLinkField('userID', 'user_id');
-        $userGroupIDField = $this->getUserGroupLinkField('groupID', 'group_id');
-        $criteria = [
-            $userIDField => $userID,
-            $userGroupIDField => $userGroupID,
-        ];
-
-        $rowInsert = 0;
-        $this->linkDb->insert($this->userGroupLinkTable, $criteria, null, $rowInsert);
-        if ($rowInsert === 0) {
+        if ($this->groupLinks->insert(['userID' => $userID, 'groupID' => $userGroupID]) === false) {
             $this->lastError = 'Failed to add user to group';
+            $this->appendDataSourceError($this->groupLinks);
             $this->appendDbError();
             $this->throwException($this->lastError, 11);
             return false;
@@ -429,17 +304,9 @@ class UserGroup {
             return true;
         }
 
-        $userIDField = $this->getUserGroupLinkField('userID', 'user_id');
-        $userGroupIDField = $this->getUserGroupLinkField('groupID', 'group_id');
-        $criteria = [
-            $userIDField => $userID,
-            $userGroupIDField => $userGroupID,
-        ];
-
-        $rowDelete = 0;
-        $this->linkDb->delete($this->userGroupLinkTable, $criteria, $rowDelete);
-        if ($rowDelete === 0) {
+        if ($this->groupLinks->delete(['userID' => $userID, 'groupID' => $userGroupID]) === 0) {
             $this->lastError = 'Failed to remove user from group';
+            $this->appendDataSourceError($this->groupLinks);
             $this->appendDbError();
             $this->throwException($this->lastError, 12);
             return false;
