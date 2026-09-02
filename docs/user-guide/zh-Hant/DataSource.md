@@ -67,8 +67,9 @@ use Paheon\MeowBase2\DataSource\Adapter\CachedDBSourceAdapter;
 
 $adapter = new CachedDBSourceAdapter($cachedDb, 'users');
 $ds = new DataSource($meow, $adapter, [
-    'id'    => ['source' => 'user_id', 'type' => 'int', 'readonly' => true],
-    'email' => ['type' => 'string', 'required' => true],
+    'id'     => ['source' => 'user_id', 'type' => 'int', 'readonly' => true],
+    'email'  => ['type' => 'string', 'required' => true],
+    'status' => ['type' => 'string'],
 ]);
 $ds->skipInvalid = true;   // 預設 true
 $rows = $ds->select(null, ['status' => 'active']);
