@@ -1,0 +1,108 @@
+<?php
+/**
+ * RouteHandlerTest.php - Exact/Pattern/Prefix handlers and RouteHandler bind
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2
+ */
+declare(strict_types=1);
+
+use Paheon\MeowBase2\Config;
+use Paheon\MeowBase2\Container;
+use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\Router\RouteException;
+use Paheon\MeowBase2\Router\RouteHandler;
+use PHPUnit\Framework\TestCase;
+
+final class RouteHandlerTest extends TestCase {
+
+    /** @var array<string, mixed> */
+    private array $serverBackup = [];
+
+    protected function setUp(): void {
+        $this->serverBackup = $_SERVER;
+    }
+
+    protected function tearDown(): void {
+        $_SERVER = $this->serverBackup;
+        parent::tearDown();
+    }
+
+    private function createMeow(string $path = '/users', string $method = 'GET', bool $web = true): MeowBase {
+        $_SERVER['REQUEST_SCHEME'] = 'http';
+        $_SERVER['HTTP_HOST'] = 'localhost';
+        $_SERVER['SERVER_PORT'] = '80';
+        $_SERVER['REQUEST_URI'] = $path;
+        $_SERVER['QUERY_STRING'] = '';
+        $_SERVER['REQUEST_METHOD'] = $method;
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+        $container = new Container();
+        return new MeowBase($container, $container->get(Config::class), [], $web);
+    }
+
+    private function exactLike(MeowBase $meow, string $hook, string|int $dispatch, string|array $methods = '*'): RouteHandler {
+        return new class($meow, $hook, $dispatch, $methods) extends RouteHandler {
+            public function match(string $path): ?array {
+                return $path === $this->hookPath ? [] : null;
+            }
+        };
+    }
+
+    public function testConstructRejectsSkipDispatch(): void {
+        $this->expectException(\Exception::class);
+        $this->exactLike($this->createMeow(), '/x', RouteException::ROUTE_EXP_SKIP);
+    }
+
+    public function testConstructRejectsEmptyMethods(): void {
+        $this->expectException(\Exception::class);
+        $this->exactLike($this->createMeow(), '/x', Controller::class, []);
+    }
+
+    public function testConstructRejectsNonControllerClass(): void {
+        $this->expectException(\Exception::class);
+        $this->exactLike($this->createMeow(), '/x', \stdClass::class);
+    }
+
+    public function testHookPathTrailingSlashNormalized(): void {
+        $h = $this->exactLike($this->createMeow(), '/users/', Controller::class);
+        self::assertSame('/users', $h->hookPath);
+        self::assertSame(['/users' => Controller::class], $h->sitemap());
+    }
+
+    public function testMatchMissReturnsSkip(): void {
+        $meow = $this->createMeow('/other');
+        $h = $this->exactLike($meow, '/users', Controller::class);
+        self::assertSame(RouteException::ROUTE_EXP_SKIP, $h->handleRoute());
+        self::assertSame([], $meow->router->routeInfo);
+    }
+
+    public function testMethodMissReturnsSkip(): void {
+        $meow = $this->createMeow('/users', 'POST');
+        $h = $this->exactLike($meow, '/users', Controller::class, 'GET');
+        self::assertSame(RouteException::ROUTE_EXP_SKIP, $h->handleRoute());
+        self::assertSame([], $meow->router->routeInfo);
+    }
+
+    public function testHitInstantiatesControllerAndWritesRouteInfo(): void {
+        $meow = $this->createMeow('/users', 'GET');
+        $h = $this->exactLike($meow, '/users', Controller::class, 'GET');
+        $result = $h->handleRoute();
+        self::assertInstanceOf(Controller::class, $result);
+        $info = $meow->router->routeInfo;
+        self::assertSame($h::class, $info['handler']);
+        self::assertSame('/users', $info['hookPath']);
+        self::assertSame('GET', $info['method']);
+        self::assertSame([], $info['params']);
+        self::assertSame(Controller::class, $info['dispatch']);
+    }
+
+    public function testHitReturnsDispatchInt(): void {
+        $meow = $this->createMeow('/old');
+        $h = $this->exactLike($meow, '/old', RouteException::ROUTE_EXP_REDIRECT);
+        self::assertSame(RouteException::ROUTE_EXP_REDIRECT, $h->handleRoute());
+        self::assertSame(RouteException::ROUTE_EXP_REDIRECT, $meow->router->routeInfo['dispatch']);
+    }
+}
