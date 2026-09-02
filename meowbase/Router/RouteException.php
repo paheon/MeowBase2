@@ -15,25 +15,17 @@ namespace Paheon\MeowBase2\Router;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
-use Paheon\MeowBase2\Model\Model;
-use Paheon\MeowBase2\Model\ModelExceptionPageNotFound;
 use Paheon\MeowBase2\SysLog\SysLog;
+use Paheon\MeowBase2\Controller\Controller;
 
-class RouteException {
+class RouteException implements RouteExceptionInterface {
 
     use PropertyCtrl;
     use ErrorCtrl;
 
-    public      const   ROUTE_EXP_OK              = 0;
-    public      const   ROUTE_EXP_UNKNOWN         = 1;
-    public      const   ROUTE_EXP_NOT_FOUND       = 2;
-    public      const   ROUTE_EXP_REDIRECT        = 3;
-    public      const   ROUTE_EXP_PROHITBITED     = 4;
-    public      const   ROUTE_EXP_ERROR           = 5;
-
-    protected   int     $currentExceptionCode = self::ROUTE_EXP_OK;
     protected   MeowBase    $meow;
 
+    protected   int     $currentExceptionCode = self::ROUTE_EXP_SKIP;
     protected   array   $exceptionList = [
         self::ROUTE_EXP_NOT_FOUND   => "notFound",
         self::ROUTE_EXP_REDIRECT    => "redirect",
@@ -48,20 +40,20 @@ class RouteException {
         $this->exceptionList = array_merge($this->exceptionList, $exceptionList);
     }
 
-    public function handleException(int $exception): ?Model {
+    public function handleException(int $exception): ?Controller {
         $this->lastError = "";
         $this->currentExceptionCode = $exception;
         $exceptionHandler = $this->exceptionList[$this->currentExceptionCode] ?? self::ROUTE_EXP_UNKNOWN;
 
-        $model = null;
+        $controller = null;
         $expHandlerFound = false;
         if (is_string($exceptionHandler) && method_exists($this, $exceptionHandler)) {
             // Call exception handler method directly //
-            $model = call_user_func_array([$this, $exceptionHandler], []);
+            $controller = call_user_func_array([$this, $exceptionHandler], []);
             $expHandlerFound = true;
         } else if (is_callable($exceptionHandler)) {
             // Call exception handler function //
-            $model = call_user_func_array($exceptionHandler, [ "exception" => $this ]);
+            $controller = call_user_func_array($exceptionHandler, [ "exception" => $this ]);
             $expHandlerFound = true;
         } 
 
@@ -71,32 +63,33 @@ class RouteException {
             $this->meow->log->sysLogContext(__METHOD__." - ".$this->lastError, [ $exception => $exceptionHandler ], SysLog::WARNING);  
             $this->meow->throwException($this->lastError, 1);
         }
-        return $model;
+        return $controller;
     }
 
-    public function notFound(): ?Model {
+    // Default exception controller //
+    protected function notFound(): ?Controller {
         //$model =new ModelExceptionPageNotFound($this->meow);
-        $model = new Model($this->meow);
+        $controller = new Controller($this->meow);
+        return $controller;
+    }
+
+    protected function redirect(): ?Controller {
+        $controller = new Controller($this->meow);
+        return $controller;
+    }
+
+    protected function prohibited(): ?Controller {
+        $controller = new Controller($this->meow);
+        return $controller;
+    }
+
+    protected function error(): ?Controller {
+        $model = new Controller($this->meow);
         return $model;
     }
 
-    public function redirect(): ?Model {
-        $model = new Model($this->meow);
-        return $model;
-    }
-
-    public function prohibited(): ?Model {
-        $model = new Model($this->meow);
-        return $model;
-    }
-
-    public function error(): ?Model {
-        $model = new Model($this->meow);
-        return $model;
-    }
-
-    public function unknown(): ?Model {
-        $model = new Model($this->meow);
+    protected function unknown(): ?Controller {
+        $model = new Controller($this->meow);
         return $model;
     }
 

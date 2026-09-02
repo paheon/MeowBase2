@@ -15,7 +15,7 @@
 namespace Paheon\MeowBase2\Router;
 
 use Paheon\MeowBase2\MeowBase;
-use Paheon\MeowBase2\Model\Model;
+use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
@@ -37,7 +37,7 @@ class Router {
     protected   array           $routeInfo = [];            // Route Information which extracted by route handler
     protected   bool            $cacheEnable;               // Cache Enable Flag
     protected   int             $cacheExpire;               // Cache Expire Time (in seconds)
-    protected   int             $expCode = RouteException::ROUTE_EXP_OK; // Exception Code
+    protected   int             $expCode = RouteException::ROUTE_EXP_SKIP; // Exception Code
 
     // Constructor //
     public function __construct(MeowBase $meow, array $config = []) {
@@ -60,7 +60,7 @@ class Router {
     }
 
     // Get Model from cache //
-    public function getModelFromCache() : ?Model {
+    public function loadControllerFromCache() : ?Controller {
         $lastError = "";
 
         // Check cache enable //
@@ -108,7 +108,7 @@ class Router {
     }
 
     // Save cache for model
-    public function saveModelToCache(Model|String $model) : ?bool {
+    public function saveControllerToCache(Controller|String $controller) : ?bool {
         
         if (!$this->cacheEnable) {
             $lastError = "Router cache disabled!";
@@ -117,14 +117,14 @@ class Router {
         }
 
         // Get model name //
-        if ($model instanceof Model) {
+        if ($controller instanceof Controller) {
             // model is class
-            $className = get_class($model);
-        } else if ($model) {
+            $className = get_class($controller);
+        } else if ($controller) {
             // model is string 
-            $className = $model;
+            $className = $controller;
         } else {
-            $lastError = "Invalid model detected!";
+            $lastError = "Invalid controller detected!";
             $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::WARNING);
             $this->meow->throwException($this->lastError, 4);
             return null;
@@ -150,7 +150,7 @@ class Router {
         return true;
     }
 
-    public function route() : Model {
+    public function route() : Controller {
         $this->lastError = "";
 
         // onRouteBegin Event //
@@ -167,7 +167,7 @@ class Router {
 
         // Calling route handler //
         $this->meow->model = null;
-        $this->expCode = RouteException::ROUTE_EXP_OK;
+        $this->expCode = RouteException::ROUTE_EXP_SKIP;
         try {
             foreach($this->routeHandlerList as $handler) {
                 $this->meow->model = $handler->handleRoute();
@@ -183,23 +183,23 @@ class Router {
             $this->meow->triggerEvent("onRouteException", $this->meow, [ "router" => $this ]);
             $this->meow->profiler->record("onRouteException event completed", "Router");
             // Default exception handler for Error, Prohitbited, Redirect and Unknown //
-            if (is_null($this->meow->model)) {
-                $this->meow->model = $this->routeException->handleException($this->expCode);
+            if (is_null($this->meow->controller)) {
+                $this->meow->controller = $this->routeException->handleException($this->expCode);
                 $this->meow->log->sysLog(__METHOD__." - Route default exception (code: ".$this->expCode."): ".$this->lastError, SysLog::WARNING);
                 $this->meow->profiler->record("Default exception handler completed", "Router");
             }
         }
 
         // Page not found then run route exception handler//
-        if (is_null($this->meow->model)) {
+        if (!$this->meow->controller) {
             // Page not found //
             $this->expCode == RouteException::ROUTE_EXP_NOT_FOUND;
             $this->meow->triggerEvent("onRouteNotFound", $this->meow, [ "router" => $this ]);
             $this->meow->profiler->record("onRouteNotFound event completed", "Router");
 
             // Load default route exception handler //
-            if (is_null($this->meow->model)) {
-                $this->model = $this->routeException->handleException(RouteException::ROUTE_EXP_NOT_FOUND);
+            if (!$this->meow->controller) {
+                $this->meow->controller = $this->routeException->handleException(RouteException::ROUTE_EXP_NOT_FOUND);
                 $this->meow->log->sysLog(__METHOD__." - Route not found exception (code: ".$this->expCode."): ".$this->lastError, SysLog::WARNING);
                 $this->meow->profiler->record("Not found exception handler completed", "Router");
             }    
@@ -210,9 +210,9 @@ class Router {
         $this->meow->profiler->record("onRouteEnd event completed", "Router");
 
         // Save model to cache //
-        $this->saveModelToCache($this->meow->model);
+        $this->saveControllerToCache($this->meow->controller);
 
-        return $this->meow->model;
+        return $this->meow->controller;
     }
 
 }
