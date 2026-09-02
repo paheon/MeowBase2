@@ -65,4 +65,14 @@ final class WhereMatcherTest extends TestCase {
         $out = (new WhereMatcher())->filter($this->rows(), null);
         self::assertCount(3, $out);
     }
+
+    public function testUnsupportedOperatorIsNonMatch(): void {
+        $out = (new WhereMatcher())->filter($this->rows(), ['age[BETWEEN]' => [20, 30]]);
+        self::assertSame([], array_column($out, 'id'));
+    }
+
+    public function testUnsupportedOperatorWithNullValueDoesNotMatch(): void {
+        $out = (new WhereMatcher())->filter($this->rows(), ['age[BETWEEN]' => null]);
+        self::assertSame([], array_column($out, 'id'));
+    }
 }

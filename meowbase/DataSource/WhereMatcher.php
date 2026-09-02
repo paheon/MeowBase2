@@ -101,9 +101,12 @@ class WhereMatcher {
     private function matchClause(array $row, string $key, mixed $value): bool {
         $field = $key;
         $op = '=';
-        if (preg_match('/^(.+)\[(>|<|>=|<=|!|~|IN)\]$/', $key, $m) === 1) {
-            $field = $m[1];
+        if (preg_match('/^(.+)\[(.+)\]$/', $key, $m) === 1) {
             $op = $m[2];
+            if (!in_array($op, ['>', '<', '>=', '<=', '!', '~', 'IN'], true)) {
+                return false;
+            }
+            $field = $m[1];
         }
         $actual = $row[$field] ?? null;
         return match ($op) {
