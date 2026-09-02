@@ -15,6 +15,7 @@ use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Handler\PatternRouteHandler;
+use Paheon\MeowBase2\Router\Handler\PrefixRouteHandler;
 use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\Router\RouteHandler;
 use PHPUnit\Framework\TestCase;
@@ -144,5 +145,19 @@ final class RouteHandlerTest extends TestCase {
     public function testPatternConstructRejectsUnmatchedBrace(): void {
         $this->expectException(\Exception::class);
         new PatternRouteHandler($this->createMeow(), '/x/{id', Controller::class);
+    }
+
+    public function testPrefixApiNotApiv2(): void {
+        $h = new PrefixRouteHandler($this->createMeow(), '/api', Controller::class);
+        self::assertSame(['rest' => ''], $h->match('/api'));
+        self::assertSame(['rest' => 'v1'], $h->match('/api/v1'));
+        self::assertSame(['rest' => 'v1/users'], $h->match('/api/v1/users'));
+        self::assertNull($h->match('/apiv2'));
+    }
+
+    public function testPrefixRootCatchAll(): void {
+        $h = new PrefixRouteHandler($this->createMeow(), '/', Controller::class);
+        self::assertSame(['rest' => ''], $h->match('/'));
+        self::assertSame(['rest' => 'users/1'], $h->match('/users/1'));
     }
 }
