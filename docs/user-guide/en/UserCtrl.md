@@ -22,7 +22,7 @@ UserCtrl manages user authentication, authorization, and group memberships. Desi
 Auth and permission flow through `UserManager` over CachedDB-backed storage.
 
 ```text
-UserManager::create($db, $config, $password[, group/link/perm DBs])
+UserManager::create($meow, $db, $config, $password[, group/link/perm DBs])
     │
     ├─ createUser / createUserGroup / addUserToGroup
     ├─ setUserPermission / setGroupPermission
@@ -41,7 +41,7 @@ logout() → clear session → updateUserStatus(logout)
 
 | Step | Who | What |
 |------|-----|------|
-| Wire | `UserManager::create` | Build `User` + optional `UserGroup` / `UserPerm` on `CachedDBInterface` |
+| Wire | `UserManager::create` | Build `User` + `UserGroup` + `UserPerm` on CachedDB; mapping is DataSource internally. Optional extra CachedDBs; `null` uses `$db`. |
 | Provision | `createUser` / `createUserGroup` / `addUserToGroup` | Accounts, groups, membership |
 | Authorize data | `setUserPermission` / `setGroupPermission` | Direct and group-level `(item, permission, value)` |
 | Login | `login` | Password check → session; optional `singleLogin` invalidates older sessions |
@@ -50,6 +50,8 @@ logout() → clear session → updateUserStatus(logout)
 | Logout | `logout` | End session and patch logout status |
 
 There is no dedicated UserCtrl config file — pass a `$config` array (see Config Reference).
+
+Storage constructors are `new User($meow, $db, $config)` (and the matching `UserGroup` / `UserPerm` forms); do not pass DataSource.
 
 ## Usage
 
@@ -70,7 +72,7 @@ $config = [
     'singleLogin' => false,
     'password' => ['type' => UserManager::PASSWORD_ENCRYPTED]
 ];
-$userManager = UserManager::create($db, $config, $password);
+$userManager = UserManager::create($meow, $db, $config, $password);
 
 // 4. Check if user is logged in
 if (!$userManager->isLoggedIn()) {
@@ -161,7 +163,7 @@ if ($userManager->isLoggedIn()) {
 | `const` | `PASSWORD_ENCRYPTED` | Indicates passwords are hashed (`encrypted`). |
 | `const` | `LOGIN_LIFE_TIME` | Default login life time in seconds (3600). |
 | `method` | `static resetSharedLocalSessions(): void` | Clears local CLI session storage. |
-| `method` | `static create(CachedDBInterface $db, array $config = [], ?Password $pwdObj = null, ?CachedDBInterface $groupDb = null, ?CachedDBInterface $linkDb = null, ?CachedDBInterface $permDb = null, ?CachedDBInterface $groupPermDb = null): self` | Factory method to build a fully wired UserManager. |
+| `method` | `static create(MeowBase $meow, CachedDBInterface $db, array $config = [], ?Password $pwdObj = null, ?CachedDBInterface $groupDb = null, ?CachedDBInterface $linkDb = null, ?CachedDBInterface $permDb = null, ?CachedDBInterface $groupPermDb = null): self` | Factory method to build a fully wired UserManager. Optional extra CachedDBs; `null` uses `$db`. |
 | `method` | `__construct(User $userObj, array $config = [], ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null)` | Initializes the manager with underlying storage objects. |
 | `method` | `login(string $loginName, string $password, ?bool $forceLogin = null): bool` | Authenticates a user and starts a session. |
 | `method` | `logout(): void` | Terminates the user's session and updates their status. |
@@ -218,7 +220,7 @@ if ($userManager->isLoggedIn()) {
 | `const` | `USER_STATUS_EXPIRED` | Expired status (3). |
 | `const` | `USER_STATUS_DISABLED` | Disabled status (4). |
 | `const` | `USER_STATUS_DELETED` | Deleted status (5). |
-| `method` | `__construct(CachedDBInterface $db, array $config = [])` | Initializes storage backend. |
+| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [])` | Initializes storage backend. |
 | `method` | `getUserField(string $fieldName, ?string $default = null): string` | Retrieves configured DB field name mapping. |
 | `method` | `reset(): void` | Managed by UserManager. |
 | `method` | `getUserByID(int $userID, bool $forceLoad = false, bool $checkExists = false): ?array` | Retrieves raw user array by ID. |
@@ -241,7 +243,7 @@ if ($userManager->isLoggedIn()) {
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
-| `method` | `__construct(CachedDBInterface $db, array $config = [], ?CachedDBInterface $linkDb = null)` | Initializes group and link storage backend. |
+| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [], ?CachedDBInterface $linkDb = null)` | Initializes group and link storage backend. |
 | `method` | `getUserGroupField(string $fieldName, ?string $default = null): string` | Retrieves group field mapping. |
 | `method` | `getUserGroupLinkField(string $fieldName, ?string $default = null): string` | Retrieves link field mapping. |
 | `method` | `getUserGroupByID(int $userGroupID, bool $forceLoad = false, bool $checkExists = false): ?array` | Retrieves a group record by ID. |
@@ -266,7 +268,7 @@ if ($userManager->isLoggedIn()) {
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
-| `method` | `__construct(CachedDBInterface $db, array $config = [], ?CachedDBInterface $groupPermDb = null)` | Initializes permission storage backend. |
+| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [], ?CachedDBInterface $groupPermDb = null)` | Initializes permission storage backend. |
 | `method` | `getUserPermField(string $fieldName, ?string $default = null): string` | Retrieves user permission field mapping. |
 | `method` | `getUserGroupPermField(string $fieldName, ?string $default = null): string` | Retrieves group permission field mapping. |
 | `method` | `reset(): void` | Managed by UserManager. |

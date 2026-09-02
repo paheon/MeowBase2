@@ -439,10 +439,11 @@ function createDemoCachedDbCsv(
 /**
  * Build UserManager demo stack using separate CSV CachedDB files (one schema per file).
  *
+ * @param MeowBase $meow Application MeowBase (first arg of User / UserGroup / UserPerm).
  * @param list<string>|null $reusePaths Reuse existing CSV paths (for continue-login demo).
  * @return array{manager: UserManager, paths: list<string>, user: User, group: UserGroup, perm: UserPerm}
  */
-function createDemoUserCtrlCsvStack(Cache $cache, SysLog $log, ?array $reusePaths = null): array {
+function createDemoUserCtrlCsvStack(MeowBase $meow, Cache $cache, SysLog $log, ?array $reusePaths = null): array {
     global $tempFiles;
 
     $paths = [];
@@ -496,9 +497,9 @@ function createDemoUserCtrlCsvStack(Cache $cache, SysLog $log, ?array $reusePath
 
     $config = demoUserCtrlConfig('csv');
 
-    $user = new User($userDb, $config);
-    $group = new UserGroup($groupDb, $config, $linkDb);
-    $perm = new UserPerm($permDb, $config, $groupPermDb);
+    $user = new User($meow, $userDb, $config);
+    $group = new UserGroup($meow, $groupDb, $config, $linkDb);
+    $perm = new UserPerm($meow, $permDb, $config, $groupPermDb);
     $manager = new UserManager($user, $config, $password, $group, $perm);
 
     return [
@@ -543,6 +544,7 @@ function demoUserCtrlConfig(string $engineTag): array {
  * }|null
  */
 function createDemoUserCtrlSqlStack(
+    MeowBase $meow,
     Config $config,
     Cache $cache,
     SysLog $log,
@@ -622,9 +624,9 @@ function createDemoUserCtrlSqlStack(
         'userGroupPermTable' => $tables['users_groups_perm'],
     ]);
 
-    $user = new User($db, $ucConfig);
-    $group = new UserGroup($db, $ucConfig, $db);
-    $perm = new UserPerm($db, $ucConfig, $db);
+    $user = new User($meow, $db, $ucConfig);
+    $group = new UserGroup($meow, $db, $ucConfig, $db);
+    $perm = new UserPerm($meow, $db, $ucConfig, $db);
     $manager = new UserManager($user, $ucConfig, $password, $group, $perm);
 
     return [
@@ -655,6 +657,7 @@ function createDemoUserCtrlSqlStack(
  * }|null
  */
 function createDemoUserCtrlStackByEngine(
+    MeowBase $meow,
     string $engine,
     Cache $cache,
     SysLog $log,
@@ -662,10 +665,10 @@ function createDemoUserCtrlStackByEngine(
     ?array $reuseKey = null,
 ): ?array {
     if ($engine === CachedDBFactory::ENGINE_CSV) {
-        return createDemoUserCtrlCsvStack($cache, $log, $reuseKey['paths'] ?? null);
+        return createDemoUserCtrlCsvStack($meow, $cache, $log, $reuseKey['paths'] ?? null);
     }
     if ($engine === CachedDBFactory::ENGINE_SQL) {
-        return createDemoUserCtrlSqlStack($config, $cache, $log, $reuseKey);
+        return createDemoUserCtrlSqlStack($meow, $config, $cache, $log, $reuseKey);
     }
 
     return null;
@@ -4345,7 +4348,7 @@ guideSection(
         foreach ($engines as $engine) {
             demoUserCtrlEngineTimed($meow, $engine, '17.1 stack build', static function () use ($engine, $cache, $log, $meow, &$sqlCleanup, &$csvCleanup): void {
                 demo('--- build stack: ' . $engine . ' ---');
-                $stack = createDemoUserCtrlStackByEngine($engine, $cache, $log, $meow->config);
+                $stack = createDemoUserCtrlStackByEngine($meow, $engine, $cache, $log, $meow->config);
                 demoVar('[' . $engine . '] stack built', $stack !== null);
                 check($stack !== null, '[' . $engine . '] UserManager stack built');
                 if ($stack === null) {
@@ -4373,7 +4376,7 @@ guideSection(
         foreach ($engines as $engine) {
             demoUserCtrlEngineTimed($meow, $engine, '17.2 storage layer', static function () use ($engine, $cache, $log, $meow, &$sqlCleanup, &$csvCleanup): void {
                 demo('--- storage layer: ' . $engine . ' ---');
-                $stack = createDemoUserCtrlStackByEngine($engine, $cache, $log, $meow->config);
+                $stack = createDemoUserCtrlStackByEngine($meow, $engine, $cache, $log, $meow->config);
                 if ($stack === null) {
                     fail('[' . $engine . '] stack build failed');
                     return;
@@ -4423,7 +4426,7 @@ guideSection(
         foreach ($engines as $engine) {
             demoUserCtrlEngineTimed($meow, $engine, '17.3 login failures', static function () use ($engine, $cache, $log, $meow, &$sqlCleanup, &$csvCleanup): void {
                 demo('--- login failures: ' . $engine . ' ---');
-                $stack = createDemoUserCtrlStackByEngine($engine, $cache, $log, $meow->config);
+                $stack = createDemoUserCtrlStackByEngine($meow, $engine, $cache, $log, $meow->config);
                 if ($stack === null) {
                     fail('[' . $engine . '] stack build failed');
                     return;
@@ -4462,7 +4465,7 @@ guideSection(
             demoUserCtrlEngineTimed($meow, $engine, '17.4 login success', static function () use ($engine, $cache, $log, $meow, &$sqlCleanup, &$csvCleanup): void {
                 demo('--- login success: ' . $engine . ' ---');
                 UserManager::resetSharedLocalSessions();
-                $stack = createDemoUserCtrlStackByEngine($engine, $cache, $log, $meow->config);
+                $stack = createDemoUserCtrlStackByEngine($meow, $engine, $cache, $log, $meow->config);
                 if ($stack === null) {
                     fail('[' . $engine . '] stack build failed');
                     return;
@@ -4511,14 +4514,14 @@ guideSection(
 
     subtestRun('17.5 Continue login (new UserManager, same backend + session)', static function () use ($cache, $log, $meow, $engines, &$sqlCleanup, &$csvCleanup): void {
         code(
-            '$manager2 = createDemoUserCtrlStackByEngine($engine, ..., $reuseKey)["manager"];' . "\n"
+            '$manager2 = createDemoUserCtrlStackByEngine($meow, $engine, ..., $reuseKey)["manager"];' . "\n"
             . '$manager2->continueLogin();'
         );
         foreach ($engines as $engine) {
             demoUserCtrlEngineTimed($meow, $engine, '17.5 continue login', static function () use ($engine, $cache, $log, $meow, &$sqlCleanup, &$csvCleanup): void {
                 demo('--- continue login: ' . $engine . ' ---');
                 UserManager::resetSharedLocalSessions();
-                $stack = createDemoUserCtrlStackByEngine($engine, $cache, $log, $meow->config);
+                $stack = createDemoUserCtrlStackByEngine($meow, $engine, $cache, $log, $meow->config);
                 if ($stack === null) {
                     fail('[' . $engine . '] stack build failed');
                     return;
@@ -4533,7 +4536,7 @@ guideSection(
                 demoVar('[' . $engine . '] initial login() return', $initialLogin);
                 demoVar('[' . $engine . '] sessionID after login', $manager->getSessionID());
 
-                $manager2 = createDemoUserCtrlStackByEngine($engine, $cache, $log, $meow->config, $stack['reuseKey'])['manager'];
+                $manager2 = createDemoUserCtrlStackByEngine($meow, $engine, $cache, $log, $meow->config, $stack['reuseKey'])['manager'];
                 $continued = $manager2->continueLogin();
                 demoVar('[' . $engine . '] continueLogin() return', $continued);
                 demoVar('[' . $engine . '] manager2 resolveUserID() return', $manager2->resolveUserID());
@@ -4564,7 +4567,7 @@ guideSection(
             demoUserCtrlEngineTimed($meow, $engine, '17.6 logout and change password', static function () use ($engine, $cache, $log, $meow, &$sqlCleanup, &$csvCleanup): void {
                 demo('--- logout / change password: ' . $engine . ' ---');
                 UserManager::resetSharedLocalSessions();
-                $stack = createDemoUserCtrlStackByEngine($engine, $cache, $log, $meow->config);
+                $stack = createDemoUserCtrlStackByEngine($meow, $engine, $cache, $log, $meow->config);
                 if ($stack === null) {
                     fail('[' . $engine . '] stack build failed');
                     return;

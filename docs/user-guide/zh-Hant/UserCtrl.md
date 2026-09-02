@@ -22,7 +22,7 @@ UserCtrl 負責管理使用者認證 (Authentication)、授權 (Authorization) �
 認證與權限皆經由 `UserManager`，底層為 CachedDB 儲存。
 
 ```text
-UserManager::create($db, $config, $password[, group/link/perm DBs])
+UserManager::create($meow, $db, $config, $password[, group/link/perm DBs])
     │
     ├─ createUser / createUserGroup / addUserToGroup
     ├─ setUserPermission / setGroupPermission
@@ -41,7 +41,7 @@ logout() → 清除 session → updateUserStatus(logout)
 
 | 步驟 | 誰做 | 做什麼 |
 |------|------|--------|
-| 組裝 | `UserManager::create` | 在 `CachedDBInterface` 上建立 `User` 與可選的 `UserGroup` / `UserPerm` |
+| 組裝 | `UserManager::create` | 在 CachedDB 上建立 `User` + `UserGroup` + `UserPerm`；對應到 DataSource 是內部實作。可選額外 CachedDB；`null` 則用 `$db`。 |
 | 佈建 | `createUser` / `createUserGroup` / `addUserToGroup` | 帳號、群組、成員關係 |
 | 授權資料 | `setUserPermission` / `setGroupPermission` | 直接與群組層級的 `(item, permission, value)` |
 | 登入 | `login` | 驗證密碼 → session；可選 `singleLogin` 使舊工作階段失效 |
@@ -50,6 +50,8 @@ logout() → 清除 session → updateUserStatus(logout)
 | 登出 | `logout` | 結束 session 並更新登出狀態 |
 
 UserCtrl 沒有專用設定檔——請傳入 `$config` 陣列（見 Config Reference）。
+
+儲存層建構子為 `new User($meow, $db, $config)`（`UserGroup` / `UserPerm` 同形）；請勿傳入 DataSource。
 
 ## 使用說明 (Usage)
 
@@ -70,7 +72,7 @@ $config = [
     'singleLogin' => false,
     'password' => ['type' => UserManager::PASSWORD_ENCRYPTED]
 ];
-$userManager = UserManager::create($db, $config, $password);
+$userManager = UserManager::create($meow, $db, $config, $password);
 
 // 4. 檢查使用者是否已登入
 if (!$userManager->isLoggedIn()) {
@@ -161,7 +163,7 @@ if ($userManager->isLoggedIn()) {
 | `const` | `PASSWORD_ENCRYPTED` | 標示密碼會進行雜湊處理 (`encrypted`)。 |
 | `const` | `LOGIN_LIFE_TIME` | 預設登入的有效存活時間 (秒) (3600)。 |
 | `method` | `static resetSharedLocalSessions(): void` | 清除本地端 CLI 共用 Session 儲存陣列。 |
-| `method` | `static create(CachedDBInterface $db, array $config = [], ?Password $pwdObj = null, ?CachedDBInterface $groupDb = null, ?CachedDBInterface $linkDb = null, ?CachedDBInterface $permDb = null, ?CachedDBInterface $groupPermDb = null): self` | 透過原廠模式自動組合完整的 UserManager。 |
+| `method` | `static create(MeowBase $meow, CachedDBInterface $db, array $config = [], ?Password $pwdObj = null, ?CachedDBInterface $groupDb = null, ?CachedDBInterface $linkDb = null, ?CachedDBInterface $permDb = null, ?CachedDBInterface $groupPermDb = null): self` | 透過原廠模式自動組合完整的 UserManager。可選額外 CachedDB；`null` 則用 `$db`。 |
 | `method` | `__construct(User $userObj, array $config = [], ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null)` | 透過傳入的底層儲存物件初始化管理員。 |
 | `method` | `login(string $loginName, string $password, ?bool $forceLogin = null): bool` | 驗證使用者並啟動 Session 登入。 |
 | `method` | `logout(): void` | 終止使用者 Session 並更新其登出狀態。 |
@@ -218,7 +220,7 @@ if ($userManager->isLoggedIn()) {
 | `const` | `USER_STATUS_EXPIRED` | 逾期狀態 (3)。 |
 | `const` | `USER_STATUS_DISABLED` | 停用狀態 (4)。 |
 | `const` | `USER_STATUS_DELETED` | 刪除狀態 (5)。 |
-| `method` | `__construct(CachedDBInterface $db, array $config = [])` | 初始化資料庫儲存後端。 |
+| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [])` | 初始化資料庫儲存後端。 |
 | `method` | `getUserField(string $fieldName, ?string $default = null): string` | 讀取 DB 對應欄位設定。 |
 | `method` | `reset(): void` | 內部狀態重設，主要受 UserManager 控制。 |
 | `method` | `getUserByID(int $userID, bool $forceLoad = false, bool $checkExists = false): ?array` | 依 ID 讀取原始陣列資料。 |
@@ -241,7 +243,7 @@ if ($userManager->isLoggedIn()) {
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
-| `method` | `__construct(CachedDBInterface $db, array $config = [], ?CachedDBInterface $linkDb = null)` | 初始化群組及中介關聯儲存後端。 |
+| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [], ?CachedDBInterface $linkDb = null)` | 初始化群組及中介關聯儲存後端。 |
 | `method` | `getUserGroupField(string $fieldName, ?string $default = null): string` | 讀取群組 DB 對應欄位設定。 |
 | `method` | `getUserGroupLinkField(string $fieldName, ?string $default = null): string` | 讀取中介關聯 DB 對應欄位設定。 |
 | `method` | `getUserGroupByID(int $userGroupID, bool $forceLoad = false, bool $checkExists = false): ?array` | 讀取群組資料紀錄。 |
@@ -266,7 +268,7 @@ if ($userManager->isLoggedIn()) {
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
-| `method` | `__construct(CachedDBInterface $db, array $config = [], ?CachedDBInterface $groupPermDb = null)` | 初始化權限儲存後端。 |
+| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [], ?CachedDBInterface $groupPermDb = null)` | 初始化權限儲存後端。 |
 | `method` | `getUserPermField(string $fieldName, ?string $default = null): string` | 讀取使用者權限欄位對應。 |
 | `method` | `getUserGroupPermField(string $fieldName, ?string $default = null): string` | 讀取群組權限欄位對應。 |
 | `method` | `reset(): void` | 內部狀態重設。 |
