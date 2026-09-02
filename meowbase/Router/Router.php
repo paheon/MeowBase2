@@ -173,41 +173,56 @@ class Router {
         $this->meow->controller = null;
         $this->expCode = RouteException::ROUTE_EXP_SKIP;
         try {
-            foreach($this->routeHandlerList as $handler) {
+            foreach ($this->routeHandlerList as $handler) {
                 $result = $handler->handleRoute();
                 if ($result instanceof Controller) {
                     $this->meow->controller = $result;
-                    $this->meow->triggerEvent("onRouteGenModel", $this->meow, [ "router" => $this ]);
-                    $this->meow->profiler->record("onRouteGenModel event completed", "Router");
+                    $this->meow->triggerEvent('onRouteGenModel', $this->meow, ['router' => $this]);
+                    $this->meow->profiler->record('onRouteGenModel event completed', 'Router');
+                    break;
+                }
+                if (is_int($result) && $result !== RouteException::ROUTE_EXP_SKIP) {
+                    $this->expCode = $result;
+                    $this->meow->triggerEvent('onRouteException', $this->meow, ['router' => $this]);
+                    $this->meow->profiler->record('onRouteException event completed', 'Router');
+                    if ($this->meow->controller === null) {
+                        $this->meow->controller = $this->routeException->handleException($this->expCode);
+                        $this->meow->log->sysLog(
+                            __METHOD__ . ' - Route default exception (code: ' . $this->expCode . '): ' . $this->lastError,
+                            SysLog::WARNING
+                        );
+                        $this->meow->profiler->record('Default exception handler completed', 'Router');
+                    }
                     break;
                 }
             }
         } catch (\Exception $exp) {
             $this->expCode = $exp->getCode();
             $this->lastError = $exp->getMessage();
-            $this->meow->triggerEvent("onRouteException", $this->meow, [ "router" => $this ]);
-            $this->meow->profiler->record("onRouteException event completed", "Router");
-            // Default exception handler for Error, Prohitbited, Redirect and Unknown //
+            $this->meow->triggerEvent('onRouteException', $this->meow, ['router' => $this]);
+            $this->meow->profiler->record('onRouteException event completed', 'Router');
             if (is_null($this->meow->controller)) {
                 $this->meow->controller = $this->routeException->handleException($this->expCode);
-                $this->meow->log->sysLog(__METHOD__." - Route default exception (code: ".$this->expCode."): ".$this->lastError, SysLog::WARNING);
-                $this->meow->profiler->record("Default exception handler completed", "Router");
+                $this->meow->log->sysLog(
+                    __METHOD__ . ' - Route default exception (code: ' . $this->expCode . '): ' . $this->lastError,
+                    SysLog::WARNING
+                );
+                $this->meow->profiler->record('Default exception handler completed', 'Router');
             }
         }
 
-        // Page not found then run route exception handler//
         if (!$this->meow->controller) {
-            // Page not found //
-            $this->expCode == RouteException::ROUTE_EXP_NOT_FOUND;
-            $this->meow->triggerEvent("onRouteNotFound", $this->meow, [ "router" => $this ]);
-            $this->meow->profiler->record("onRouteNotFound event completed", "Router");
-
-            // Load default route exception handler //
+            $this->expCode = RouteException::ROUTE_EXP_NOT_FOUND;
+            $this->meow->triggerEvent('onRouteNotFound', $this->meow, ['router' => $this]);
+            $this->meow->profiler->record('onRouteNotFound event completed', 'Router');
             if (!$this->meow->controller) {
                 $this->meow->controller = $this->routeException->handleException(RouteException::ROUTE_EXP_NOT_FOUND);
-                $this->meow->log->sysLog(__METHOD__." - Route not found exception (code: ".$this->expCode."): ".$this->lastError, SysLog::WARNING);
-                $this->meow->profiler->record("Not found exception handler completed", "Router");
-            }    
+                $this->meow->log->sysLog(
+                    __METHOD__ . ' - Route not found exception (code: ' . $this->expCode . '): ' . $this->lastError,
+                    SysLog::WARNING
+                );
+                $this->meow->profiler->record('Not found exception handler completed', 'Router');
+            }
         }
 
         // onRouteEnd Event //
