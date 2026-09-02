@@ -42,6 +42,12 @@ CachedDB 是 cache-aside 資料層：同一套 Medoo 風格 API 可走 SQL（`Ca
 
 [使用指南](docs/user-guide/zh-Hant/CachedDB.md)
 
+## DataSource
+
+DataSource 把 SQL、CSV（透過 CachedDB）、JSON 檔、序列化陣列與 JSON API 統一成陣列，並套用欄位對應、驗證與計算欄位。寫入依 adapter 選擇性支援。v1 沒有 factory：每個資源建構一個 DataSource，傳入 `MeowBase`、adapter 與 schema。
+
+[使用指南](docs/user-guide/zh-Hant/DataSource.md)
+
 ## CsvDB
 
 CsvDB 把 CSV 當成記憶體中的資料表：標頭、內建 `csvRowID` / `csvCreate` / `csvUpdate`、搜尋，以及 Medoo 風格的 `orderBy`。讓中小型資料能放在檔案裡、不必架 SQL，同時作為 CachedDBCSV 的底層引擎。

@@ -14,6 +14,7 @@
 | API         | [zh-Hant](zh-Hant/API.md)         | [en](en/API.md)         | JsonAPI 請求／回應生命週期                                                          |
 | Cache       | [zh-Hant](zh-Hant/Cache.md)       | [en](en/Cache.md)       | findItem → set/tag/save；CacheFactory                                       |
 | CachedDB    | [zh-Hant](zh-Hant/CachedDB.md)    | [en](en/CachedDB.md)    | Cache-aside 資料庫；CSV/SQL + factory                                          |
+| DataSource  | [zh-Hant](zh-Hant/DataSource.md)  | [en](en/DataSource.md)  | 陣列管線：SQL／CSV／JSON／API                                                    |
 | CsvDB       | [zh-Hant](zh-Hant/CsvDB.md)       | [en](en/CsvDB.md)       | 檔案 CSV 儲存；CRUD / queue / orderBy                                           |
 | DTree       | [zh-Hant](zh-Hant/DTree.md)       | [en](en/DTree.md)       | 建樹 → 路徑 → iterator                                                         |
 | HTML        | [zh-Hant](zh-Hant/HTML.md)        | [en](en/HTML.md)        | Request / Response；以事件串接 `send()`                                          |

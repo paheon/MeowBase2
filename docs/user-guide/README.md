@@ -14,6 +14,7 @@ This is the English index for the MeowBase2 User Guide.
 | API         | [en](en/API.md)         | [zh-Hant](zh-Hant/API.md)         | JsonAPI request/response lifecycle                                            |
 | Cache       | [en](en/Cache.md)       | [zh-Hant](zh-Hant/Cache.md)       | findItem → set/tag/save; CacheFactory                                         |
 | CachedDB    | [en](en/CachedDB.md)    | [zh-Hant](zh-Hant/CachedDB.md)    | Cache-aside DB; CSV/SQL + factory                                             |
+| DataSource  | [en](en/DataSource.md) | [zh-Hant](zh-Hant/DataSource.md) | Array pipeline over SQL/CSV/JSON/API |
 | CsvDB       | [en](en/CsvDB.md)       | [zh-Hant](zh-Hant/CsvDB.md)       | File CSV store; CRUD / queue / orderBy                                        |
 | DTree       | [en](en/DTree.md)       | [zh-Hant](zh-Hant/DTree.md)       | Tree build → path → iterator                                                  |
 | HTML        | [en](en/HTML.md)        | [zh-Hant](zh-Hant/HTML.md)        | Request / Response; wire `send()` via events                                  |

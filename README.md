@@ -42,6 +42,12 @@ Reads (`select`, `get`, `has`, `count`, …) build a deterministic cache key. On
 
 [User guide](docs/user-guide/en/CachedDB.md)
 
+## DataSource
+
+DataSource unifies SQL, CSV (via CachedDB), JSON files, serialized arrays, and JSON APIs as arrays, with field mapping, validation, and calculated fields. Writes are optional per adapter. There is no factory in v1: construct one DataSource per resource with a `MeowBase` instance, an adapter, and a schema.
+
+[User guide](docs/user-guide/en/DataSource.md)
+
 ## CsvDB
 
 CsvDB treats a CSV file as an in-memory table: headers, built-in `csvRowID` / `csvCreate` / `csvUpdate`, search, and Medoo-style `orderBy`. It exists so small datasets can live on disk without a SQL server, and so CachedDBCSV has a real engine underneath.
