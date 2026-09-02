@@ -20,7 +20,7 @@ Callers still pass SQL or CSV `CachedDBInterface` instances. `DataSource` is not
 | Date writes | Outbound conversion stays in UserCtrl. DataSource `transform` is read-only; `type` `datetime` would turn `0` into `1970-01-01`. |
 | DataSource `skipInvalid` | Leave default `true`. Do not set `useException` on DataSource. UserCtrl interprets empty `get()` / `insert() === false` / `update() === 0` itself. |
 | Field-map config | Keep `config['userFields']` and the other `*Fields` / `*Table` keys. Do not replace them. |
-| `UserManager::create` DBs | One `CachedDBInterface $db` only. Drop `$groupDb` / `$linkDb` / `$permDb` / `$groupPermDb`. All five tables share that `$db`. |
+| `UserManager::create` DBs | Keep optional `$groupDb` / `$linkDb` / `$permDb` / `$groupPermDb` for CSV (separate files). If `$db` is SQL (`CachedDBSQL`), ignore those four arguments and wire every table on `$db`. |
 
 ## Current code this design fixes
 
@@ -33,20 +33,25 @@ That mapping is the job DataSource already does (except write-side date transfor
 ## Architecture
 
 ```text
-UserManager::create($meow, $db, $config, $password)
+UserManager::create($meow, $db, $config, $password[, $groupDb, $linkDb, $permDb, $groupPermDb])
   ├─ new User($meow, $db, $config)
   │     └─ DataSource $users          (CachedDBSourceAdapter + $userFields schema)
-  ├─ new UserGroup($meow, $db, $config)
-  │     ├─ DataSource $groups         (groups table on $db)
-  │     └─ DataSource $groupLinks     (link table on $db)
-  └─ new UserPerm($meow, $db, $config)
+  ├─ new UserGroup($meow, $groupDb, $config, $linkDb)
+  │     ├─ DataSource $groups
+  │     └─ DataSource $groupLinks     (link table on $linkDb)
+  └─ new UserPerm($meow, $permDb, $config, $groupPermDb)
         ├─ DataSource $userPerms
         └─ DataSource $groupPerms
 ```
 
-Typical use (SQL, or one CSV engine that holds every table) is `create($meow, $db, $config, $password)`. The four extra CachedDB arguments on today’s `create()` go away; they were always `$db` unless someone overrode them.
+`create()` keeps the four optional CachedDB arguments so CSV callers can point each table at its own file. SQL callers pass only `$db` (or may pass extras that are ignored).
 
-Separate CSV files stay possible by constructing storage objects yourself (each with its own CachedDB) and passing them to `UserManager::__construct`. `UserGroup` still accepts optional `$linkDb` and `UserPerm` still accepts optional `$groupPermDb` for that path only; omitted, they default to the same `$db` as the object.
+Resolution inside `create()`:
+
+- If `$db instanceof CachedDBSQL`: ignore `$groupDb` / `$linkDb` / `$permDb` / `$groupPermDb` even when non-null. Wire `User`, `UserGroup`, and `UserPerm` all on `$db` (`$linkDb` / `$groupPermDb` default to `$db` as well).
+- Otherwise (CSV): same coalescing as today: `$groupDb ?? $db`, `$linkDb ?? $groupDb`, `$permDb ?? $db`, `$groupPermDb ?? $permDb`.
+
+`UserGroup` still accepts optional `$linkDb` and `UserPerm` still accepts optional `$groupPermDb` on their own constructors (CSV / pre-built objects). Omitted, they default to that object’s `$db`. `UserManager::__construct` is unchanged.
 
 - Callers still pass SQL or CSV CachedDB. DataSource is **not** returned, type-hinted, or documented as a UserCtrl public dependency beyond “storage is CachedDB; mapping is DataSource internally.”
 - `UserManager::__construct(User $userObj, …)` stays. Only `create()` and the three storage constructors change.
@@ -64,7 +69,7 @@ Separate CSV files stay possible by constructing storage objects yourself (each 
 | `meowbase/UserCtrl/UserGroup.php` | Same for `$groups` and `$groupLinks` |
 | `meowbase/UserCtrl/UserPerm.php` | Same for `$userPerms` and `$groupPerms` |
 | `meowbase/UserCtrl/UserCtrlTrait.php` | Schema helper; optional db on `withCacheBypass`; PK helpers stay on `$db` |
-| `meowbase/UserCtrl/UserManager.php` | `create(MeowBase $meow, CachedDBInterface $db, array $config = [], ?Password $pwdObj = null)` |
+| `meowbase/UserCtrl/UserManager.php` | `create(MeowBase $meow, CachedDBInterface $db, …, ?CachedDBInterface $groupDb, $linkDb, $permDb, $groupPermDb)`; SQL ignores the four extras |
 | `tests/UserCtrlTest.php` | Pass `MeowBase`; add mapping / date / CSV PK / `forceLoad` cases |
 | `example/demo.php` | Pass `$meow` into CSV and SQL UserCtrl stacks |
 | `docs/user-guide/en/UserCtrl.md` | Constructors take `MeowBase` first |
@@ -80,6 +85,10 @@ UserManager::create(
     CachedDBInterface $db,
     array $config = [],
     ?Password $pwdObj = null,
+    ?CachedDBInterface $groupDb = null,
+    ?CachedDBInterface $linkDb = null,
+    ?CachedDBInterface $permDb = null,
+    ?CachedDBInterface $groupPermDb = null,
 ): self
 
 User::__construct(MeowBase $meow, CachedDBInterface $db, array $config = [])
@@ -89,15 +98,23 @@ UserPerm::__construct(MeowBase $meow, CachedDBInterface $db, array $config = [],
 
 `$meow` is used only to construct DataSource (`new DataSource($meow, $adapter, $schema)`). UserManager does not store `$meow`.
 
-`create()` always wires:
+SQL:
 
 ```php
 new User($meow, $db, $config)
-new UserGroup($meow, $db, $config)       // $linkDb defaults to $db
-new UserPerm($meow, $db, $config)        // $groupPermDb defaults to $db
+new UserGroup($meow, $db, $config)       // extras ignored
+new UserPerm($meow, $db, $config)
 ```
 
-User-guide examples drop `[, group/link/perm DBs]` and show `UserManager::create($meow, $db, $config, $password)` only.
+CSV (after coalescing nulls):
+
+```php
+new User($meow, $db, $config)
+new UserGroup($meow, $groupDb, $config, $linkDb)
+new UserPerm($meow, $permDb, $config, $groupPermDb)
+```
+
+User-guide: `UserManager::create($meow, $db, $config, $password[, group/link/perm DBs])`. Note that SQL ignores the extra DBs.
 
 Deny-write on each storage object adds the DataSource properties (`users`, `groups`, `groupLinks`, `userPerms`, `groupPerms`). They are not part of the public UserCtrl API.
 
@@ -236,7 +253,9 @@ UserCtrl **error codes and messages stay the same** (invalid ID, not found, fail
   - date outbound: `0` written as `'0000-00-00 00:00:00'`
   - CSV insert: empty `user_id` still yields a positive id via `csvRowID` + `syncPrimaryKeyAfterInsert`
   - `forceLoad` still disables CachedDB cache around the DataSource call
-- **Docs:** `docs/user-guide/en/UserCtrl.md` and `zh-Hant/UserCtrl.md` — `UserManager::create($meow, $db, $config, $password)` only (no extra CachedDB arguments); storage still sits on CachedDB; mapping is DataSource internally. Do not document DataSource as a UserCtrl constructor argument. CSV multi-file examples use `new User` / `new UserGroup` / `new UserPerm` then `new UserManager(...)`.
+  - CSV `create()`: optional extra CachedDBs are used (nulls coalesce to `$db` / `$groupDb` / `$permDb` as above)
+  - SQL `create()`: extra CachedDBs are ignored; storage objects all wrap `$db`
+- **Docs:** `docs/user-guide/en/UserCtrl.md` and `zh-Hant/UserCtrl.md` — `UserManager::create($meow, $db, $config, $password[, group/link/perm DBs])`; SQL uses `$db` only; CSV may pass per-table CachedDB. Storage still sits on CachedDB; mapping is DataSource internally. Do not document DataSource as a UserCtrl constructor argument.
 
 ## Out of scope
 
