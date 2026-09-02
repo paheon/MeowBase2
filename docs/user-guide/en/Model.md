@@ -4,27 +4,19 @@
 
 ## Design Philosophy
 
-The `Model` class serves as the foundational base class for all application models in MeowBase2. It provides a standard structure for models that are resolved by the `Router` and executed during the `MeowBase` request lifecycle. By extending this class, developers gain automatic access to the core `MeowBase` instance, property protection via `PropertyCtrl`, and standardized error handling via `ErrorCtrl`.
+The `Model` class serves as the foundational base class for application models in MeowBase2. Routing resolves a [Controller](Router.md), not a `Model`; Controllers (and other app code) may still construct and run Models. By extending this class, developers gain automatic access to the core `MeowBase` instance, property protection via `PropertyCtrl`, and standardized error handling via `ErrorCtrl`.
 
 ## How it works & when to use
 
-During a web request, the [Router](Router.md) iterates through registered `RouteHandler`s until one returns an instance of a `Model` (or a subclass). Once resolved, `MeowBase::run()` stores the model on `$meow->model` but **does not automatically invoke** `model->run()` — that call is currently commented out in `MeowBase::run()`:
-
-```php
-//$this->response = $this->model->run();
-```
-
-Your application must call `$meow->model->run()` explicitly, for example by attaching a listener to the `onBeforeRunModel` event. This remains the case unless/until the framework call is uncommented.
-
-The default `run()` method simply triggers `onModelRunBegin` and `onModelRunEnd` events on the `MeowBase` instance, allowing you to hook into the model's lifecycle.
+During a web request, the [Router](Router.md) iterates through registered `RouteHandler`s until one returns a `Controller`. Controllers may use `Model` subclasses for business logic. The default `Model::run()` method simply triggers `onModelRunBegin` and `onModelRunEnd` events on the `MeowBase` instance, allowing you to hook into the model's lifecycle.
 
 **When to use:**
-- As the base class for all your application's controllers or business logic models.
-- When you need a standardized way to handle requests resolved by the `Router`.
+- As the base class for application business-logic models used from Controllers or other services.
+- When you need a standardized `MeowBase`-aware structure with `PropertyCtrl` / `ErrorCtrl`.
 
 ## Lifecycle
 
-How a Model fits into the web request path:
+How a Model fits into the web request path (Router resolves Controllers; Models are optional app logic):
 
 ```text
 HTTP request
@@ -33,40 +25,29 @@ HTTP request
 MeowBase::run()
     │  onBeforeRouting
     ▼
-Router::getModelFromCache() / route()
-    │  returns Model subclass
+Router::loadControllerFromCache() / route()
+    │  returns Controller
     ▼
-onBeforeRunModel  ──►  (app) $meow->model->run()
+Controller::run()  ──►  (optional) new YourModel($meow)->run()
                             │
                             ├─ onModelRunBegin
                             ├─ subclass business logic
                             ├─ set $meow->response content
-                            ├─ (optional) $meow->response->send()
                             └─ onModelRunEnd
-    │
-    ▼
-onBeforeResponse / onAfterProcessResponse
 ```
 
 | Step | Who | What |
 |------|-----|------|
-| Resolve | `Router` / `RouteHandler` | Match URL; return a `Model` (or subclass) |
-| Store | `MeowBase::run()` | Assign to `$meow->model` (cache optional) |
-| Invoke | App via `onBeforeRunModel` | Call `$meow->model->run()` — framework does **not** auto-call |
+| Resolve | `Router` / `RouteHandler` | Match path; return a `Controller` (see [Router](Router.md)) |
+| Store | `MeowBase::run()` | Assign to `$meow->controller` (cache optional via `loadControllerFromCache`) |
+| Model | App / Controller | Construct and call `$model->run()` when needed |
 | Begin/end | `Model::run()` | Fire `onModelRunBegin` / `onModelRunEnd` (keep via `parent::run()`) |
-| Output | Model or `onBeforeResponse` | Set `$meow->response` content and `send()` |
 
 ## Usage
 
 You should create your own model classes that extend `Paheon\MeowBase2\Model\Model`. Your custom models will typically override the `run()` method to execute specific business logic, interact with the database, and prepare a response using the [HTML](HTML.md) component. Call `parent::run()` so the default lifecycle events still fire.
 
-Because `MeowBase::run()` does not call `model->run()` automatically, wire it up yourself — for example:
-
-```php
-$meow->registerEvent('onBeforeRunModel', function ($meow) {
-    $meow->model->run();
-});
-```
+Register Controllers with the [Router](Router.md) (Exact / Pattern / Prefix, or a custom `RouteHandler`). Controllers may construct and run Models from `Controller::run()`.
 
 ```php
 use Paheon\MeowBase2\Model\Model;
@@ -78,20 +59,19 @@ class MyCustomModel extends Model {
         // ... your business logic ...
 
         $this->meow->response->content = "Hello from MyCustomModel";
-        $this->meow->response->send();
     }
 }
 ```
 
 ## Examples
 
-### 1. Custom Model + RouteHandler + event wiring (end-to-end)
+### 1. Custom Model used from a Controller (routed via Exact)
 
 ```php
-use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\Model\Model;
-use Paheon\MeowBase2\Router\RouteHandler;
-use Paheon\MeowBase2\Router\RouteException;
+use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 
 final class PageModel extends Model {
     public function run(): void {
@@ -99,28 +79,17 @@ final class PageModel extends Model {
 
         $path = $this->meow->request->getPath();
         $this->meow->response->content = '<h1>Path: ' . htmlspecialchars($path) . '</h1>';
-        $this->meow->response->send();
     }
 }
 
-final class PageRouteHandler extends RouteHandler {
-    public function sitemap(): array {
-        return ['/page' => 'Page'];
-    }
-
-    public function handleRoute(): int|Model {
-        if ($this->meow->request->getPath() === $this->hookPath) {
-            return new PageModel($this->meow);
-        }
-        return RouteException::ROUTE_EXP_OK; // try next handler
+final class PageController extends Controller {
+    public function run(): Response {
+        (new PageModel($this->meow))->run();
+        return $this->meow->response;
     }
 }
 
-$meow->router->registerRouteHandler(new PageRouteHandler($meow, '/page'));
-
-$meow->registerEvent('onBeforeRunModel', static function (MeowBase $meow): void {
-    $meow->model?->run();
-});
+$meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/page', PageController::class));
 
 $meow->run();
 ```

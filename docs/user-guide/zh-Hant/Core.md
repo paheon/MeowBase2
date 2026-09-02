@@ -10,11 +10,9 @@ Core 群組構成了 MeowBase2 框架的基礎。它的設計輕量、模組化�
 
 - **Container**：基於 PHP-DI，負責管理服務的實例化。它支援共享實例 (Singletons) 和瞬態綁定 (Transient bindings，每次都建立新實例)。它會自動為核心組件註冊預設的工廠 (Factories)。
 - **Config**：掃描 `meowbase-data/config/` 目錄，合併所有 PHP 設定檔，並將結果快取以提供快速存取。它提供基於路徑、類似點表示法 (使用斜線) 的方式來存取設定值。
-- **MeowBase**：應用程式的主要進入點。實例化時，它會初始化 `Config`，設定 `SysLog` 和 `Profiler`，並在非 CLI 環境中準備 HTTP 請求/回應生命週期物件 (`Request`, `Router`, `Response`)。呼叫 `run()` 會執行應用程式的路由和模型邏輯。
+- **MeowBase**：應用程式的主要進入點。實例化時，它會初始化 `Config`，設定 `SysLog` 和 `Profiler`，並在非 CLI 環境中準備 HTTP 請求/回應生命週期物件 (`Request`, `Router`, `Response`)。呼叫 `run()` 會將請求路由到 `Controller`，然後執行 `controller->run()` 與 `response->send()`。
 
 您通常會在應用程式的啟動階段 (Bootstrap phase，通常在 `index.php` 或 CLI 腳本中) 與這些類別互動，以及在應用程式中需要存取設定值或核心服務時使用它們。
-
-**重要：** 在 `MeowBase::run()` 中，`$this->model->run()` 與 `$this->response->send()` 目前皆被**註解掉**。應用程式必須自行串接 `onBeforeRunModel`（以及可選的 `onBeforeResponse`），才能執行模型並送出回應。請參閱 [Model](Model.md)。
 
 ## 生命週期概覽 (Lifecycle)
 
@@ -25,24 +23,26 @@ MeowBase::run()
 ────────────────
 1. optional ob_start()          (MeowBase 設定：outputBuffer)
 2. triggerEvent("onBeforeRouting")
-3. Router::getModelFromCache()
-   OR Router::route() + saveModelToCache()
-4. triggerEvent("onBeforeRunModel")
-   // $this->model->run();          ← 已註解 — 應用程式須透過事件呼叫
-5. triggerEvent("onBeforeResponse")
-   // $this->response->send();      ← 已註解 — 在 model 或事件中 send
-6. triggerEvent("onAfterProcessResponse")
-7. 若有緩衝則 ob_end_flush()
+3. Router::loadControllerFromCache()
+   OR Router::route() + saveControllerToCache()
+4. triggerEvent("onAfterRouting")
+5. triggerEvent("onBeforeController")
+   $this->response = $this->controller->run();
+6. triggerEvent("onAfterController")
+7. triggerEvent("onBeforeResponse")
+   $this->response->send();
+8. triggerEvent("onAfterResponse")
+9. 若有緩衝則 ob_end_flush()
 ```
 
 | 步驟 | 誰做 | 做什麼 |
 |------|------|--------|
 | 緩衝 | `MeowBase::run()` | 啟用 `outputBuffer` 時啟動輸出緩衝 |
 | 路由前 | 事件 `onBeforeRouting` | 應用程式掛鉤（驗證、語系等） |
-| 解析模型 | `Router` | 快取命中，或 `route()` 後 `saveModelToCache()` → `$meow->model` |
-| 模型前 | 事件 `onBeforeRunModel` | **應用程式必須**在此呼叫 `$meow->model->run()`（框架呼叫已註解） |
-| 回應前 | 事件 `onBeforeResponse` | 可選：若模型尚未 `send()`，在此呼叫 `$meow->response->send()` |
-| 回應後 | 事件 `onAfterProcessResponse` | 送出後掛鉤（計量、清理） |
+| 解析控制器 | `Router` | 快取命中，或 `route()` 後 `saveControllerToCache()` → `$meow->controller` |
+| 路由後 | 事件 `onAfterRouting` | 路由完成後掛鉤 |
+| 執行控制器 | `MeowBase::run()` | 呼叫 `$meow->controller->run()`（事件 `onBeforeController`／`onAfterController`） |
+| 送出回應 | `MeowBase::run()` | 呼叫 `$meow->response->send()`（事件 `onBeforeResponse`／`onAfterResponse`） |
 | 沖洗 | `MeowBase::run()` | 結束／沖洗輸出緩衝 |
 
 **建構期 (Bootstrap)** 發生在 `run()` 之前：`Config::initialize()` + `loadConfig()`、`Container::invalidateServiceEntries()`、解析 `SysLog` 與 `Profiler`。若 `webAccess` 為 true（非 CLI 時預設），另建立 `Request`、`Router`、`Response`。`webAccess = false`（典型 CLI）時這些 HTTP 物件為 `null`，通常**不要**呼叫 `run()`。
@@ -53,16 +53,16 @@ MeowBase::run()
 2. **取得 Config**：從容器取得 `Config`（或讓 `MeowBase` 解析）。
 3. **實例化 MeowBase**：`new MeowBase($container, $config)` 或 `$container->get(MeowBase::class)`。CLI 腳本若要略過 Request/Router/Response，傳入 `webAccess: false`。
 4. **註冊 MeowBase**（若手動建構）：`$container->set(MeowBase::class, $meow)`，方便其他服務解析。
-5. **串接模型執行**：`registerEvent('onBeforeRunModel', …)` 以呼叫 `$meow->model->run()`。
+5. **註冊路由處理器**：優先使用 Exact／Pattern／Prefix，或自訂 `RouteHandler`（傳入 `$dispatch` 並實作 `match()`）。
 6. **執行應用程式**（Web）：呼叫 `$meow->run()` 啟動請求生命週期。
 
 `getConfigByName()` 的區段鍵名**沒有前導斜線** — 例如 `'Queue'`、`'Cache'`、`'MeowBase'`。
 
 ## 應用例子 (Examples)
 
-### 1. 完整 `index.php` 啟動 + `onBeforeRunModel`
+### 1. 完整 `index.php` 啟動 + 路由處理器
 
-Web 進入點：建立 Container → MeowBase → 註冊路由處理器 → 串接模型事件 → `run()`。
+Web 進入點：建立 Container → MeowBase → 註冊路由處理器 → `run()`。
 
 ```php
 require __DIR__ . '/vendor/autoload.php';
@@ -70,7 +70,8 @@ require __DIR__ . '/vendor/autoload.php';
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\MeowBase;
-use Paheon\MeowBase2\Model\Model;
+use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\Router\RouteHandler;
 
 $container = new Container();
@@ -78,30 +79,21 @@ $config = $container->get(Config::class);
 $meow = new MeowBase($container, $config); // 非 CLI 時 webAccess 預設為 true
 $container->set(MeowBase::class, $meow);
 
-final class HomeModel extends Model {
-    public function run(): void {
-        parent::run();
+final class HomeController extends Controller {
+    public function run(): Response {
         $this->meow->response->content = '<h1>Hello MeowBase</h1>';
-        $this->meow->response->send();
+        return $this->meow->response;
     }
 }
 
 final class HomeRouteHandler extends RouteHandler {
-    public function sitemap(): array {
-        return ['/' => 'Home'];
-    }
-
-    public function handleRoute(): int|Model {
-        return new HomeModel($this->meow);
+    public function match(string $path): ?array {
+        return $path === $this->hookPath ? [] : null;
     }
 }
 
-$meow->router->registerRouteHandler(new HomeRouteHandler($meow, '/'));
-
-// MeowBase::run() 中 model->run() 與 response->send() 已被註解
-$meow->registerEvent('onBeforeRunModel', static function (MeowBase $meow): void {
-    $meow->model?->run();
-});
+$meow->router->registerRouteHandler(new HomeRouteHandler($meow, '/', HomeController::class));
+// 或：new ExactRouteHandler($meow, '/', HomeController::class)
 
 $meow->run();
 ```
@@ -156,7 +148,7 @@ $log->sysLog('Queue driver: ' . ($queueConfig['driver'] ?? 'n/a'), SysLog::DEBUG
 
 ### 4. 部署後呼叫 `clearAllCache()`
 
-清除標記為 `MEOWBASE` 與 `ROUTER` 的快取項目（含路由模型快取等）。
+清除標記為 `MEOWBASE` 與 `ROUTER` 的快取項目（含路由控制器快取等）。
 
 ```php
 use Paheon\MeowBase2\Container;
@@ -186,7 +178,7 @@ if ($ok) {
 | :--- | :--- |
 | `__construct(Container $container, Config $config, ?bool $webAccess = null)` | 初始化框架、設定、效能分析器、日誌記錄器和 Web 物件。 |
 | `clearAllCache(): ?bool` | 清除所有標記為 `MEOWBASE` 和 `ROUTER` 的快取。 |
-| `run(): void` | 執行應用程式的路由、模型和回應生命週期。 |
+| `run(): void` | 執行應用程式的路由、控制器和回應生命週期。 |
 | `$devMode` (bool) | 開發模式標記 (透過魔術 Getter 存取)。 |
 | `$webAccess` (bool) | Web 存取標記 (透過魔術 Getter 存取)。 |
 | `$container` (Container) | DI 容器實例 (透過魔術 Getter 存取)。 |
@@ -196,7 +188,8 @@ if ($ok) {
 | `$cache` (?Cache) | 快取實例 (透過魔術 Getter 存取)。 |
 | `$request` (?Request) | HTTP 請求實例 (透過魔術 Getter 存取)。 |
 | `$router` (?Router) | 路由器實例 (透過魔術 Getter 存取)。 |
-| `$model` (?Model) | 已解析的模型實例 (透過魔術 Getter 存取)。 |
+| `$controller` (?Controller) | 已解析的控制器實例 (透過魔術 Getter 存取)。 |
+| `$model` (?Model) | 可選的模型實例 (透過魔術 Getter 存取)。 |
 | `$response` (?Response) | HTTP 回應實例 (透過魔術 Getter 存取)。 |
 
 #### Inherited from traits (請參閱 [`Trait.md`](Trait.md))

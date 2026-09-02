@@ -10,11 +10,9 @@ The Core group forms the foundation of the MeowBase2 framework. It is designed t
 
 - **Container**: Powered by PHP-DI, it manages the instantiation of services. It supports both shared instances (singletons) and transient bindings (new instance every time). It automatically registers default factories for core components.
 - **Config**: Scans the `meowbase-data/config/` directory, merges all PHP configuration files, and caches the result for fast access. It provides path-based dot-notation-like access (using slashes) to configuration values.
-- **MeowBase**: The main application entry point. When instantiated, it initializes the `Config`, sets up the `SysLog` and `Profiler`, and (in non-CLI environments) prepares the HTTP request/response lifecycle objects (`Request`, `Router`, `Response`). Calling `run()` executes the application routing and model logic.
+- **MeowBase**: The main application entry point. When instantiated, it initializes the `Config`, sets up the `SysLog` and `Profiler`, and (in non-CLI environments) prepares the HTTP request/response lifecycle objects (`Request`, `Router`, `Response`). Calling `run()` executes routing to a `Controller`, then `controller->run()` and `response->send()`.
 
 You will interact with these classes during the bootstrap phase of your application (usually in `index.php` or a CLI script) and when you need to access configuration values or core services throughout your app.
-
-**Important:** In `MeowBase::run()`, both `$this->model->run()` and `$this->response->send()` are currently **commented out**. Applications must wire `onBeforeRunModel` (and optionally `onBeforeResponse`) so the model runs and the response is sent. See [Model](Model.md).
 
 ## Lifecycle
 
@@ -25,24 +23,26 @@ MeowBase::run()
 ────────────────
 1. optional ob_start()          (MeowBase config: outputBuffer)
 2. triggerEvent("onBeforeRouting")
-3. Router::getModelFromCache()
-   OR Router::route() + saveModelToCache()
-4. triggerEvent("onBeforeRunModel")
-   // $this->model->run();          ← COMMENTED — apps must call via event
-5. triggerEvent("onBeforeResponse")
-   // $this->response->send();      ← COMMENTED — send in model or event
-6. triggerEvent("onAfterProcessResponse")
-7. ob_end_flush() if a buffer is active
+3. Router::loadControllerFromCache()
+   OR Router::route() + saveControllerToCache()
+4. triggerEvent("onAfterRouting")
+5. triggerEvent("onBeforeController")
+   $this->response = $this->controller->run();
+6. triggerEvent("onAfterController")
+7. triggerEvent("onBeforeResponse")
+   $this->response->send();
+8. triggerEvent("onAfterResponse")
+9. ob_end_flush() if a buffer is active
 ```
 
 | Step | Who | What |
 |------|-----|------|
 | Buffer | `MeowBase::run()` | Start output buffering when `outputBuffer` is enabled |
 | Before route | Event `onBeforeRouting` | App hooks (auth, locale, …) before routing |
-| Resolve model | `Router` | Cache hit, or `route()` then `saveModelToCache()` → `$meow->model` |
-| Before model | Event `onBeforeRunModel` | **App must** call `$meow->model->run()` here (framework call is commented) |
-| Before response | Event `onBeforeResponse` | Optional: `$meow->response->send()` if not already sent in the model |
-| After response | Event `onAfterProcessResponse` | Post-send hooks (metrics, cleanup) |
+| Resolve controller | `Router` | Cache hit, or `route()` then `saveControllerToCache()` → `$meow->controller` |
+| After route | Event `onAfterRouting` | Post-routing hooks |
+| Run controller | `MeowBase::run()` | Calls `$meow->controller->run()` (events `onBeforeController` / `onAfterController`) |
+| Send response | `MeowBase::run()` | Calls `$meow->response->send()` (events `onBeforeResponse` / `onAfterResponse`) |
 | Flush | `MeowBase::run()` | End/flush the output buffer |
 
 **Bootstrap (constructor)** happens before `run()`: `Config::initialize()` + `loadConfig()`, `Container::invalidateServiceEntries()`, resolve `SysLog` and `Profiler`. If `webAccess` is true (default when not CLI), also create `Request`, `Router`, and `Response`. With `webAccess = false` (typical CLI), those HTTP objects stay `null` and you usually do **not** call `run()`.
@@ -53,16 +53,16 @@ MeowBase::run()
 2. **Retrieve Config**: Get the `Config` instance from the container (or let `MeowBase` resolve it).
 3. **Instantiate MeowBase**: `new MeowBase($container, $config)` or `$container->get(MeowBase::class)`. Pass `webAccess: false` for CLI scripts that should skip Request/Router/Response.
 4. **Register MeowBase** (if constructed manually): `$container->set(MeowBase::class, $meow)` so other services can resolve it.
-5. **Wire model execution**: `registerEvent('onBeforeRunModel', …)` to call `$meow->model->run()`.
+5. **Register route handlers**: Prefer Exact / Pattern / Prefix, or a custom `RouteHandler` that passes `$dispatch` and implements `match()`.
 6. **Run the Application** (web): Call `$meow->run()` to start the request lifecycle.
 
 Config section keys for `getConfigByName()` have **no leading slash** — e.g. `'Queue'`, `'Cache'`, `'MeowBase'`.
 
 ## Examples
 
-### 1. Full `index.php` bootstrap + `onBeforeRunModel`
+### 1. Full `index.php` bootstrap + route handler
 
-Web entry: build Container → MeowBase → register a route handler → wire the model event → `run()`.
+Web entry: build Container → MeowBase → register a route handler → `run()`.
 
 ```php
 require __DIR__ . '/vendor/autoload.php';
@@ -70,7 +70,8 @@ require __DIR__ . '/vendor/autoload.php';
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\MeowBase;
-use Paheon\MeowBase2\Model\Model;
+use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\Router\RouteHandler;
 
 $container = new Container();
@@ -78,30 +79,21 @@ $config = $container->get(Config::class);
 $meow = new MeowBase($container, $config); // webAccess defaults to true when not CLI
 $container->set(MeowBase::class, $meow);
 
-final class HomeModel extends Model {
-    public function run(): void {
-        parent::run();
+final class HomeController extends Controller {
+    public function run(): Response {
         $this->meow->response->content = '<h1>Hello MeowBase</h1>';
-        $this->meow->response->send();
+        return $this->meow->response;
     }
 }
 
 final class HomeRouteHandler extends RouteHandler {
-    public function sitemap(): array {
-        return ['/' => 'Home'];
-    }
-
-    public function handleRoute(): int|Model {
-        return new HomeModel($this->meow);
+    public function match(string $path): ?array {
+        return $path === $this->hookPath ? [] : null;
     }
 }
 
-$meow->router->registerRouteHandler(new HomeRouteHandler($meow, '/'));
-
-// model->run() and response->send() are commented out in MeowBase::run()
-$meow->registerEvent('onBeforeRunModel', static function (MeowBase $meow): void {
-    $meow->model?->run();
-});
+$meow->router->registerRouteHandler(new HomeRouteHandler($meow, '/', HomeController::class));
+// Or: new ExactRouteHandler($meow, '/', HomeController::class)
 
 $meow->run();
 ```
@@ -156,7 +148,7 @@ $log->sysLog('Queue driver: ' . ($queueConfig['driver'] ?? 'n/a'), SysLog::DEBUG
 
 ### 4. `clearAllCache()` after deploy
 
-Clears items tagged `MEOWBASE` and `ROUTER` (route model cache, etc.).
+Clears items tagged `MEOWBASE` and `ROUTER` (route controller cache, etc.).
 
 ```php
 use Paheon\MeowBase2\Container;
@@ -186,7 +178,7 @@ if ($ok) {
 | :--- | :--- |
 | `__construct(Container $container, Config $config, ?bool $webAccess = null)` | Initializes the framework, config, profiler, logger, and web objects. |
 | `clearAllCache(): ?bool` | Clears all cache tagged with `MEOWBASE` and `ROUTER`. |
-| `run(): void` | Executes the application routing, model, and response lifecycle. |
+| `run(): void` | Executes the application routing, controller, and response lifecycle. |
 | `$devMode` (bool) | Development mode flag (accessible via magic getter). |
 | `$webAccess` (bool) | Web access flag (accessible via magic getter). |
 | `$container` (Container) | The DI container instance (accessible via magic getter). |
@@ -196,7 +188,8 @@ if ($ok) {
 | `$cache` (?Cache) | The cache instance (accessible via magic getter). |
 | `$request` (?Request) | The HTTP request instance (accessible via magic getter). |
 | `$router` (?Router) | The router instance (accessible via magic getter). |
-| `$model` (?Model) | The resolved model instance (accessible via magic getter). |
+| `$controller` (?Controller) | The resolved controller instance (accessible via magic getter). |
+| `$model` (?Model) | Optional model instance (accessible via magic getter). |
 | `$response` (?Response) | The HTTP response instance (accessible via magic getter). |
 
 #### Inherited from traits (see [`Trait.md`](Trait.md))
