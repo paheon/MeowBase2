@@ -13,6 +13,7 @@ use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\Router\RouteHandler;
 use PHPUnit\Framework\TestCase;
@@ -104,5 +105,19 @@ final class RouteHandlerTest extends TestCase {
         $h = $this->exactLike($meow, '/old', RouteException::ROUTE_EXP_REDIRECT);
         self::assertSame(RouteException::ROUTE_EXP_REDIRECT, $h->handleRoute());
         self::assertSame(RouteException::ROUTE_EXP_REDIRECT, $meow->router->routeInfo['dispatch']);
+    }
+
+    public function testExactHitAndMiss(): void {
+        $h = new ExactRouteHandler($this->createMeow(), '/users', Controller::class);
+        self::assertSame([], $h->match('/users'));
+        self::assertNull($h->match('/users/1'));
+    }
+
+    public function testExactTrailingSlashEquivalent(): void {
+        $h = new ExactRouteHandler($this->createMeow(), '/users/', Controller::class);
+        self::assertSame([], $h->match('/users'));
+        $meow = $this->createMeow('/users/');
+        $h2 = new ExactRouteHandler($meow, '/users', Controller::class);
+        self::assertInstanceOf(Controller::class, $h2->handleRoute());
     }
 }
