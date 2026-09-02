@@ -50,7 +50,7 @@ trait UserCtrlTrait {
             if (in_array($app, $intFields, true)) {
                 $spec['type'] = 'int';
             } elseif (in_array($app, $dateFields, true)) {
-                $spec['transform'] = [$this, 'inboundUnixTime'];
+                $spec['transform'] = fn (mixed $v, array $row): int => $this->inboundUnixTime($v, $row);
             } else {
                 $spec['type'] = 'string';
             }

@@ -60,11 +60,6 @@ class User {
             ['userID', 'status'],
             ['loginTime', 'logoutTime', 'lastActive']
         );
-        foreach (['loginTime', 'logoutTime', 'lastActive'] as $dateField) {
-            if (isset($schema[$dateField])) {
-                $schema[$dateField]['transform'] = fn (mixed $value, array $row = []): int => $this->inboundUnixTime($value, $row);
-            }
-        }
         $this->users = $this->makeCachedDbDataSource(
             $meow,
             $db,
