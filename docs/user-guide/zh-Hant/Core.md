@@ -111,7 +111,7 @@ use Paheon\MeowBase2\MeowBase;
 
 $container = new Container();
 $config = $container->get(Config::class);
-$meow = new MeowBase($container, $config, false); // 強制 CLI 模式：無 HTTP 物件
+$meow = new MeowBase($container, $config, [], false); // 強制 CLI 模式：無 HTTP 物件
 $container->set(MeowBase::class, $meow);
 
 // $meow->request / router / response 為 null
@@ -156,7 +156,7 @@ use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\MeowBase;
 
 $container = new Container();
-$meow = new MeowBase($container, $container->get(Config::class), false);
+$meow = new MeowBase($container, $container->get(Config::class), [], false);
 
 $ok = $meow->clearAllCache();
 if ($ok) {
@@ -176,7 +176,7 @@ if ($ok) {
 
 | Method / Property | Description |
 | :--- | :--- |
-| `__construct(Container $container, Config $config, ?bool $webAccess = null)` | 初始化框架、設定、效能分析器、日誌記錄器和 Web 物件。 |
+| `__construct(Container $container, Config $config, array $localConfig = [], ?bool $webAccess = null)` | 初始化框架、設定、效能分析器、日誌記錄器和 Web 物件。 |
 | `clearAllCache(): ?bool` | 清除所有標記為 `MEOWBASE` 和 `ROUTER` 的快取。 |
 | `run(): void` | 執行應用程式的路由、控制器和回應生命週期。 |
 | `$devMode` (bool) | 開發模式標記 (透過魔術 Getter 存取)。 |

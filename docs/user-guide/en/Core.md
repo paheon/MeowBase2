@@ -111,7 +111,7 @@ use Paheon\MeowBase2\MeowBase;
 
 $container = new Container();
 $config = $container->get(Config::class);
-$meow = new MeowBase($container, $config, false); // force CLI-style: no HTTP objects
+$meow = new MeowBase($container, $config, [], false); // force CLI-style: no HTTP objects
 $container->set(MeowBase::class, $meow);
 
 // $meow->request / router / response are null
@@ -156,7 +156,7 @@ use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\MeowBase;
 
 $container = new Container();
-$meow = new MeowBase($container, $container->get(Config::class), false);
+$meow = new MeowBase($container, $container->get(Config::class), [], false);
 
 $ok = $meow->clearAllCache();
 if ($ok) {
@@ -176,7 +176,7 @@ if ($ok) {
 
 | Method / Property | Description |
 | :--- | :--- |
-| `__construct(Container $container, Config $config, ?bool $webAccess = null)` | Initializes the framework, config, profiler, logger, and web objects. |
+| `__construct(Container $container, Config $config, array $localConfig = [], ?bool $webAccess = null)` | Initializes the framework, config, profiler, logger, and web objects. |
 | `clearAllCache(): ?bool` | Clears all cache tagged with `MEOWBASE` and `ROUTER`. |
 | `run(): void` | Executes the application routing, controller, and response lifecycle. |
 | `$devMode` (bool) | Development mode flag (accessible via magic getter). |
