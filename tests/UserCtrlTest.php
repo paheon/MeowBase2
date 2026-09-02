@@ -250,6 +250,16 @@ final class UserCtrlTest extends TestCase {
         self::assertSame(9, $perm->getGroupPerm($groupID, 'dashboard')['admin'] ?? null);
     }
 
+    public function testUserPermValueIsIntAndUsesAppKeys(): void {
+        $stack = $this->createUserCtrlStack();
+        $perm = $stack['perm'];
+        $userID = $stack['user']->createUser('perm_keys', 'hash', ['userName' => 'PK']);
+        self::assertTrue($perm->setUserPerm($userID, 'box', 'open', 3));
+        $map = $perm->getUserPerm($userID, 'box');
+        self::assertSame(3, $map['open'] ?? null);
+        self::assertIsInt($map['open']);
+    }
+
     public function testLoginFailsForUnknownUser(): void {
         $manager = $this->createUserCtrlStack()['manager'];
         $this->seedAccount($manager);

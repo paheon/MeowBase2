@@ -89,149 +89,70 @@ class UserPerm {
         // Records are managed by UserManager.
     }
 
-    protected function normUserPermRec(array $record, bool $load = true): array {
-        $newRecord = [];
-        $intField = ['userID', 'value'];
-
-        if ($load) {
-            foreach ($record as $fieldName => $value) {
-                $key = array_search($fieldName, $this->userPermFields, true);
-                if ($key !== false) {
-                    $newRecord[$key] = in_array($key, $intField, true) ? (int)$value : $value;
-                } else {
-                    $newRecord[$fieldName] = $value;
-                }
-            }
-        } else {
-            foreach ($record as $fieldName => $value) {
-                if (isset($this->userPermFields[$fieldName])) {
-                    $newRecord[$this->userPermFields[$fieldName]] = $value;
-                }
-            }
-        }
-
-        return $newRecord;
-    }
-
-    protected function normGroupPermRec(array $record, bool $load = true): array {
-        $newRecord = [];
-        $intField = ['groupID', 'value'];
-
-        if ($load) {
-            foreach ($record as $fieldName => $value) {
-                $key = array_search($fieldName, $this->userGroupPermFields, true);
-                if ($key !== false) {
-                    $newRecord[$key] = in_array($key, $intField, true) ? (int)$value : $value;
-                } else {
-                    $newRecord[$fieldName] = $value;
-                }
-            }
-        } else {
-            foreach ($record as $fieldName => $value) {
-                if (isset($this->userGroupPermFields[$fieldName])) {
-                    $newRecord[$this->userGroupPermFields[$fieldName]] = $value;
-                }
-            }
-        }
-
-        return $newRecord;
-    }
-
     public function getUserPerm(int $userID, string $item): ?array {
         $this->lastError = '';
 
-        $userIDField = $this->getUserPermField('userID', 'user_id');
-        $itemField = $this->getUserPermField('item');
-        $permissionField = $this->getUserPermField('permission');
-        $valueField = $this->getUserPermField('value');
-
-        $userPermRec = $this->db->select(
-            $this->userPermTable,
-            null,
-            [$permissionField, $valueField],
-            [
-                $userIDField => $userID,
-                $itemField => $item,
-            ]
+        $rows = $this->userPerms->select(
+            ['permission', 'value'],
+            ['userID' => $userID, 'item' => $item]
         );
-
-        if ($userPermRec === null || $userPermRec === []) {
+        if ($rows === []) {
             return [];
         }
-
         $permissions = [];
-        foreach ($userPermRec as $perm) {
-            $normPerm = $this->normUserPermRec($perm, true);
-            $permName = $normPerm['permission'] ?? '';
+        foreach ($rows as $row) {
+            $permName = (string) ($row['permission'] ?? '');
             if ($permName !== '') {
-                $permissions[$permName] = (int)($normPerm['value'] ?? 0);
+                $permissions[$permName] = (int) ($row['value'] ?? 0);
             }
         }
-
         return $permissions;
     }
 
     public function setUserPerm(int $userID, string $item, string $permission, int $value): bool {
         $this->lastError = '';
 
-        $checkRec = $this->normUserPermRec([
-            'userID' => $userID,
-            'item' => $item,
-            'permission' => $permission,
-        ], false);
-        $valueField = $this->getUserPermField('value');
-
-        $existing = $this->db->get($this->userPermTable, null, [$valueField], $checkRec);
-        if ($existing !== null && $existing !== []) {
-            $rowUpdate = 0;
-            $this->db->update(
-                $this->userPermTable,
-                [$valueField => (string)$value],
-                $checkRec,
-                $rowUpdate
-            );
-            if ($rowUpdate === 0) {
+        $where = ['userID' => $userID, 'item' => $item, 'permission' => $permission];
+        $existing = $this->userPerms->get(['value'], $where);
+        if ($existing !== null) {
+            $n = $this->userPerms->update(['value' => $value], $where);
+            if ($n === 0) {
                 $this->lastError = 'Failed to update user permission';
+                $this->appendDataSourceError($this->userPerms);
                 $this->appendDbError();
                 $this->throwException($this->lastError, 2);
                 return false;
             }
         } else {
-            $insertRec = $this->normUserPermRec([
+            $ok = $this->userPerms->insert([
                 'userID' => $userID,
                 'item' => $item,
                 'permission' => $permission,
                 'value' => $value,
-            ], false);
-            $rowInsert = 0;
-            $this->db->insert($this->userPermTable, $insertRec, null, $rowInsert);
-            if ($rowInsert === 0) {
+            ]);
+            if ($ok === false) {
                 $this->lastError = 'Failed to insert user permission';
+                $this->appendDataSourceError($this->userPerms);
                 $this->appendDbError();
                 $this->throwException($this->lastError, 1);
                 return false;
             }
         }
-
         return true;
     }
 
     public function delUserPerm(int $userID, string $item, ?string $permission = null): bool {
         $this->lastError = '';
 
-        $deleteData = [
-            'userID' => $userID,
-            'item' => $item,
-        ];
+        $where = ['userID' => $userID, 'item' => $item];
         if ($permission !== null) {
-            $deleteData['permission'] = $permission;
+            $where['permission'] = $permission;
         }
 
-        $where = $this->normUserPermRec($deleteData, false);
-        $rowDelete = 0;
-        $this->db->delete($this->userPermTable, $where, $rowDelete);
-        if ($rowDelete === 0) {
+        $n = $this->userPerms->delete($where);
+        if ($n === 0) {
             $this->lastError = 'Failed to remove user permission';
+            $this->appendDataSourceError($this->userPerms);
             $this->appendDbError();
             $this->throwException($this->lastError, 3);
             return false;
@@ -243,98 +164,67 @@ class UserPerm {
     public function getGroupPerm(int $userGroupID, string $item): ?array {
         $this->lastError = '';
 
-        $groupIDField = $this->getUserGroupPermField('groupID', 'group_id');
-        $itemField = $this->getUserGroupPermField('item');
-        $permissionField = $this->getUserGroupPermField('permission');
-        $valueField = $this->getUserGroupPermField('value');
-
-        $groupPermRec = $this->groupPermDb->select(
-            $this->userGroupPermTable,
-            null,
-            [$permissionField, $valueField],
-            [
-                $groupIDField => $userGroupID,
-                $itemField => $item,
-            ]
+        $rows = $this->groupPerms->select(
+            ['permission', 'value'],
+            ['groupID' => $userGroupID, 'item' => $item]
         );
-
-        if ($groupPermRec === null || $groupPermRec === []) {
+        if ($rows === []) {
             return [];
         }
-
         $permissions = [];
-        foreach ($groupPermRec as $perm) {
-            $normPerm = $this->normGroupPermRec($perm, true);
-            $permName = $normPerm['permission'] ?? '';
+        foreach ($rows as $row) {
+            $permName = (string) ($row['permission'] ?? '');
             if ($permName !== '') {
-                $permissions[$permName] = (int)($normPerm['value'] ?? 0);
+                $permissions[$permName] = (int) ($row['value'] ?? 0);
             }
         }
-
         return $permissions;
     }
 
     public function setGroupPerm(int $userGroupID, string $item, string $permission, int $value): bool {
         $this->lastError = '';
 
-        $checkRec = $this->normGroupPermRec([
-            'groupID' => $userGroupID,
-            'item' => $item,
-            'permission' => $permission,
-        ], false);
-        $valueField = $this->getUserGroupPermField('value');
-
-        $existing = $this->groupPermDb->get($this->userGroupPermTable, null, [$valueField], $checkRec);
-        if ($existing !== null && $existing !== []) {
-            $rowUpdate = 0;
-            $this->groupPermDb->update(
-                $this->userGroupPermTable,
-                [$valueField => (string)$value],
-                $checkRec,
-                $rowUpdate
-            );
-            if ($rowUpdate === 0) {
+        $where = ['groupID' => $userGroupID, 'item' => $item, 'permission' => $permission];
+        $existing = $this->groupPerms->get(['value'], $where);
+        if ($existing !== null) {
+            $n = $this->groupPerms->update(['value' => $value], $where);
+            if ($n === 0) {
                 $this->lastError = 'Failed to update group permission';
+                $this->appendDataSourceError($this->groupPerms);
                 $this->appendDbError();
                 $this->throwException($this->lastError, 5);
                 return false;
             }
         } else {
-            $insertRec = $this->normGroupPermRec([
+            $ok = $this->groupPerms->insert([
                 'groupID' => $userGroupID,
                 'item' => $item,
                 'permission' => $permission,
                 'value' => $value,
-            ], false);
-            $rowInsert = 0;
-            $this->groupPermDb->insert($this->userGroupPermTable, $insertRec, null, $rowInsert);
-            if ($rowInsert === 0) {
+            ]);
+            if ($ok === false) {
                 $this->lastError = 'Failed to insert group permission';
+                $this->appendDataSourceError($this->groupPerms);
                 $this->appendDbError();
                 $this->throwException($this->lastError, 4);
                 return false;
             }
         }
-
         return true;
     }
 
     public function delGroupPerm(int $userGroupID, string $item, ?string $permission = null): bool {
         $this->lastError = '';
 
-        $deleteData = [
-            'groupID' => $userGroupID,
-            'item' => $item,
-        ];
+        $where = ['groupID' => $userGroupID, 'item' => $item];
         if ($permission !== null) {
-            $deleteData['permission'] = $permission;
+            $where['permission'] = $permission;
         }
 
-        $where = $this->normGroupPermRec($deleteData, false);
-        $rowDelete = 0;
-        $this->groupPermDb->delete($this->userGroupPermTable, $where, $rowDelete);
-        if ($rowDelete === 0) {
+        $n = $this->groupPerms->delete($where);
+        if ($n === 0) {
             $this->lastError = 'Failed to remove group permission';
+            $this->appendDataSourceError($this->groupPerms);
             $this->appendDbError();
             $this->throwException($this->lastError, 6);
             return false;
