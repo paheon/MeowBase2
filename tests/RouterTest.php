@@ -25,7 +25,15 @@ final class RouterTest extends TestCase {
         $container = new Container();
         $config = $container->get(Config::class);
 
-        return new MeowBase($container, $config, true);
+        return new MeowBase($container, $config, [], true);
+    }
+
+    public function testSetRouteInfoWritesDenyWriteProperty(): void {
+        $meow = $this->createMeow();
+        $router = new Router($meow, ['cacheEnable' => false]);
+        $info = ['handler' => 'x', 'params' => ['id' => '1']];
+        $router->setRouteInfo($info);
+        self::assertSame($info, $router->routeInfo);
     }
 
     public function testConstructAppliesCacheConfig(): void {

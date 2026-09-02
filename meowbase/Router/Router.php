@@ -54,6 +54,10 @@ class Router {
         return $this->routeHandlerSerial++;
     }
 
+    public function setRouteInfo(array $info): void {
+        $this->routeInfo = $info;
+    }
+
     // Clear router cache //
     public function clearCache() : ?bool {
         return $this->cache->delItemByTag([ self::CACHE_TAG ]);
