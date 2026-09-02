@@ -85,13 +85,17 @@ class JsonFileSourceAdapter implements SourceAdapterInterface {
             $this->throwException($this->lastError);
             return new ArraySourceAdapter([]);
         }
-        $data = json_decode($raw, true);
-        if (!$this->isRowList($data)) {
+        $data = json_decode($raw);
+        if (json_last_error() !== JSON_ERROR_NONE || !$this->isRowList($data)) {
             $this->lastError = 'JsonFileSourceAdapter: invalid JSON or non-list of objects: ' . $this->path;
             $this->throwException($this->lastError);
             return new ArraySourceAdapter([]);
         }
-        return new ArraySourceAdapter($data);
+        $rows = [];
+        foreach ($data as $row) {
+            $rows[] = json_decode(json_encode($row), true);
+        }
+        return new ArraySourceAdapter($rows);
     }
 
     protected function save(ArraySourceAdapter $inner): bool {
@@ -115,7 +119,7 @@ class JsonFileSourceAdapter implements SourceAdapterInterface {
             return false;
         }
         foreach ($data as $row) {
-            if (!is_array($row) || array_is_list($row)) {
+            if (!is_object($row)) {
                 return false;
             }
         }

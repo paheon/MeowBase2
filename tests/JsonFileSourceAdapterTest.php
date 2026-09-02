@@ -45,6 +45,30 @@ final class JsonFileSourceAdapterTest extends TestCase {
         $this->assertInvalidPayloadYieldsEmpty('[[1,2]]');
     }
 
+    public function testEmptyObjectRowsLoadSuccessfully(): void {
+        $path = $this->tempJsonPath();
+        file_put_contents($path, '[{}]');
+        try {
+            $db = new JsonFileSourceAdapter($path);
+            self::assertSame('', $db->lastError);
+            self::assertSame([[]], $db->select());
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testNumericPropertyNamesLoadSuccessfully(): void {
+        $path = $this->tempJsonPath();
+        file_put_contents($path, '[{"0":"a"}]');
+        try {
+            $db = new JsonFileSourceAdapter($path);
+            self::assertSame('', $db->lastError);
+            self::assertSame([['0' => 'a']], $db->select());
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function testWritesUnescapedUnicode(): void {
         $path = $this->tempJsonPath();
         try {
