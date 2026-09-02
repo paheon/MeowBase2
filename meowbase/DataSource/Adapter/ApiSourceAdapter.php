@@ -149,6 +149,7 @@ class ApiSourceAdapter implements SourceAdapterInterface {
             return [];
         }
 
+        $this->lastError = '';
         return (new WhereMatcher())->filter($rows, $where);
     }
 
@@ -218,7 +219,7 @@ class ApiSourceAdapter implements SourceAdapterInterface {
             if (!$item instanceof \stdClass) {
                 return null;
             }
-            $rows[] = get_object_vars($item);
+            $rows[] = json_decode(json_encode($item), true);
         }
         return $rows;
     }

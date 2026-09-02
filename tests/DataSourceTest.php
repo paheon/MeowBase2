@@ -4,6 +4,7 @@ declare(strict_types=1);
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\DataSource\Adapter\ArraySourceAdapter;
+use Paheon\MeowBase2\DataSource\Adapter\JsonFileSourceAdapter;
 use Paheon\MeowBase2\DataSource\Adapter\SourceAdapterInterface;
 use Paheon\MeowBase2\DataSource\DataSource;
 use Paheon\MeowBase2\MeowBase;
@@ -217,6 +218,91 @@ final class DataSourceTest extends TestCase {
         self::assertArrayNotHasKey('id', $inserted);
         self::assertArrayNotHasKey('user_id', $inserted);
         self::assertSame('C@X.com', $inserted['email']);
+
+        self::assertSame(1, $ds->update(['id' => 50, 'email' => 'Z@Z.com', 'label' => 'ignored'], ['id' => 1]));
+        $updated = $adapter->rows[0];
+        self::assertArrayNotHasKey('label', $updated);
+        self::assertSame(1, $updated['user_id']);
+        self::assertSame('Z@Z.com', $updated['email']);
+    }
+
+    public function testPartialUpdateDoesNotRequireOmittedFields(): void {
+        $schema = $this->schema();
+        $schema['status'] = ['type' => 'string'];
+        $adapter = new ArraySourceAdapter([
+            ['user_id' => 1, 'email' => 'a@x.com', 'status' => 'busy'],
+        ]);
+        $ds = new DataSource($this->meow(), $adapter, $schema);
+        self::assertSame(1, $ds->update(['status' => 'idle'], ['id' => 1]));
+        self::assertSame('', $ds->lastError);
+        self::assertSame('idle', $adapter->rows[0]['status']);
+        self::assertSame('a@x.com', $adapter->rows[0]['email']);
+        self::assertFalse($ds->insert(['status' => 'idle']));
+        self::assertStringContainsString('required', $ds->lastError);
+    }
+
+    public function testDeleteThroughDataSource(): void {
+        $adapter = new ArraySourceAdapter($this->seed());
+        $ds = new DataSource($this->meow(), $adapter, $this->schema());
+        self::assertSame(1, $ds->delete(['id' => 1]));
+        self::assertSame('', $ds->lastError);
+        self::assertSame(1, $adapter->count(null));
+        self::assertSame(2, $adapter->get(null, ['user_id' => 2])['user_id'] ?? null);
+    }
+
+    public function testJsonFileSuccessfulEmptySelectClearsLastError(): void {
+        $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'ds-json-' . uniqid('', true) . '.json';
+        file_put_contents($path, '{not json');
+        try {
+            $adapter = new JsonFileSourceAdapter($path);
+            $ds = new DataSource($this->meow(), $adapter);
+            self::assertSame([], $ds->select());
+            self::assertNotSame('', $ds->lastError);
+            file_put_contents($path, '[]');
+            self::assertSame([], $ds->select());
+            self::assertSame('', $ds->lastError);
+            self::assertSame('', $adapter->lastError);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    public function testUpdateNoMatchDoesNotSetLastError(): void {
+        $adapter = new ArraySourceAdapter($this->seed());
+        $ds = new DataSource($this->meow(), $adapter, $this->schema());
+        self::assertSame(0, $ds->update(['email' => 'z@z.com'], ['id' => 999]));
+        self::assertSame('', $ds->lastError);
+    }
+
+    public function testDeleteNoMatchDoesNotSetLastError(): void {
+        $adapter = new ArraySourceAdapter($this->seed());
+        $ds = new DataSource($this->meow(), $adapter, $this->schema());
+        self::assertSame(0, $ds->delete(['id' => 999]));
+        self::assertSame('', $ds->lastError);
+    }
+
+    public function testUpdateAdapterFailureCopiesLastError(): void {
+        $ds = new DataSource($this->meow(), new ErrorSelectAdapter(), $this->schema());
+        self::assertSame(0, $ds->update(['email' => 'a@x.com'], ['id' => 1]));
+        self::assertSame('boom', $ds->lastError);
+    }
+
+    public function testUpdateAdapterFailureThrowsWhenUseException(): void {
+        $ds = new DataSource($this->meow(), new ErrorSelectAdapter(), $this->schema());
+        $ds->useException = true;
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('boom');
+        $ds->update(['email' => 'a@x.com'], ['id' => 1]);
+    }
+
+    public function testDeleteAdapterFailureThrowsWhenUseException(): void {
+        $ds = new DataSource($this->meow(), new ErrorSelectAdapter(), $this->schema());
+        $ds->useException = true;
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('boom');
+        $ds->delete(['id' => 1]);
     }
 
     public function testReadOnlyAdapterDoesNotCallWrite(): void {

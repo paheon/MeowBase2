@@ -77,6 +77,7 @@ class JsonFileSourceAdapter implements SourceAdapterInterface {
 
     protected function load(): ArraySourceAdapter {
         if (!is_file($this->path)) {
+            $this->lastError = '';
             return new ArraySourceAdapter([]);
         }
         $raw = @file_get_contents($this->path);
@@ -91,6 +92,7 @@ class JsonFileSourceAdapter implements SourceAdapterInterface {
             $this->throwException($this->lastError);
             return new ArraySourceAdapter([]);
         }
+        $this->lastError = '';
         $rows = [];
         foreach ($data as $row) {
             $rows[] = json_decode(json_encode($row), true);

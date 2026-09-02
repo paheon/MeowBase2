@@ -82,7 +82,7 @@ class DataSource implements DataSourceInterface {
         if (!$this->canWrite()) {
             return $this->fail('DataSource: adapter is read-only', false);
         }
-        $prepared = $this->prepareWrite($row);
+        $prepared = $this->prepareWrite($row, false);
         if (is_string($prepared)) {
             return $this->fail($prepared, false);
         }
@@ -99,7 +99,7 @@ class DataSource implements DataSourceInterface {
         if (!$this->canWrite()) {
             return $this->fail('DataSource: adapter is read-only', 0);
         }
-        $prepared = $this->prepareWrite($data);
+        $prepared = $this->prepareWrite($data, true);
         if (is_string($prepared)) {
             return $this->fail($prepared, 0);
         }
@@ -112,10 +112,7 @@ class DataSource implements DataSourceInterface {
             return $this->fail($this->lastError !== '' ? $this->lastError : 'DataSource: invalid where', 0);
         }
         $n = $this->adapter->update($prepared, $sourceWhere);
-        if ($n === 0) {
-            $this->copyAdapterError();
-        }
-        return $n;
+        return $this->writeCountOrFail($n);
     }
 
     public function delete(?array $where = null): int {
@@ -131,10 +128,7 @@ class DataSource implements DataSourceInterface {
             return $this->fail($this->lastError !== '' ? $this->lastError : 'DataSource: invalid where', 0);
         }
         $n = $this->adapter->delete($sourceWhere);
-        if ($n === 0) {
-            $this->copyAdapterError();
-        }
-        return $n;
+        return $this->writeCountOrFail($n);
     }
 
     private function fail(string $message, mixed $empty): mixed {
@@ -145,6 +139,15 @@ class DataSource implements DataSourceInterface {
 
     private function copyAdapterError(): void {
         $this->lastError = (string) $this->adapter->lastError;
+    }
+
+    private function writeCountOrFail(int $n): int {
+        $adapterError = (string) $this->adapter->lastError;
+        if ($n === 0 && $adapterError !== '') {
+            return $this->fail($adapterError, 0);
+        }
+        $this->lastError = '';
+        return $n;
     }
 
     private function sourceName(string $appField): ?string {
@@ -499,7 +502,7 @@ class DataSource implements DataSourceInterface {
      * @param array<string, mixed> $row
      * @return array<string, mixed>|string
      */
-    private function prepareWrite(array $row): array|string {
+    private function prepareWrite(array $row, bool $partial): array|string {
         if ($this->schema !== []) {
             $clean = [];
             foreach ($this->schema as $field => $spec) {
@@ -515,6 +518,9 @@ class DataSource implements DataSourceInterface {
             }
             $required = (bool) ($spec['required'] ?? false);
             $present = array_key_exists($field, $row);
+            if ($partial && !$present) {
+                continue;
+            }
             $value = $present ? $row[$field] : null;
             $type = $spec['type'] ?? null;
             if ($present && is_string($type) && $type !== '') {
@@ -576,12 +582,11 @@ class DataSource implements DataSourceInterface {
             }
         }
         $rawRows = $this->adapter->select($sourceColumns, $sourceWhere);
-        if ($rawRows === []) {
-            $adapterError = (string) $this->adapter->lastError;
-            if ($adapterError !== '') {
-                return $this->fail($adapterError, null);
-            }
+        $adapterError = (string) $this->adapter->lastError;
+        if ($rawRows === [] && $adapterError !== '') {
+            return $this->fail($adapterError, null);
         }
+        $this->lastError = '';
         $out = [];
         foreach ($rawRows as $raw) {
             if (!is_array($raw)) {

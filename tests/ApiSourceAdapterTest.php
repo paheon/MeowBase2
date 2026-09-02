@@ -109,6 +109,35 @@ final class ApiSourceAdapterTest extends TestCase {
         self::assertSame([], $adapter->select());
     }
 
+    public function testNestedObjectsBecomeAssociativeArrays(): void {
+        $api = $this->mockApi();
+        $api->expects($this->once())
+            ->method('request')
+            ->willReturn(['header' => '', 'body' => '[{"meta":{"k":"v"}}]']);
+
+        $adapter = new ApiSourceAdapter($api, ['path' => '/users']);
+        $rows = $adapter->select();
+
+        self::assertIsArray($rows[0]['meta']);
+        self::assertSame(['k' => 'v'], $rows[0]['meta']);
+    }
+
+    public function testSuccessfulEmptyListClearsLastError(): void {
+        $api = $this->mockApi();
+        $api->expects($this->exactly(2))
+            ->method('request')
+            ->willReturnOnConsecutiveCalls(
+                ['header' => '', 'body' => '{not json'],
+                ['header' => '', 'body' => '[]']
+            );
+
+        $adapter = new ApiSourceAdapter($api, ['path' => '/users']);
+        self::assertSame([], $adapter->select());
+        self::assertNotSame('', $adapter->lastError);
+        self::assertSame([], $adapter->select());
+        self::assertSame('', $adapter->lastError);
+    }
+
     public function testEmptyListPathWrapsSingleObject(): void {
         $api = $this->mockApi();
         $api->expects($this->once())
