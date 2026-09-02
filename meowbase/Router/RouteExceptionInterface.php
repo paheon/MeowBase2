@@ -7,7 +7,7 @@
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2\Queue
+ * @package Paheon\MeowBase2\Router
  */
 namespace Paheon\MeowBase2\Router;
 

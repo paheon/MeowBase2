@@ -166,12 +166,13 @@ class Router {
         $this->meow->profiler->record("onRouteExceptionReady event completed", "Router");
 
         // Calling route handler //
-        $this->meow->model = null;
+        $this->meow->controller = null;
         $this->expCode = RouteException::ROUTE_EXP_SKIP;
         try {
             foreach($this->routeHandlerList as $handler) {
-                $this->meow->model = $handler->handleRoute();
-                if ($this->meow->model instanceof Model) {
+                $result = $handler->handleRoute();
+                if ($result instanceof Controller) {
+                    $this->meow->controller = $result;
                     $this->meow->triggerEvent("onRouteGenModel", $this->meow, [ "router" => $this ]);
                     $this->meow->profiler->record("onRouteGenModel event completed", "Router");
                     break;
