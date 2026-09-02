@@ -1,0 +1,108 @@
+<?php
+/**
+ * PatternRouteHandler.php - {name} and {name:regex} path patterns
+ *
+ * Compiles hookPath once. {id} → [^/]+, {id:\d+} uses the custom regex,
+ * {file:.*} may span slashes. Named captures only.
+ *
+ * @author Vincent Leung <meow@paheon.com>
+ * @version 1.0.0
+ * @license MIT
+ * @package Paheon\MeowBase2\Router\Handler
+ */
+namespace Paheon\MeowBase2\Router\Handler;
+
+use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\Router\RouteHandler;
+
+class PatternRouteHandler extends RouteHandler {
+
+    protected string $compiled = '';
+
+    public function __construct(
+        MeowBase $meow,
+        string $hookPath,
+        string|int $dispatch,
+        string|array $methods = '*'
+    ) {
+        parent::__construct($meow, $hookPath, $dispatch, $methods);
+        $this->denyWrite = array_merge($this->denyWrite, ['compiled']);
+        $this->compiled = $this->compile($this->hookPath);
+    }
+
+    public function match(string $path): ?array {
+        $m = [];
+        if (preg_match($this->compiled, $path, $m) !== 1) {
+            return null;
+        }
+        $params = [];
+        foreach ($m as $k => $v) {
+            if (is_string($k)) {
+                $params[$k] = (string) $v;
+            }
+        }
+        return $params;
+    }
+
+    private function compile(string $hookPath): string {
+        $regex = '';
+        $names = [];
+        $offset = 0;
+        $len = strlen($hookPath);
+        while ($offset < $len) {
+            $pos = strpos($hookPath, '{', $offset);
+            if ($pos === false) {
+                $literal = substr($hookPath, $offset);
+                $this->assertNoBrace($literal);
+                $regex .= preg_quote($literal, '#');
+                break;
+            }
+            $literal = substr($hookPath, $offset, $pos - $offset);
+            $this->assertNoBrace($literal);
+            $regex .= preg_quote($literal, '#');
+            $end = strpos($hookPath, '}', $pos);
+            if ($end === false) {
+                $this->failPattern($hookPath);
+            }
+            $token = substr($hookPath, $pos + 1, $end - $pos - 1);
+            $colon = strpos($token, ':');
+            if ($colon === false) {
+                $name = $token;
+                $body = '[^/]+';
+            } else {
+                $name = substr($token, 0, $colon);
+                $body = substr($token, $colon + 1);
+                if ($body === '') {
+                    $this->failPattern($hookPath);
+                }
+            }
+            if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name) !== 1) {
+                $this->failPattern($hookPath);
+            }
+            if (isset($names[$name])) {
+                $this->failPattern($hookPath);
+            }
+            $names[$name] = true;
+            $regex .= '(?P<' . $name . '>' . $body . ')';
+            $offset = $end + 1;
+        }
+        $compiled = '#^' . $regex . '$#';
+        $probe = @preg_match($compiled, '');
+        if ($probe === false) {
+            $this->failPattern($hookPath);
+        }
+        return $compiled;
+    }
+
+    private function assertNoBrace(string $literal): void {
+        if (str_contains($literal, '{') || str_contains($literal, '}')) {
+            $this->failPattern($this->hookPath);
+        }
+    }
+
+    private function failPattern(string $hookPath): never {
+        $this->lastError = 'PatternRouteHandler: invalid pattern: ' . $hookPath;
+        $this->throwException($this->lastError);
+        throw new \RuntimeException($this->lastError);
+    }
+}

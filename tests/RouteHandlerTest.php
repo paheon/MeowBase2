@@ -14,6 +14,7 @@ use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
+use Paheon\MeowBase2\Router\Handler\PatternRouteHandler;
 use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\Router\RouteHandler;
 use PHPUnit\Framework\TestCase;
@@ -119,5 +120,29 @@ final class RouteHandlerTest extends TestCase {
         $meow = $this->createMeow('/users/');
         $h2 = new ExactRouteHandler($meow, '/users', Controller::class);
         self::assertInstanceOf(Controller::class, $h2->handleRoute());
+    }
+
+    public function testPatternIdAndDigitsAndFile(): void {
+        $meow = $this->createMeow();
+        $id = new PatternRouteHandler($meow, '/users/{id}', Controller::class);
+        self::assertSame(['id' => 'abc'], $id->match('/users/abc'));
+        self::assertNull($id->match('/users/a/b'));
+
+        $digits = new PatternRouteHandler($meow, '/users/{id:\d+}', Controller::class);
+        self::assertSame(['id' => '12'], $digits->match('/users/12'));
+        self::assertNull($digits->match('/users/ab'));
+
+        $file = new PatternRouteHandler($meow, '/files/{path:.*}', Controller::class);
+        self::assertSame(['path' => 'a/b.txt'], $file->match('/files/a/b.txt'));
+    }
+
+    public function testPatternConstructRejectsEmptyRegex(): void {
+        $this->expectException(\Exception::class);
+        new PatternRouteHandler($this->createMeow(), '/x/{id:}', Controller::class);
+    }
+
+    public function testPatternConstructRejectsUnmatchedBrace(): void {
+        $this->expectException(\Exception::class);
+        new PatternRouteHandler($this->createMeow(), '/x/{id', Controller::class);
     }
 }
