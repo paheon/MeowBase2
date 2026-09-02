@@ -185,8 +185,14 @@ class DataSource implements DataSourceInterface {
             }
             $keyStr = (string) $key;
             if (in_array($keyStr, self::RESERVED_WHERE, true)) {
-                if (($keyStr === self::AND || $keyStr === self::OR) && is_array($value)) {
+                if (($keyStr === self::AND || $keyStr === self::OR || $keyStr === self::HAVING) && is_array($value)) {
                     $mapped = $this->reverseMapWhere($value);
+                    if ($mapped === false) {
+                        return false;
+                    }
+                    $out[$keyStr] = $mapped;
+                } elseif ($keyStr === self::ORDER || $keyStr === self::GROUP) {
+                    $mapped = $this->reverseMapOrderOrGroup($value);
                     if ($mapped === false) {
                         return false;
                     }
@@ -207,6 +213,33 @@ class DataSource implements DataSourceInterface {
                 return false;
             }
             $out[$source . $suffix] = $value;
+        }
+        return $out;
+    }
+
+    private function reverseMapOrderOrGroup(mixed $value): mixed {
+        if (is_string($value)) {
+            $source = $this->sourceName($value);
+            return $source ?? false;
+        }
+        if (!is_array($value)) {
+            return $value;
+        }
+        $out = [];
+        foreach ($value as $k => $v) {
+            if (is_int($k) && is_string($v)) {
+                $source = $this->sourceName($v);
+                if ($source === null) {
+                    return false;
+                }
+                $out[$k] = $source;
+                continue;
+            }
+            $source = $this->sourceName((string) $k);
+            if ($source === null) {
+                return false;
+            }
+            $out[$source] = $v;
         }
         return $out;
     }
@@ -253,8 +286,13 @@ class DataSource implements DataSourceInterface {
             }
             $keyStr = (string) $key;
             if (in_array($keyStr, self::RESERVED_WHERE, true)) {
-                if (($keyStr === self::AND || $keyStr === self::OR) && is_array($value)) {
+                if (($keyStr === self::AND || $keyStr === self::OR || $keyStr === self::HAVING) && is_array($value)) {
                     $err = $this->validateWhereFields($value);
+                    if ($err !== null) {
+                        return $err;
+                    }
+                } elseif ($keyStr === self::ORDER || $keyStr === self::GROUP) {
+                    $err = $this->validateOrderOrGroupFields($value);
                     if ($err !== null) {
                         return $err;
                     }
@@ -265,12 +303,37 @@ class DataSource implements DataSourceInterface {
             if (preg_match('/^(.+)(\[.*\])$/', $keyStr, $m) === 1) {
                 $field = $m[1];
             }
-            if (!isset($this->schema[$field])) {
-                return 'DataSource: unknown where field: ' . $field;
+            $err = $this->validateWhereFieldName($field);
+            if ($err !== null) {
+                return $err;
             }
-            if ($this->isCalc($field)) {
-                return 'DataSource: cannot filter on calc field: ' . $field;
+        }
+        return null;
+    }
+
+    private function validateOrderOrGroupFields(mixed $value): ?string {
+        if (is_string($value)) {
+            return $this->validateWhereFieldName($value);
+        }
+        if (!is_array($value)) {
+            return null;
+        }
+        foreach ($value as $k => $v) {
+            $field = (is_int($k) && is_string($v)) ? $v : (string) $k;
+            $err = $this->validateWhereFieldName($field);
+            if ($err !== null) {
+                return $err;
             }
+        }
+        return null;
+    }
+
+    private function validateWhereFieldName(string $field): ?string {
+        if (!isset($this->schema[$field])) {
+            return 'DataSource: unknown where field: ' . $field;
+        }
+        if ($this->isCalc($field)) {
+            return 'DataSource: cannot filter on calc field: ' . $field;
         }
         return null;
     }
@@ -513,6 +576,12 @@ class DataSource implements DataSourceInterface {
             }
         }
         $rawRows = $this->adapter->select($sourceColumns, $sourceWhere);
+        if ($rawRows === []) {
+            $adapterError = (string) $this->adapter->lastError;
+            if ($adapterError !== '') {
+                return $this->fail($adapterError, null);
+            }
+        }
         $out = [];
         foreach ($rawRows as $raw) {
             if (!is_array($raw)) {

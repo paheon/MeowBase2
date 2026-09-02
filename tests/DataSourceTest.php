@@ -49,6 +49,43 @@ final class ReadOnlyAdapter implements SourceAdapterInterface {
     }
 }
 
+final class ErrorSelectAdapter implements SourceAdapterInterface {
+
+    public string $lastError = 'boom';
+
+    public function canWrite(): bool {
+        return true;
+    }
+
+    public function select(?array $columns = null, ?array $where = null): array {
+        return [];
+    }
+
+    public function get(?array $columns = null, ?array $where = null): ?array {
+        return null;
+    }
+
+    public function has(?array $where = null): bool {
+        return false;
+    }
+
+    public function count(?array $where = null): int {
+        return 0;
+    }
+
+    public function insert(array $row): bool {
+        return false;
+    }
+
+    public function update(array $data, ?array $where = null): int {
+        return 0;
+    }
+
+    public function delete(?array $where = null): int {
+        return 0;
+    }
+}
+
 final class DataSourceTest extends TestCase {
 
     public function testArraySelectWhereAndGet(): void {
@@ -194,5 +231,17 @@ final class DataSourceTest extends TestCase {
         $ds = new DataSource($this->meow(), new ArraySourceAdapter($this->seed()), $this->schema());
         self::assertSame([], $ds->select(null, ['nope' => 1]));
         self::assertNotSame('', $ds->lastError);
+    }
+
+    public function testOrderReverseMapsAppFieldToSource(): void {
+        $ds = new DataSource($this->meow(), new ArraySourceAdapter($this->seed()), $this->schema());
+        $rows = $ds->select(null, ['ORDER' => ['id' => 'DESC']]);
+        self::assertSame([2, 1], array_column($rows, 'id'));
+    }
+
+    public function testSelectCopiesAdapterLastErrorOnEmptyRead(): void {
+        $ds = new DataSource($this->meow(), new ErrorSelectAdapter(), $this->schema());
+        self::assertSame([], $ds->select());
+        self::assertSame('boom', $ds->lastError);
     }
 }
