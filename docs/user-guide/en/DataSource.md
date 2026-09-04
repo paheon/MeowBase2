@@ -12,7 +12,7 @@ Writes are optional: reads always work; writes only if the adapter `canWrite()`.
 
 `DataSource` implements `DataSourceInterface` and wraps one `SourceAdapterInterface`. One instance is bound to **one resource** (one table / file / collection). Callers never pass a table name. Joins stay in CachedDB; a [Model](Model.md) may compose two DataSources.
 
-CSV is **not** a separate adapter. Use `CachedDBSourceAdapter` with a CachedDB CSV engine.
+Whole-file CSV/JSON/serialize lists use `FileSourceAdapter`. Table-oriented CSV (cache, `csvRowID`, queued writes) still uses `CachedDBSourceAdapter` with a CachedDB CSV engine.
 
 `$columns` and `$where` use **app** field names. Medoo-style operator suffixes are preserved (`age[>]` → `user_age[>]`). Reserved `$where` keys (`AND`, `OR`, `ORDER`, `LIMIT`, `GROUP`, `HAVING`, `MATCH`) are not treated as fields. After the adapter returns raw arrays, DataSource maps source keys to app keys, coerces `type`, validates `required`, runs `transform`, then `calc`. `has()` and `count()` run the same fetch + pipeline and then count remaining rows — skipped invalids are not counted, and CachedDB `COUNT(*)` is not used as a shortcut in v1.
 
@@ -37,7 +37,7 @@ new DataSource($meow, $adapter, $schema)
 SourceAdapterInterface   (source field names, raw arrays)
         │
    ┌────┼────────────┬──────────────┬─────────────┐
-Array  CachedDB     JsonFile       Api
+Array  CachedDB     File           Api
         │
         ▼
 map → type → validate → transform → calc → project $columns
@@ -106,7 +106,7 @@ $users->insert(['email' => 'cara@example.com']);   // canWrite() is true
 $snapshot = $adapter->allRows();                   // persist serialize yourself if needed
 ```
 
-`fromSerialized()` / `fromSerializedFile()` load a PHP `unserialize` list of arrays. The serialized file is **not** auto-saved; use `JsonFileSourceAdapter` when you want file persistence.
+`fromSerialized()` / `fromSerializedFile()` load a PHP `unserialize` list of arrays. The serialized file is **not** auto-saved; use `FileSourceAdapter($path, FileSourceAdapter::SERIALIZE)` (or `::JSON` / `::CSV`) when you want file persistence.
 
 ### 2. CachedDB `users` table (SQL or CSV engine)
 
@@ -241,14 +241,19 @@ Reads/writes use `WhereMatcher`.
 
 Delegates to CachedDB with `$table` and `join = null`. Null `$columns` become `'*'`. DataSource `has` / `count` still go through the pipeline, not `CachedDB::count`.
 
-### `Paheon\MeowBase2\DataSource\Adapter\JsonFileSourceAdapter`
+### `Paheon\MeowBase2\DataSource\Adapter\FileSourceAdapter`
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
-| `method` | `__construct(string $path)` | JSON file = array of objects. |
+| `method` | `__construct(string $path, string $format)` | File = list of rows. `$format` is `FileSourceAdapter::JSON`, `::CSV`, or `::SERIALIZE`. Required; not inferred from the extension. |
+| `const` | `JSON` / `CSV` / `SERIALIZE` | `'json'`, `'csv'`, `'serialize'`. |
 | `method` | `canWrite(): bool` | Always `true`. |
 
-Missing file on read is `[]`. Invalid JSON or a non-list sets `lastError` and returns empty. Each write loads, mutates via `WhereMatcher`, and rewrites the whole file (`JSON_UNESCAPED_UNICODE`). Single-process only; not a concurrent store.
+Missing file on read is `[]`. Each write loads, mutates via `ArraySourceAdapter`/`WhereMatcher`, and rewrites the whole file. Single-process only; not a concurrent store.
+
+- **JSON:** array of objects, `JSON_UNESCAPED_UNICODE`. Invalid JSON or a non-list of objects → `lastError`.
+- **CSV:** UTF-8 with BOM. Header = union of keys (first-seen). Nested arrays/objects are JSON in the cell and decoded back if the cell is a JSON array/object. Empty cells are `''`. Scalars come back as strings (`true`/`false` → `'1'`/`'0'`). This is **not** CachedDB CSV.
+- **Serialize:** PHP `serialize` of a list of arrays; `unserialize` with `allowed_classes => false`. Auto-saves on write (unlike `ArraySourceAdapter::fromSerializedFile()`).
 
 ### `Paheon\MeowBase2\DataSource\Adapter\ApiSourceAdapter`
 
@@ -263,7 +268,7 @@ Missing file on read is `[]`. Invalid JSON or a non-list sets `lastError` and re
 
 ### `Paheon\MeowBase2\DataSource\WhereMatcher`
 
-Used by Array, JsonFile, and Api adapters only. CachedDB does **not** use it: remapped `$where` is passed to CachedDB/Medoo.
+Used by Array, File, and Api adapters only. CachedDB does **not** use it: remapped `$where` is passed to CachedDB/Medoo.
 
 Supported Medoo subset: equality; operators `[>]`, `[>=]`, `[<]`, `[<=]`, `[!]`, `[~]` (SQL LIKE; `%` / `_`), `[IN]` (value must be array); `AND` / `OR` groups; `ORDER` => `['field' => 'ASC'|'DESC']` or a single field name (ASC); `LIMIT` => `int` or `[offset, length]`.
 

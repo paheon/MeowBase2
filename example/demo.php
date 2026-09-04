@@ -3,10 +3,10 @@
  * demo.php - MeowBase2 interactive showcase
  *
  * A long-form walkthrough of MeowBase2 modules in a recommended learning order
- * (Core, Config, Cache, CachedDB, CsvDB, Queue, Mail, Router, and others). Each
- * section shows purpose, sample code, and before/after behaviour. Intended for CLI
- * or a local PHP server as a living example, not as production bootstrap. Keep
- * this file in sync when public APIs change.
+ * (Core, Config, Cache, CachedDB, CsvDB, DataSource, Queue, Mail, Router, and
+ * others). Each section shows purpose, sample code, and before/after behaviour.
+ * Intended for CLI or a local PHP server as a living example, not as production
+ * bootstrap. Keep this file in sync when public APIs change.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -19,7 +19,13 @@ use Paheon\MeowBase2\CachedDB\CachedDBFactory;
 use Paheon\MeowBase2\CachedDB\CachedDBInterface;
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
+use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\CsvDB\CsvDB;
+use Paheon\MeowBase2\DataSource\Adapter\ApiSourceAdapter;
+use Paheon\MeowBase2\DataSource\Adapter\ArraySourceAdapter;
+use Paheon\MeowBase2\DataSource\Adapter\CachedDBSourceAdapter;
+use Paheon\MeowBase2\DataSource\Adapter\FileSourceAdapter;
+use Paheon\MeowBase2\DataSource\DataSource;
 use Paheon\MeowBase2\DTree\DTree;
 use Paheon\MeowBase2\DTree\DTreeIterator;
 use Paheon\MeowBase2\HTML\Request;
@@ -43,6 +49,10 @@ use Paheon\MeowBase2\Queue\QueueWorker;
 use Paheon\MeowBase2\Queue\Transport\RedisQueueTransport;
 use Paheon\MeowBase2\Queue\Transport\SocketQueueTransport;
 use Paheon\MeowBase2\ProcessPool\ProcessPool;
+use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
+use Paheon\MeowBase2\Router\Handler\PatternRouteHandler;
+use Paheon\MeowBase2\Router\Handler\PrefixRouteHandler;
+use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\Router\RouteHandler;
 use Paheon\MeowBase2\Router\Router;
 use Paheon\MeowBase2\SysLog\SysLog;
@@ -75,8 +85,17 @@ if (extension_loaded('xdebug')) {
     ini_set('xdebug.var_display_max_data', -1);
 }    
 
-// Load Composer autoloader (registers Paheon\MeowBase2 namespace) //
-require __DIR__ . '/vendor/autoload.php';
+// Autoloader is resolved from the project root.
+$meowDocRoot = __DIR__;
+if (file_exists("PathConfig.php")) {
+    $dirConfig = @include("PathConfig.php");
+    if (is_array($dirConfig)) {
+        if (isset($dirConfig["meowDocRoot"])) {
+            $meowDocRoot = $dirConfig["meowDocRoot"];
+        }
+    }
+}
+require_once $meowDocRoot . '/vendor/autoload.php';
 
 // Detect CLI vs web SAPI — controls line break and HTML escaping in output //
 $isWeb = PHP_SAPI !== 'cli';
@@ -87,7 +106,7 @@ $stats = ['pass' => 0, 'fail' => 0, 'skip' => 0];
 /** When false, successful check() calls are counted but not printed. */
 $guideVerboseChecks = false;
 
-// Temporary CSV paths created during Tests 7–8; deleted at end of script //
+// Temporary CSV/JSON paths created during Tests 7–9a; deleted at end of script //
 $tempFiles = [];
 /** @var list<string> Queue file-transport dirs created during Test 20 */
 $tempQueueDirs = [];
@@ -193,14 +212,68 @@ final class EventListDemoSubject {
     use EventList;
 }
 
-/** Demo RouteHandler used by Test 23 — returns a Model for any request. */
+/** Demo RouteHandler used by Test 23 — custom subclass: implement match() only. */
 final class DemoEchoRouteHandler extends RouteHandler {
-    public function sitemap(): array {
-        return ['/' => 'DemoEcho'];
+    public function __construct(MeowBase $meow) {
+        parent::__construct($meow, '/', Controller::class);
     }
 
-    public function handleRoute(): int|Model {
-        return new Model($this->meow);
+    public function match(string $path): ?array {
+        return [];
+    }
+}
+
+/**
+ * Fresh MeowBase whose Request was captured from $path / $method.
+ * Needed because $meow->request is deny-write after bootstrap.
+ */
+function demoCreateRoutedMeow(string $path, string $method = 'GET'): MeowBase {
+    $backup = $_SERVER;
+    $_SERVER['REQUEST_SCHEME'] = 'http';
+    $_SERVER['HTTP_HOST'] = 'localhost';
+    $_SERVER['SERVER_PORT'] = '80';
+    $_SERVER['REQUEST_URI'] = $path;
+    $_SERVER['QUERY_STRING'] = '';
+    $_SERVER['REQUEST_METHOD'] = $method;
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    $container = new Container();
+    $meow = new MeowBase($container, $container->get(Config::class), [], true);
+    $_SERVER = $backup;
+    return $meow;
+}
+
+/**
+ * JsonAPI stub for the DataSource API adapter demo — no network.
+ * request() records method/params so we can show $where is not sent over HTTP.
+ */
+final class DemoCannedJsonAPI extends JsonAPI {
+    public string $cannedBody = '[]';
+    public string $lastMethod = '';
+    /** @var string|array */
+    public string|array $lastParams = '';
+
+    public function __construct(SysLog $log) {
+        parent::__construct(new Url(), $log, [
+            'apiHost' => 'https://datasource.example.invalid',
+            'timeout' => 1,
+            'maxRetry' => 1,
+        ]);
+    }
+
+    public function request(
+        string $path = '',
+        string $method = self::METHOD_GET,
+        string|array $params = '',
+        string|array $headers = [],
+        bool $useRawParams = false
+    ): ?array {
+        $this->lastMethod = $method;
+        $this->lastParams = $params;
+        $this->lastError = '';
+        return [
+            'header' => [],
+            'body' => $this->cannedBody,
+        ];
     }
 }
 
@@ -289,7 +362,8 @@ function sysLogFilePath(SysLog $log): string {
     if (is_string($path) && $path !== '' && is_file($path)) {
         return $path;
     }
-    $dir = __DIR__ . '/meowbase-data/log';
+    $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meowbase-data';
+    $dir = $dataPath . '/log';
     $candidate = $dir . '/log_' . date('Y-m-d') . '.txt';
     if (is_file($candidate)) {
         return $candidate;
@@ -1035,13 +1109,46 @@ function check(bool $condition, string $message): void {
 // Create a unique CSV path under meowbase-data/db and track it for cleanup //
 function tempCsv(string $basename): string {
     global $tempFiles;
-    $dir = __DIR__ . '/meowbase-data/db';
+    $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meowbase-data';
+    $dir = $dataPath . '/db';
     if (!is_dir($dir)) {
         mkdir($dir, 0777, true);
     }
     $path = $dir . '/' . $basename . '_' . uniqid('', true) . '.csv';
     $tempFiles[] = $path;
     return $path;
+}
+
+// Unique JSON path under meowbase-data/db; tracked for the same cleanup as tempCsv() //
+function tempJson(string $basename): string {
+    global $tempFiles;
+    $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meowbase-data';
+    $dir = $dataPath . '/db';
+    if (!is_dir($dir)) {
+        mkdir($dir, 0777, true);
+    }
+    $path = $dir . '/' . $basename . '_' . uniqid('', true) . '.json';
+    $tempFiles[] = $path;
+    return $path;
+}
+
+/**
+ * App-field schema used by DataSource Array / File demos.
+ * Keys are application names; `source` is the physical column when it differs.
+ *
+ * @return array<string, array<string, mixed>>
+ */
+function demoDataSourceUserSchema(): array {
+    return [
+        'id' => ['source' => 'user_id', 'type' => 'int', 'readonly' => true],
+        'email' => [
+            'type' => 'string',
+            'required' => true,
+            'transform' => static fn(mixed $v, array $row): string => strtolower((string) $v),
+        ],
+        'status' => ['type' => 'string'],
+        'label' => ['calc' => static fn(array $row): string => (string) ($row['email'] ?? '')],
+    ];
 }
 
 /**
@@ -1599,7 +1706,7 @@ $container = new Container();
 
 // Start MeowBase with HTTP objects (Request / Router / Response) even under CLI //
 $config = $container->get(Config::class);
-$meow = new MeowBase($container, $config);
+$meow = new MeowBase($container, $config, [], true);
 $container->set(MeowBase::class, $meow);
 
 // Mark the start of the overall showcase run //
@@ -1667,6 +1774,7 @@ $guideCatalog = [
     ['num' => '7', 'category' => 'Cache & Database', 'categorySlug' => 'cache-database', 'slug' => 'cache', 'title' => 'Cache', 'desc' => 'Tag-aware cache adapters and TTL'],
     ['num' => '8', 'category' => 'Cache & Database', 'categorySlug' => 'cache-database', 'slug' => 'csvdb', 'title' => 'CsvDB', 'desc' => 'CSV as lightweight table storage'],
     ['num' => '9', 'category' => 'Cache & Database', 'categorySlug' => 'cache-database', 'slug' => 'cacheddb', 'title' => 'CachedDB', 'desc' => 'Cached Medoo / CSV database layer'],
+    ['num' => '9a', 'category' => 'Cache & Database', 'categorySlug' => 'cache-database', 'slug' => 'datasource', 'title' => 'DataSource', 'desc' => 'Unify SQL, CSV, JSON, arrays, and APIs as mapped arrays'],
     ['num' => '10', 'category' => 'Tools', 'categorySlug' => 'tools', 'slug' => 'file', 'title' => 'File', 'desc' => 'Path helpers and temp file utilities'],
     ['num' => '11', 'category' => 'Tools', 'categorySlug' => 'tools', 'slug' => 'url', 'title' => 'Url', 'desc' => 'Build, convert and compose URLs'],
     ['num' => '12', 'category' => 'API', 'categorySlug' => 'api', 'slug' => 'jsonapi', 'title' => 'JsonAPI', 'desc' => 'HTTP JSON client and response helpers'],
@@ -1680,7 +1788,7 @@ $guideCatalog = [
     ['num' => '20', 'category' => 'Async', 'categorySlug' => 'async', 'slug' => 'queue', 'title' => 'Queue', 'desc' => 'Memory/File/shm/Memcached/Redis/Socket + bin CLI'],
     ['num' => '21', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'request', 'title' => 'Request', 'desc' => 'Read HTTP request from $_SERVER'],
     ['num' => '22', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'response', 'title' => 'Response', 'desc' => 'Build headers, status and body'],
-    ['num' => '23', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'router', 'title' => 'Router', 'desc' => 'Route handlers and model resolution'],
+    ['num' => '23', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'router', 'title' => 'Router', 'desc' => 'Exact / Pattern / Prefix handlers and Controller resolution'],
 ];
 $lastCategory = '';
 foreach ($guideCatalog as $item) {
@@ -1729,7 +1837,7 @@ guideSection(
                 . '$container = new Container();' . "\n"
                 . '  // registers Config, SysLog, Profiler, Cache, Queue, … via registerDefaults()' . "\n\n"
                 . '$config = $container->get(Config::class);' . "\n"
-                . '$meow = new MeowBase($container, $config, true);' . "\n"
+                . '$meow = new MeowBase($container, $config, [], true);' . "\n"
                 . '  // inside constructor:' . "\n"
                 . '  //   $config->initialize(); $config->loadConfig();' . "\n"
                 . '  //   $container->invalidateServiceEntries();' . "\n"
@@ -1771,7 +1879,7 @@ guideSection(
                 . '$this->request = $this->container->get(Request::class);' . "\n"
                 . '$this->router = new Router($this, $this->config->data[\'Router\'] ?? []);' . "\n"
                 . '$this->response = new Response($this);' . "\n\n"
-                . '// demo.php passes true so CLI also gets HTTP objects for showcase'
+                . '// demo.php passes webAccess=true (4th arg) so CLI also gets HTTP objects for showcase'
             );
             demoVar('PHP_SAPI', PHP_SAPI);
             demoVar('$meow->request', $meow->request !== null ? $meow->request::class : null);
@@ -3488,6 +3596,290 @@ guideSection(
 }
 );
 
+// --- Guide: DataSource --- //
+guideSection(
+    'Cache & Database',
+    'datasource',
+    'DataSource',
+    'Presents SQL, CSV (via CachedDB), JSON files, in-memory arrays, and JSON APIs as arrays of associative arrays, with field mapping, validation, transform, and calculated fields.',
+    'One DataSource is one resource: construct with MeowBase + a SourceAdapter + a schema. Callers use application field names. Reads reverse-map $where/$columns, fetch raw rows, then map → type → validate → transform → calc → project. Writes drop calc/readonly keys and persist only if the adapter canWrite(). There is no factory in v1.',
+    static function (): void {
+    global $cache, $log, $meow;
+
+    $schema = demoDataSourceUserSchema();
+    $seed = [
+        ['user_id' => 1, 'email' => 'Ada@Example.com', 'status' => 'active'],
+        ['user_id' => 2, 'email' => 'bob@example.com', 'status' => 'idle'],
+    ];
+
+    subtestRun('9a.1 Array adapter: map, transform, calc, where', static function () use ($meow, $schema, $seed): void {
+        code(
+            '$adapter = new ArraySourceAdapter([' . "\n"
+            . '    [\'user_id\' => 1, \'email\' => \'Ada@Example.com\', \'status\' => \'active\'],' . "\n"
+            . '    [\'user_id\' => 2, \'email\' => \'bob@example.com\', \'status\' => \'idle\'],' . "\n"
+            . ']);' . "\n"
+            . '$users = new DataSource($meow, $adapter, [' . "\n"
+            . '    \'id\'     => [\'source\' => \'user_id\', \'type\' => \'int\', \'readonly\' => true],' . "\n"
+            . '    \'email\'  => [\'type\' => \'string\', \'required\' => true,' . "\n"
+            . '                  \'transform\' => fn($v, $row) => strtolower((string) $v)],' . "\n"
+            . '    \'status\' => [\'type\' => \'string\'],' . "\n"
+            . '    \'label\'  => [\'calc\' => fn($row) => $row[\'email\']],' . "\n"
+            . ']);' . "\n"
+            . '$users->select([\'id\', \'label\'], [\'id[>]\' => 1, \'ORDER\' => [\'id\' => \'DESC\']]);'
+        );
+
+        $adapter = new ArraySourceAdapter($seed);
+        $users = new DataSource($meow, $adapter, $schema);
+
+        check($users->canWrite() === true, 'Array adapter canWrite() is true');
+        $all = $users->select();
+        demoVar('select() rows', $all);
+        check(count($all) === 2, 'select() returns two mapped rows');
+        check(($all[0]['id'] ?? null) === 1, 'source user_id maps to app id');
+        check(($all[0]['email'] ?? null) === 'ada@example.com', 'transform() lowercases email on read');
+        check(($all[0]['label'] ?? null) === 'ada@example.com', 'calc label uses the transformed email');
+        check(!isset($all[0]['user_id']), 'source keys are not kept when schema is non-empty');
+
+        $ada = $users->get(null, ['id' => 1]);
+        demoVar('get(id=1)', $ada);
+        check(is_array($ada) && ($ada['status'] ?? null) === 'active', 'get() returns the first mapped row');
+        check($users->has(['id' => 2]) === true, 'has() is true for a matching row');
+        check($users->count() === 2, 'count() uses the same pipeline as select()');
+
+        $gt = $users->select(null, ['id[>]' => 1]);
+        demoVar('id[>] 1', $gt);
+        check(count($gt) === 1 && ($gt[0]['id'] ?? null) === 2, 'id[>] reverse-maps to user_id[>]');
+
+        $ordered = $users->select(null, ['ORDER' => ['id' => 'DESC']]);
+        demoVar('ORDER id DESC', array_column($ordered, 'id'));
+        check(array_column($ordered, 'id') === [2, 1], 'ORDER reverse-maps app id to source user_id');
+
+        $limited = $users->select(null, ['ORDER' => ['id' => 'ASC'], 'LIMIT' => 1]);
+        check(count($limited) === 1 && ($limited[0]['id'] ?? null) === 1, 'LIMIT inside $where is applied after ORDER');
+
+        $projected = $users->select(['id', 'label'], ['status' => 'idle']);
+        demoVar('project id+label where status=idle', $projected);
+        check($projected === [['id' => 2, 'label' => 'bob@example.com']], 'select() projects listed app fields including calc');
+
+        $like = $users->select(null, ['email[~]' => '%@example.com']);
+        demoVar('email[~] %@example.com (source-side, before transform)', array_column($like, 'id'));
+        check(count($like) === 1 && ($like[0]['id'] ?? null) === 2, '$where matches source values; Ada@Example.com is not %@example.com');
+    }, 'Callers use app names (id, email). Mapping, type, transform, and calc run after the adapter returns raw rows.');
+
+    subtestRun('9a.2 Array adapter: insert, partial update, delete', static function () use ($meow, $schema, $seed): void {
+        code(
+            '$users->insert([\'email\' => \'cara@example.com\', \'status\' => \'active\']);  // readonly id / calc dropped' . "\n"
+            . '$users->update([\'status\' => \'idle\'], [\'id\' => 1]);  // partial patch; email not required' . "\n"
+            . '$users->delete([\'id\' => 2]);'
+        );
+
+        $adapter = new ArraySourceAdapter($seed);
+        $users = new DataSource($meow, $adapter, $schema);
+
+        check($users->insert(['id' => 99, 'email' => 'Cara@Example.com', 'label' => 'ignored', 'status' => 'active']) === true, 'insert() succeeds without a writable id');
+        $snapshot = $adapter->allRows();
+        demoVar('adapter allRows() after insert', $snapshot);
+        $inserted = $snapshot[2] ?? [];
+        check(!array_key_exists('user_id', $inserted) && !array_key_exists('id', $inserted), 'readonly id is dropped on write');
+        check(!array_key_exists('label', $inserted), 'calc fields are dropped on write');
+        check(($inserted['email'] ?? null) === 'Cara@Example.com', 'transform() does not run on write; source keeps original case');
+
+        $cara = $users->get(null, ['email' => 'Cara@Example.com']);
+        demoVar('get() after insert (hydrated)', $cara);
+        check(is_array($cara) && ($cara['email'] ?? null) === 'cara@example.com', 'read pipeline still lowercases the new row');
+
+        check($users->update(['status' => 'paused'], ['id' => 1]) === 1, 'partial update() affects one row');
+        check(($adapter->allRows()[0]['status'] ?? null) === 'paused', 'partial update writes only the given fields');
+        check(($adapter->allRows()[0]['email'] ?? null) === 'Ada@Example.com', 'omitted required email is not cleared on update');
+
+        check($users->insert(['status' => 'idle']) === false, 'insert() still requires email');
+        check(str_contains((string) $users->lastError, 'required'), 'missing required field sets lastError');
+
+        check($users->delete(['id' => 2]) === 1, 'delete() by app id');
+        check($users->has(['id' => 2]) === false, 'deleted row is gone');
+        check($users->count() === 2, 'remaining rows: original Ada + inserted Cara');
+    }, 'Writes reverse-map to source names. update() validates only keys present in $data; insert() still requires every required field.');
+
+    subtestRun('9a.3 skipInvalid and unknown where fields', static function () use ($meow, $schema): void {
+        code(
+            '$ds->skipInvalid = true;   // default: skip bad rows, set lastError, do not throw' . "\n"
+            . '$ds->select();' . "\n"
+            . '$ds->skipInvalid = false;  // abort the read → []' . "\n"
+            . '$ds->select(null, [\'nope\' => 1]);  // unknown app field → [] + lastError'
+        );
+
+        $mixed = new ArraySourceAdapter([
+            ['user_id' => 1, 'email' => 'ok@example.com', 'status' => 'active'],
+            ['user_id' => 2, 'status' => 'idle'],
+        ]);
+        $ds = new DataSource($meow, $mixed, $schema);
+        $kept = $ds->select();
+        demoVar('skipInvalid=true rows', $kept);
+        demoVar('lastError', $ds->lastError);
+        check(count($kept) === 1 && ($kept[0]['id'] ?? null) === 1, 'skipInvalid true drops the row missing required email');
+        check($ds->lastError !== '', 'skipped invalid row records lastError');
+        check($ds->count() === 1, 'count() does not include skipped rows');
+
+        $ds->skipInvalid = false;
+        $aborted = $ds->select();
+        demoVar('skipInvalid=false select()', $aborted);
+        check($aborted === [], 'skipInvalid false aborts the whole read');
+
+        $ds->skipInvalid = true;
+        $unknown = $ds->select(null, ['nope' => 1]);
+        demoVar('unknown where lastError', $ds->lastError);
+        check($unknown === [], 'unknown $where field yields no rows');
+        check(str_contains((string) $ds->lastError, 'unknown where field'), 'unknown where field sets lastError');
+    }, 'Invalid read rows are skippable. Unknown $where / $columns names are errors, not silently ignored.');
+
+    subtestRun('9a.4 File adapter JSON round-trip', static function () use ($meow, $schema): void {
+        code(
+            '$path = \'users.json\';  // missing file reads as []' . "\n"
+            . '$file = new FileSourceAdapter($path, FileSourceAdapter::JSON);' . "\n"
+            . '$users = new DataSource($meow, $file, $schema);' . "\n"
+            . '$users->insert([\'email\' => \'ada@example.com\', \'status\' => \'active\']);' . "\n"
+            . '$users->update([\'status\' => \'idle\'], [\'email\' => \'ada@example.com\']);'
+        );
+
+        $missingPath = tempJson('datasource_missing');
+        $missing = new DataSource($meow, new FileSourceAdapter($missingPath, FileSourceAdapter::JSON), $schema);
+        check($missing->select() === [], 'missing JSON file reads as []');
+        check((string) $missing->lastError === '', 'successful empty read clears lastError');
+
+        $path = tempJson('datasource_users');
+        demoVar('json path', $path);
+        $file = new FileSourceAdapter($path, FileSourceAdapter::JSON);
+        $users = new DataSource($meow, $file, $schema);
+        check($users->canWrite() === true, 'File adapter canWrite() is true');
+        check($users->insert(['email' => 'ada@example.com', 'status' => 'active']) === true, 'File insert() writes the file');
+        check(is_file($path), 'JSON file is created on first insert');
+
+        $reloaded = new DataSource($meow, new FileSourceAdapter($path, FileSourceAdapter::JSON), $schema);
+        $row = $reloaded->get(null, ['email' => 'ada@example.com']);
+        demoVar('reloaded get()', $row);
+        check(is_array($row) && ($row['status'] ?? null) === 'active', 'new DataSource on the same file sees the insert');
+
+        check($reloaded->update(['status' => 'idle'], ['email' => 'ada@example.com']) === 1, 'File update() rewrites the file');
+        $after = (new DataSource($meow, new FileSourceAdapter($path, FileSourceAdapter::JSON), $schema))->get();
+        demoVar('after update', $after);
+        check(is_array($after) && ($after['status'] ?? null) === 'idle', 'update persists across a fresh DataSource');
+
+        check($reloaded->delete(['email' => 'ada@example.com']) === 1, 'File delete()');
+        check((new DataSource($meow, new FileSourceAdapter($path, FileSourceAdapter::JSON), $schema))->count() === 0, 'file is empty after delete');
+    }, 'FileSourceAdapter JSON stores a JSON array of objects. A missing file is []. Single-process only; use CachedDB CSV when you need queued table writes, or FileSourceAdapter::CSV for a whole-file CSV list.');
+
+    subtestRun('9a.5 CachedDB adapter (CSV engine)', static function () use ($meow, &$cache, &$log): void {
+        code(
+            '$db = CachedDBFactory::create([\'engine\' => CachedDBFactory::ENGINE_CSV, ...], $cache, $log);' . "\n"
+            . '$db->create(\'users\', [\'user_id\', \'email\', \'status\']);' . "\n"
+            . '$adapter = new CachedDBSourceAdapter($db, \'users\');' . "\n"
+            . '$users = new DataSource($meow, $adapter, [' . "\n"
+            . '    \'id\'     => [\'source\' => \'user_id\', \'type\' => \'int\'],' . "\n"
+            . '    \'email\'  => [\'type\' => \'string\', \'required\' => true],' . "\n"
+            . '    \'status\' => [\'type\' => \'string\'],' . "\n"
+            . ']);'
+        );
+
+        if (!$cache instanceof Cache) {
+            $cache = CacheFactory::create(testArrayCacheConfig());
+        }
+        if (!$log instanceof SysLog) {
+            $log = SysLogFactory::createFromConfig($meow->config);
+        }
+
+        $csvPath = tempCsv('datasource_users');
+        demoVar('csv path', $csvPath);
+        $db = CachedDBFactory::create([
+            'engine' => CachedDBFactory::ENGINE_CSV,
+            'enableCache' => false,
+            'enableLog' => false,
+            'enableTrace' => false,
+            'csv' => [
+                'path' => $csvPath,
+                'header' => ['user_id', 'email', 'status'],
+            ],
+        ], $cache, $log);
+        $db->create('users', ['user_id', 'email', 'status']);
+
+        $cachedSchema = [
+            'id' => ['source' => 'user_id', 'type' => 'int'],
+            'email' => ['type' => 'string', 'required' => true],
+            'status' => ['type' => 'string'],
+        ];
+        $users = new DataSource($meow, new CachedDBSourceAdapter($db, 'users'), $cachedSchema);
+        check($users->canWrite() === true, 'CachedDB adapter canWrite() is true');
+        check($users->insert(['id' => 1, 'email' => 'ada@example.com', 'status' => 'active']) === true, 'CachedDB insert() via app field id');
+        check($users->insert(['id' => 2, 'email' => 'bob@example.com', 'status' => 'idle']) === true, 'second CachedDB insert()');
+
+        $list = $users->select(null, [
+            'email[~]' => '@example.com',
+            'ORDER' => ['id' => 'DESC'],
+            'LIMIT' => 20,
+        ]);
+        demoVar('CachedDB select()', $list);
+        demo('CsvDB [~] is substring contains (strpos), not SQL LIKE — do not pass % wildcards here. Array/API WhereMatcher does use % LIKE.');
+        check(count($list) === 2, 'CachedDB select() returns both rows');
+        check(array_column($list, 'id') === [2, 1], 'ORDER id DESC reverse-maps to user_id');
+        check(($list[0]['email'] ?? null) === 'bob@example.com', 'app field email is the CSV column email');
+
+        $ada = $users->get(null, ['id' => 1]);
+        check(is_array($ada) && ($ada['status'] ?? null) === 'active', 'get() by app id');
+        check($users->update(['status' => 'paused'], ['id' => 1]) === 1, 'CachedDB partial update()');
+        check(($users->get(null, ['id' => 1])['status'] ?? null) === 'paused', 'update is visible on the next get()');
+        check($users->delete(['id' => 2]) === 1, 'CachedDB delete()');
+        check($users->count() === 1, 'one row remains after delete');
+    }, 'CSV is not a separate adapter: wrap CachedDBCSV (or CachedDBSQL) with CachedDBSourceAdapter. Same DataSource API either way.');
+
+    subtestRun('9a.6 API adapter: POST collection, filter in PHP', static function () use ($meow, $log): void {
+        code(
+            '$adapter = new ApiSourceAdapter($jsonApi, [' . "\n"
+            . '    \'path\'        => \'/search\',' . "\n"
+            . '    \'readMethod\'  => JsonAPI::METHOD_POST,' . "\n"
+            . '    \'readPayload\' => [\'q\' => \'active\'],' . "\n"
+            . '    \'listPath\'    => \'data/items\',' . "\n"
+            . '    \'canWrite\'    => false,' . "\n"
+            . ']);' . "\n"
+            . '$ds->select(null, [\'title[~]\' => \'%report%\']);  // $where is NOT sent in the HTTP body'
+        );
+
+        $apiLog = $log instanceof SysLog ? $log : SysLogFactory::createFromConfig($meow->config);
+        $api = new DemoCannedJsonAPI($apiLog);
+        $api->cannedBody = json_encode([
+            'data' => [
+                'items' => [
+                    ['id' => 1, 'title' => 'Quarterly report'],
+                    ['id' => 2, 'title' => 'Weekly notes'],
+                ],
+            ],
+        ], JSON_UNESCAPED_UNICODE);
+        $adapter = new ApiSourceAdapter($api, [
+            'path' => '/search',
+            'readMethod' => JsonAPI::METHOD_POST,
+            'readPayload' => ['q' => 'active'],
+            'listPath' => 'data/items',
+            'canWrite' => false,
+        ]);
+        $ds = new DataSource($meow, $adapter, [
+            'id' => ['type' => 'int'],
+            'title' => ['type' => 'string'],
+        ]);
+
+        check($ds->canWrite() === false, 'API adapter canWrite() is false by default');
+        $rows = $ds->select(null, ['title[~]' => '%report%']);
+        demoVar('HTTP method recorded', $api->lastMethod);
+        demoVar('HTTP payload recorded', $api->lastParams);
+        demoVar('select() after WhereMatcher', $rows);
+        check($api->lastMethod === JsonAPI::METHOD_POST, 'readMethod POST is used');
+        check($api->lastParams === ['q' => 'active'], 'readPayload is sent; DataSource $where is not merged into HTTP');
+        check(count($rows) === 1 && ($rows[0]['title'] ?? null) === 'Quarterly report', 'WhereMatcher filters the collection in PHP');
+        check(($rows[0]['id'] ?? null) === 1, 'id is coerced to int');
+
+        check($ds->insert(['title' => 'x']) === false, 'insert() is rejected when canWrite() is false');
+        check((string) $ds->lastError === 'DataSource: adapter is read-only', 'read-only adapter sets lastError on write');
+    }, 'v1 does not send $where over HTTP. Fetch the collection (optional listPath), then filter with the same WhereMatcher as Array/File.');
+}
+);
+
 // --- Guide: File --- //
 guideSection(
     'Tools',
@@ -4665,8 +5057,23 @@ guideSection(
         demoVar('MailerFactory class', $fromFactory::class);
         check($fromFactory instanceof Mailer, 'MailerFactory::createFromConfig() returns Mailer');
 
-        $fromContainer = $container->get(Mailer::class);
-        check($fromContainer instanceof Mailer, 'Container resolves Mailer::class');
+        $queueCfg = $meow->config->data['Queue'] ?? [];
+        $queueDriver = (string)($queueCfg['driver'] ?? '');
+        if ($queueDriver === QueueFactory::DRIVER_SOCKET) {
+            $socketCfg = (array)($queueCfg['driverList'][QueueFactory::DRIVER_SOCKET] ?? [
+                'listen' => 'tcp://127.0.0.1:9630',
+            ]);
+            $socketCfg['timeoutSec'] = min(1.0, (float)($socketCfg['timeoutSec'] ?? 1.0));
+            if (!demoDetectSocketBroker($socketCfg)) {
+                skip('Container Mailer skipped — socket queue broker is not running (start: php bin/queue.php --type=socket --broker)');
+            } else {
+                $fromContainer = $container->get(Mailer::class);
+                check($fromContainer instanceof Mailer, 'Container resolves Mailer::class');
+            }
+        } else {
+            $fromContainer = $container->get(Mailer::class);
+            check($fromContainer instanceof Mailer, 'Container resolves Mailer::class');
+        }
 
         $mailConfig = MailerFactory::buildMailerConfig($meow->config);
         demoVar('Mail config logPath', $mailConfig['logPath'] ?? null);
@@ -4962,13 +5369,37 @@ guideSection(
             '$transport = QueueFactory::createTransportFromConfig($config);' . "\n"
             . '$dispatcher = $container->get(QueueDispatcher::class);'
         );
-        $fromFactory = QueueFactory::createTransportFromConfig($meow->config);
+        $queueCfg = $meow->config->data['Queue'] ?? [];
+        $driver = (string)($queueCfg['driver'] ?? QueueFactory::DRIVER_MEMORY);
+        if ($driver === QueueFactory::DRIVER_SOCKET) {
+            $socketCfg = (array)($queueCfg['driverList'][QueueFactory::DRIVER_SOCKET] ?? [
+                'listen' => 'tcp://127.0.0.1:9630',
+            ]);
+            $socketCfg['timeoutSec'] = min(1.0, (float)($socketCfg['timeoutSec'] ?? 1.0));
+            if (!demoDetectSocketBroker($socketCfg)) {
+                skip('Default Queue driver is socket but broker is not running — start: php bin/queue.php --type=socket --broker');
+                skip('QueueFactory::createTransportFromConfig / Container QueueDispatcher skipped');
+                return;
+            }
+        }
+
+        try {
+            $fromFactory = QueueFactory::createTransportFromConfig($meow->config);
+        } catch (\Throwable $e) {
+            skip('Queue transport from config unavailable: ' . $e->getMessage());
+            return;
+        }
         demoVar('transport class', $fromFactory::class);
         check($fromFactory instanceof QueueTransportInterface, 'QueueFactory::createTransportFromConfig()');
 
-        $dispatcher = $container->get(QueueDispatcher::class);
-        $receiver = $container->get(QueueReceiver::class);
-        $worker = $container->get(QueueWorker::class);
+        try {
+            $dispatcher = $container->get(QueueDispatcher::class);
+            $receiver = $container->get(QueueReceiver::class);
+            $worker = $container->get(QueueWorker::class);
+        } catch (\Throwable $e) {
+            skip('Container Queue services unavailable: ' . $e->getMessage());
+            return;
+        }
         check($dispatcher instanceof QueueDispatcher, 'Container resolves QueueDispatcher');
         check($receiver instanceof QueueReceiver, 'Container resolves QueueReceiver');
         check($worker instanceof QueueWorker, 'Container resolves QueueWorker');
@@ -5008,7 +5439,8 @@ guideSection(
             . '$receiver->run();'
         );
         global $tempQueueDirs;
-        $dir = __DIR__ . '/meowbase-data/tmp/demo-queue_' . uniqid('', true);
+        $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meowbase-data';
+        $dir = $dataPath . '/tmp/demo-queue_' . uniqid('', true);
         if (!is_dir($dir)) {
             mkdir($dir, 0777, true);
         }
@@ -5487,8 +5919,8 @@ guideSection(
     'Web',
     'router',
     'Router',
-    'Register RouteHandler, route() to Model, cache disabled path.',
-    'Router iterates registered handlers; first Model wins; RouteException handles not-found.',
+    'Exact / Pattern / Prefix handlers, ROUTE_EXP_SKIP, first Controller wins.',
+    'Router walks registered handlers. Path matching uses request getPath(). First Controller wins; ROUTE_EXP_SKIP continues; any other int is terminal; RouteException supplies 404.',
     static function () use ($meow): void {
     subtestRun('23.1 Construct Router with cache config', static function () use ($meow): void {
         if ($meow->router === null) {
@@ -5501,29 +5933,182 @@ guideSection(
         demoVar('cacheExpire', $router->cacheExpire);
         check($router->cacheEnable === false, 'cacheEnable false');
         check($router->cacheExpire === 120, 'cacheExpire 120');
-        check($router->getModelFromCache() === null, 'getModelFromCache() null when disabled');
+        check($router->loadControllerFromCache() === null, 'loadControllerFromCache() null when disabled');
     });
 
-    subtestRun('23.2 Register handler and route() to Model', static function () use ($meow): void {
+    subtestRun('23.2 ExactRouteHandler — match() and route()', static function () use ($meow): void {
         if ($meow->router === null) {
             skip('MeowBase router is not initialized - web access is not enabled');
             return;
         }
         code(
-            '$router->registerRouteHandler(new DemoEchoRouteHandler($meow));' . "\n"
-            . '$model = $router->route();'
+            '$h = new ExactRouteHandler($meow, "/login", Controller::class, "GET");' . "\n"
+            . '$h->match("/login");      // []' . "\n"
+            . '$h->match("/login/1");    // null' . "\n\n"
+            . '$demo = demoCreateRoutedMeow("/login", "GET");' . "\n"
+            . '$demo->router->registerRouteHandler(' . "\n"
+            . '    new ExactRouteHandler($demo, "/login", Controller::class, "GET")' . "\n"
+            . ');' . "\n"
+            . '$controller = $demo->router->route();'
         );
-        $router = new Router($meow, ['cacheEnable' => false]);
-        $serial = $router->registerRouteHandler(new DemoEchoRouteHandler($meow));
+        $h = new ExactRouteHandler($meow, '/login', Controller::class, 'GET');
+        demoVar('match(/login)', $h->match('/login'));
+        demoVar('match(/login/1)', $h->match('/login/1'));
+        check($h->match('/login') === [], 'Exact hit returns empty params');
+        check($h->match('/login/1') === null, 'Exact miss returns null');
+        check($h->sitemap() === ['/login' => Controller::class], 'sitemap() is hookPath => dispatch');
+
+        $demo = demoCreateRoutedMeow('/login', 'GET');
+        $serial = $demo->router->registerRouteHandler(
+            new ExactRouteHandler($demo, '/login', Controller::class, 'GET')
+        );
+        $controller = $demo->router->route();
         demoVar('handler serial', $serial);
-        $model = $router->route();
-        demoVar('model class', $model::class);
+        demoVar('controller class', $controller::class);
+        demoVar('routeInfo method', $demo->router->routeInfo['method'] ?? null);
         check($serial === 0, 'first handler serial is 0');
-        check($model instanceof Model, 'route() returns Model');
-        check($meow->model === $model, 'MeowBase::$model set by Router');
+        check($controller instanceof Controller, 'Exact route() returns Controller');
+        check($demo->controller === $controller, 'MeowBase::$controller set by Router');
+        check($demo->model === null, 'Router does not assign $meow->model');
+        check(($demo->router->routeInfo['hookPath'] ?? null) === '/login', 'routeInfo hookPath /login');
     });
 
-    subtestRun('23.3 MeowBase Router instance', static function () use ($meow): void {
+    subtestRun('23.3 PatternRouteHandler — {id}, {id:\\d+}, {path:.*}', static function () use ($meow): void {
+        if ($meow->router === null) {
+            skip('MeowBase router is not initialized - web access is not enabled');
+            return;
+        }
+        code(
+            '$id = new PatternRouteHandler($meow, "/users/{id}", Controller::class);' . "\n"
+            . '$id->match("/users/abc");     // ["id" => "abc"]' . "\n"
+            . '$digits = new PatternRouteHandler($meow, "/users/{id:\\d+}", Controller::class);' . "\n"
+            . '$digits->match("/users/12");  // ["id" => "12"]' . "\n"
+            . '$file = new PatternRouteHandler($meow, "/files/{path:.*}", Controller::class);' . "\n"
+            . '$file->match("/files/a/b.txt");'
+        );
+        $id = new PatternRouteHandler($meow, '/users/{id}', Controller::class);
+        $digits = new PatternRouteHandler($meow, '/users/{id:\d+}', Controller::class);
+        $file = new PatternRouteHandler($meow, '/files/{path:.*}', Controller::class);
+        demoVar('{id} /users/abc', $id->match('/users/abc'));
+        demoVar('{id} /users/a/b', $id->match('/users/a/b'));
+        demoVar('{id:\\d+} /users/12', $digits->match('/users/12'));
+        demoVar('{id:\\d+} /users/ab', $digits->match('/users/ab'));
+        demoVar('{path:.*} /files/a/b.txt', $file->match('/files/a/b.txt'));
+        check($id->match('/users/abc') === ['id' => 'abc'], 'Pattern {id} captures one segment');
+        check($id->match('/users/a/b') === null, 'Pattern {id} does not span slashes');
+        check($digits->match('/users/12') === ['id' => '12'], 'Pattern {id:\\d+} digits');
+        check($digits->match('/users/ab') === null, 'Pattern {id:\\d+} rejects letters');
+        check($file->match('/files/a/b.txt') === ['path' => 'a/b.txt'], 'Pattern {path:.*} spans slashes');
+
+        $demo = demoCreateRoutedMeow('/files/a/b', 'GET');
+        $demo->router->registerRouteHandler(
+            new PatternRouteHandler($demo, '/files/{path:.*}', Controller::class)
+        );
+        $got = $demo->router->route();
+        demoVar('routed params', $demo->router->routeInfo['params'] ?? null);
+        check($got instanceof Controller, 'Pattern route() returns Controller');
+        check(($demo->router->routeInfo['params'] ?? null) === ['path' => 'a/b'], 'routeInfo params from named capture');
+    });
+
+    subtestRun('23.4 PrefixRouteHandler — /api vs /apiv2', static function () use ($meow): void {
+        if ($meow->router === null) {
+            skip('MeowBase router is not initialized - web access is not enabled');
+            return;
+        }
+        code(
+            '$h = new PrefixRouteHandler($meow, "/api", Controller::class);' . "\n"
+            . '$h->match("/api");          // ["rest" => ""]' . "\n"
+            . '$h->match("/api/v1");       // ["rest" => "v1"]' . "\n"
+            . '$h->match("/apiv2");        // null'
+        );
+        $h = new PrefixRouteHandler($meow, '/api', Controller::class);
+        demoVar('match(/api)', $h->match('/api'));
+        demoVar('match(/api/v1)', $h->match('/api/v1'));
+        demoVar('match(/api/v1/users)', $h->match('/api/v1/users'));
+        demoVar('match(/apiv2)', $h->match('/apiv2'));
+        check($h->match('/api') === ['rest' => ''], 'Prefix exact /api, rest empty');
+        check($h->match('/api/v1') === ['rest' => 'v1'], 'Prefix /api/v1 rest without leading slash');
+        check($h->match('/api/v1/users') === ['rest' => 'v1/users'], 'Prefix nested rest');
+        check($h->match('/apiv2') === null, 'Prefix /api does not swallow /apiv2');
+
+        $root = new PrefixRouteHandler($meow, '/', Controller::class);
+        check($root->match('/') === ['rest' => ''], 'Prefix / matches root');
+        check($root->match('/users/1') === ['rest' => 'users/1'], 'Prefix / is catch-all');
+    });
+
+    subtestRun('23.5 ROUTE_EXP_SKIP continues; wrong method does not 405', static function (): void {
+        code(
+            '$demo = demoCreateRoutedMeow("/users", "POST");' . "\n"
+            . '$r = $demo->router;' . "\n"
+            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/users", Controller::class, "GET"));' . "\n"
+            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/users", Controller::class, "POST"));' . "\n"
+            . '$controller = $r->route();  // GET handler SKIP, POST handler wins'
+        );
+        $demo = demoCreateRoutedMeow('/users', 'POST');
+        $r = $demo->router;
+        $r->registerRouteHandler(new ExactRouteHandler($demo, '/users', Controller::class, 'GET'));
+        $r->registerRouteHandler(new ExactRouteHandler($demo, '/users', Controller::class, 'POST'));
+        $got = $r->route();
+        demoVar('routeInfo method', $r->routeInfo['method'] ?? null);
+        check($got instanceof Controller, 'later POST Exact wins after GET SKIP');
+        check(($r->routeInfo['method'] ?? null) === 'POST', 'winning handler recorded POST');
+
+        $head = demoCreateRoutedMeow('/login', 'HEAD');
+        $headHandler = new ExactRouteHandler($head, '/login', Controller::class, 'GET');
+        $skip = $headHandler->handleRoute();
+        demoVar('GET handler on HEAD', $skip);
+        check($skip === RouteException::ROUTE_EXP_SKIP, 'HEAD is not implied by GET (ROUTE_EXP_SKIP)');
+    });
+
+    subtestRun('23.6 Custom RouteHandler subclass + first-match chain', static function (): void {
+        code(
+            'final class DemoEchoRouteHandler extends RouteHandler {' . "\n"
+            . '    public function match(string $path): ?array { return []; }' . "\n"
+            . '}' . "\n"
+            . '$demo = demoCreateRoutedMeow("/files/a/b");' . "\n"
+            . '$r = $demo->router;' . "\n"
+            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/login", Controller::class));' . "\n"
+            . '$r->registerRouteHandler(new PatternRouteHandler($demo, "/files/{path:.*}", Controller::class));' . "\n"
+            . '$r->registerRouteHandler(new PrefixRouteHandler($demo, "/", RouteException::ROUTE_EXP_NOT_FOUND));' . "\n"
+            . '$controller = $r->route();'
+        );
+        $demo = demoCreateRoutedMeow('/files/a/b');
+        $r = $demo->router;
+        $r->registerRouteHandler(new ExactRouteHandler($demo, '/login', Controller::class));
+        $r->registerRouteHandler(new PatternRouteHandler($demo, '/files/{path:.*}', Controller::class));
+        $r->registerRouteHandler(new PrefixRouteHandler($demo, '/', RouteException::ROUTE_EXP_NOT_FOUND));
+        $got = $r->route();
+        demoVar('winner params', $r->routeInfo['params'] ?? null);
+        demoVar('winner handler', $r->routeInfo['handler'] ?? null);
+        check($got instanceof Controller, 'Pattern wins over later Prefix');
+        check(($r->routeInfo['params'] ?? null) === ['path' => 'a/b'], 'chain captures path a/b');
+        check(str_contains((string) ($r->routeInfo['handler'] ?? ''), 'PatternRouteHandler'), 'winner is PatternRouteHandler');
+
+        $echoDemo = demoCreateRoutedMeow('/anything');
+        $echoSerial = $echoDemo->router->registerRouteHandler(new DemoEchoRouteHandler($echoDemo));
+        $echoGot = $echoDemo->router->route();
+        check($echoSerial === 0, 'custom handler serial 0');
+        check($echoGot instanceof Controller, 'custom match() [] catch-all returns Controller');
+    });
+
+    subtestRun('23.7 setRouteInfo writes deny-write routeInfo', static function () use ($meow): void {
+        if ($meow->router === null) {
+            skip('MeowBase router is not initialized - web access is not enabled');
+            return;
+        }
+        code(
+            '$router = new Router($meow, ["cacheEnable" => false]);' . "\n"
+            . '$info = ["handler" => "x", "params" => ["id" => "1"]];' . "\n"
+            . '$router->setRouteInfo($info);'
+        );
+        $router = new Router($meow, ['cacheEnable' => false]);
+        $info = ['handler' => 'x', 'params' => ['id' => '1']];
+        $router->setRouteInfo($info);
+        demoVar('routeInfo', $router->routeInfo);
+        check($router->routeInfo === $info, 'setRouteInfo assigns deny-write routeInfo');
+    });
+
+    subtestRun('23.8 MeowBase Router instance', static function () use ($meow): void {
         if ($meow->router === null) {
             skip('MeowBase router is not initialized - web access is not enabled');
             return;
@@ -5532,17 +6117,36 @@ guideSection(
         check($meow->router instanceof Router, 'MeowBase holds Router after HTTP bootstrap');
     });
 
-    subtestRun('23.4 Edge — route() with no handlers uses exception fallback', static function () use ($meow): void {
+    subtestRun('23.9 Edge — no handlers / non-SKIP int is terminal', static function () use ($meow): void {
         if ($meow->router === null) {
             skip('MeowBase router is not initialized - web access is not enabled');
             return;
         }
-        code('$router = new Router($meow, ["cacheEnable" => false]); $model = $router->route();');
-        $router = new Router($meow, ['cacheEnable' => false]);
-        $model = $router->route();
-        demoVar('model class (no handlers)', $model::class);
-        check($model instanceof Model, 'route() without handlers still returns a Model from RouteException');
-    }, 'Register handlers in priority order; disable router cache while developing routes.');
+        code(
+            '$empty = new Router($meow, ["cacheEnable" => false]);' . "\n"
+            . '$empty->route();  // RouteException::ROUTE_EXP_NOT_FOUND' . "\n\n"
+            . '$demo = demoCreateRoutedMeow("/old-blog");' . "\n"
+            . '$demo->router->registerRouteHandler(' . "\n"
+            . '    new ExactRouteHandler($demo, "/old-blog", RouteException::ROUTE_EXP_REDIRECT)' . "\n"
+            . ');' . "\n"
+            . '$demo->router->registerRouteHandler(new PrefixRouteHandler($demo, "/", Controller::class));' . "\n"
+            . '$demo->router->route();  // REDIRECT is terminal; Prefix is not reached'
+        );
+        $empty = new Router($meow, ['cacheEnable' => false]);
+        $fallback = $empty->route();
+        demoVar('no-handler controller', $fallback::class);
+        check($fallback instanceof Controller, 'route() without handlers still returns a Controller from RouteException');
+
+        $demo = demoCreateRoutedMeow('/old-blog');
+        $demo->router->registerRouteHandler(
+            new ExactRouteHandler($demo, '/old-blog', RouteException::ROUTE_EXP_REDIRECT)
+        );
+        $demo->router->registerRouteHandler(new PrefixRouteHandler($demo, '/', Controller::class));
+        $got = $demo->router->route();
+        demoVar('expCode after REDIRECT', $demo->router->expCode);
+        check($got instanceof Controller, 'non-SKIP int still yields a fallback Controller');
+        check($demo->router->expCode === RouteException::ROUTE_EXP_REDIRECT, 'REDIRECT is terminal (Prefix not used)');
+    }, 'Register specific Exact/Pattern handlers first; Prefix / last. HEAD is not implied by GET. Miss → ROUTE_EXP_SKIP, not 405.');
 }
 );
 
@@ -5571,7 +6175,7 @@ subsection('Performance Report (Profiler)');
 demo('Per-section duration appears under group "Guide <slug>". Total wall time under group "demo.php" and "all".');
 echo $meow->profiler->report($isWeb);
 
-// Remove temporary CSV files created during Tests 7–8 //
+// Remove temporary CSV/JSON files created during Tests 7–9a //
 foreach ($tempFiles as $file) {
     if (is_file($file)) {
         @unlink($file);

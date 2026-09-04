@@ -12,7 +12,7 @@
 
 `DataSource` 實作 `DataSourceInterface`，並包裝一個 `SourceAdapterInterface`。每個實例綁定**一個資源**（一張表／一個檔／一個集合）。呼叫端不必傳資料表名稱。Join 留在 CachedDB；[Model](Model.md) 可以組合兩個 DataSource。
 
-CSV **不是**獨立 adapter。請用 `CachedDBSourceAdapter` 搭配 CachedDB 的 CSV 引擎。
+整檔 CSV/JSON/serialize 清單使用 `FileSourceAdapter`。表格型 CSV（快取、`csvRowID`、佇列寫入）仍使用 `CachedDBSourceAdapter` 搭配 CachedDB 的 CSV 引擎。
 
 `$columns` 與 `$where` 使用**應用**欄位名稱。Medoo 風格的運算子後綴會保留（`age[>]` → `user_age[>]`）。保留的 `$where` 鍵（`AND`、`OR`、`ORDER`、`LIMIT`、`GROUP`、`HAVING`、`MATCH`）不當成欄位。Adapter 回傳原始陣列後，DataSource 把來源鍵對應成應用鍵、依 `type` 轉型、驗證 `required`、執行 `transform`，再執行 `calc`。`has()` 與 `count()` 走同一套擷取 + 管線，再計算剩下的列——被略過的無效列不計入，v1 也不走 CachedDB 的 `COUNT(*)` 捷徑。
 
@@ -37,7 +37,7 @@ new DataSource($meow, $adapter, $schema)
 SourceAdapterInterface   （來源欄位名稱、原始陣列）
         │
    ┌────┼────────────┬──────────────┬─────────────┐
-Array  CachedDB     JsonFile       Api
+Array  CachedDB     File           Api
         │
         ▼
 對應 → 型別 → 驗證 → transform → calc → 投影 $columns
@@ -106,7 +106,7 @@ $users->insert(['email' => 'cara@example.com']);   // canWrite() 為 true
 $snapshot = $adapter->allRows();                   // 若要持久化 serialize，請自行處理
 ```
 
-`fromSerialized()`／`fromSerializedFile()` 載入 PHP `unserialize` 的陣列清單。序列化檔**不會**自動存回；需要檔案持久化時請用 `JsonFileSourceAdapter`。
+`fromSerialized()`／`fromSerializedFile()` 載入 PHP `unserialize` 的陣列清單。序列化檔**不會**自動存回；要持久化請用 `FileSourceAdapter($path, FileSourceAdapter::SERIALIZE)`（或 `::JSON` / `::CSV`）。
 
 ### 2. CachedDB `users` 資料表（SQL 或 CSV 引擎）
 
@@ -241,14 +241,19 @@ $rows = $ds->select(null, ['title[~]' => '%report%']);
 
 委派給 CachedDB，使用綁定的 `$table` 且 `join = null`。空的 `$columns` 變成 `'*'`。DataSource 的 `has`／`count` 仍走管線，不呼叫 `CachedDB::count`。
 
-### `Paheon\MeowBase2\DataSource\Adapter\JsonFileSourceAdapter`
+### `Paheon\MeowBase2\DataSource\Adapter\FileSourceAdapter`
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
-| `method` | `__construct(string $path)` | JSON 檔 = 物件陣列。 |
-| `method` | `canWrite(): bool` | 永遠 `true`。 |
+| `method` | `__construct(string $path, string $format)` | File = list of rows. `$format` is `FileSourceAdapter::JSON`, `::CSV`, or `::SERIALIZE`. Required; not inferred from the extension. |
+| `const` | `JSON` / `CSV` / `SERIALIZE` | `'json'`, `'csv'`, `'serialize'`. |
+| `method` | `canWrite(): bool` | Always `true`. |
 
-讀取時檔案不存在視為 `[]`。無效 JSON 或非清單會設 `lastError` 並回傳空。每次寫入會載入、以 `WhereMatcher` 修改，再整檔覆寫（`JSON_UNESCAPED_UNICODE`）。僅單行程；不是併發儲存。
+讀取時檔案不存在視為 `[]`。每次寫入會載入、以 `ArraySourceAdapter`／`WhereMatcher` 修改，再整檔覆寫。僅單行程；不是併發儲存。
+
+- **JSON：** 物件陣列，`JSON_UNESCAPED_UNICODE`。無效 JSON 或非物件清單 → `lastError`。
+- **CSV：** UTF-8 含 BOM。表頭 = 鍵的聯集（先出現者優先）。巢狀陣列／物件以 JSON 存於儲存格，若儲存格為 JSON 陣列／物件則解碼回來。空儲存格為 `''`。純量讀回為字串（`true`／`false` → `'1'`／`'0'`）。這**不是** CachedDB CSV。
+- **Serialize：** PHP `serialize` 的陣列清單；`unserialize` 使用 `allowed_classes => false`。寫入時自動存檔（與 `ArraySourceAdapter::fromSerializedFile()` 不同）。
 
 ### `Paheon\MeowBase2\DataSource\Adapter\ApiSourceAdapter`
 
@@ -263,7 +268,7 @@ $rows = $ds->select(null, ['title[~]' => '%report%']);
 
 ### `Paheon\MeowBase2\DataSource\WhereMatcher`
 
-僅 Array、JsonFile、Api adapter 使用。CachedDB **不**使用它：反向對應後的 `$where` 直接傳給 CachedDB／Medoo。
+僅 Array、File、Api adapter 使用。CachedDB **不**使用它：反向對應後的 `$where` 直接傳給 CachedDB／Medoo。
 
 支援的 Medoo 子集：相等；運算子 `[>]`、`[>=]`、`[<]`、`[<=]`、`[!]`、`[~]`（SQL LIKE；`%`／`_`）、`[IN]`（值必須是陣列）；`AND`／`OR` 群組；`ORDER` => `['field' => 'ASC'|'DESC']` 或單一欄位名稱（ASC）；`LIMIT` => `int` 或 `[offset, length]`。
 
