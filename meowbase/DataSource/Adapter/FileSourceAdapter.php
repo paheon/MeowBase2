@@ -59,6 +59,9 @@ class FileSourceAdapter implements SourceAdapterInterface {
 
     public function insert(array $row): bool {
         $inner = $this->load();
+        if ($this->lastError !== '') {
+            return false;
+        }
         $ok = $inner->insert($row);
         if (!$this->save($inner)) {
             return false;
@@ -68,6 +71,9 @@ class FileSourceAdapter implements SourceAdapterInterface {
 
     public function update(array $data, ?array $where = null): int {
         $inner = $this->load();
+        if ($this->lastError !== '') {
+            return 0;
+        }
         $n = $inner->update($data, $where);
         if (!$this->save($inner)) {
             return 0;
@@ -77,6 +83,9 @@ class FileSourceAdapter implements SourceAdapterInterface {
 
     public function delete(?array $where = null): int {
         $inner = $this->load();
+        if ($this->lastError !== '') {
+            return 0;
+        }
         $n = $inner->delete($where);
         if (!$this->save($inner)) {
             return 0;
@@ -210,7 +219,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         }
         fwrite($fh, $raw);
         rewind($fh);
-        $header = fgetcsv($fh);
+        $header = fgetcsv($fh, null, ',', '"', '');
         if ($header === false || $header === [null] || $header === []) {
             fclose($fh);
             $this->lastError = 'FileSourceAdapter: invalid CSV or missing header: ' . $this->path;
@@ -218,7 +227,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
             return null;
         }
         $rows = [];
-        while (($line = fgetcsv($fh)) !== false) {
+        while (($line = fgetcsv($fh, null, ',', '"', '')) !== false) {
             if ($line === [null]) {
                 continue;
             }
@@ -258,7 +267,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         }
         fwrite($fh, self::UTF8_BOM);
         if ($headers !== []) {
-            fputcsv($fh, $headers);
+            fputcsv($fh, $headers, ',', '"', '');
             foreach ($rows as $row) {
                 $line = [];
                 foreach ($headers as $name) {
@@ -273,7 +282,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
                     }
                     $line[] = $cell;
                 }
-                fputcsv($fh, $line);
+                fputcsv($fh, $line, ',', '"', '');
             }
         }
         rewind($fh);

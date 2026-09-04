@@ -42,6 +42,20 @@ final class FileSourceAdapterTest extends TestCase {
         $this->assertInvalidJsonYieldsEmpty('{not json');
     }
 
+    public function testInsertDoesNotOverwriteFileAfterFailedLoad(): void {
+        $path = $this->tempPath('json');
+        $corrupt = '{not json';
+        file_put_contents($path, $corrupt);
+        try {
+            $db = new FileSourceAdapter($path, FileSourceAdapter::JSON);
+            self::assertFalse($db->insert(['id' => 1, 'n' => 'a']));
+            self::assertNotSame('', $db->lastError);
+            self::assertSame($corrupt, file_get_contents($path));
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function testNonListOfObjectsSetsLastErrorAndEmpty(): void {
         $this->assertInvalidJsonYieldsEmpty('{"id":1}');
     }
