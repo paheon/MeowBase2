@@ -50,6 +50,20 @@ final class ReadOnlyAdapter implements SourceAdapterInterface {
     }
 }
 
+final class ProtectedDateTransformHost {
+    protected function inboundUnixTime(mixed $value, array $row = []): int {
+        return 42;
+    }
+
+    public function arrayCallable(): array {
+        return [$this, 'inboundUnixTime'];
+    }
+
+    public function closure(): \Closure {
+        return fn (mixed $v, array $row): int => $this->inboundUnixTime($v, $row);
+    }
+}
+
 final class ErrorSelectAdapter implements SourceAdapterInterface {
 
     public string $lastError = 'boom';
@@ -329,5 +343,31 @@ final class DataSourceTest extends TestCase {
         $ds = new DataSource($this->meow(), new ErrorSelectAdapter(), $this->schema());
         self::assertSame([], $ds->select());
         self::assertSame('boom', $ds->lastError);
+    }
+
+    public function testProtectedArrayCallableTransformIsSkipped(): void {
+        $host = new ProtectedDateTransformHost();
+        $ds = new DataSource($this->meow(), new ArraySourceAdapter([
+            ['login_time' => 'keep-me'],
+        ]), [
+            'loginTime' => [
+                'source' => 'login_time',
+                'transform' => $host->arrayCallable(),
+            ],
+        ]);
+        self::assertSame('keep-me', $ds->get()['loginTime'] ?? null);
+    }
+
+    public function testClosureWrappingProtectedMethodRunsTransform(): void {
+        $host = new ProtectedDateTransformHost();
+        $ds = new DataSource($this->meow(), new ArraySourceAdapter([
+            ['login_time' => 'keep-me'],
+        ]), [
+            'loginTime' => [
+                'source' => 'login_time',
+                'transform' => $host->closure(),
+            ],
+        ]);
+        self::assertSame(42, $ds->get()['loginTime'] ?? null);
     }
 }

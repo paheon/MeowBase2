@@ -20,5 +20,4 @@ interface ControllerInterface {
 
     public function registerEvent(string $event, callable $callback): void;
 
-    public function registerEvent(string $event, callable $callback): void;
 }

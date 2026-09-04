@@ -58,6 +58,8 @@ trait UserCtrlTrait {
             if (!isset($schema[$field]) || !is_array($schema[$field])) {
                 continue;
             }
+            // DataSource checks is_callable() from its own scope. A protected
+            // [$this, 'inboundUnixTime'] is skipped; wrap the call in a Closure.
             $schema[$field]['transform'] = fn (mixed $v, array $row): int => $this->inboundUnixTime($v, $row);
         }
         return $schema;
