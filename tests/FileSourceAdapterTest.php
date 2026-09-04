@@ -211,6 +211,44 @@ final class FileSourceAdapterTest extends TestCase {
         }
     }
 
+    public function testSerializeRoundTripPreservesTypes(): void {
+        $path = $this->tempPath('ser');
+        try {
+            $db = new FileSourceAdapter($path, FileSourceAdapter::SERIALIZE);
+            self::assertSame([], $db->select());
+            self::assertTrue($db->insert(['id' => 1, 'ok' => true, 'meta' => ['k' => 'v']]));
+            $again = new FileSourceAdapter($path, FileSourceAdapter::SERIALIZE);
+            $row = $again->get(null, ['id' => 1]);
+            self::assertSame(1, $row['id'] ?? null);
+            self::assertSame(true, $row['ok'] ?? null);
+            self::assertSame(['k' => 'v'], $row['meta'] ?? null);
+            self::assertSame(1, $again->update(['ok' => false], ['id' => 1]));
+            self::assertSame(1, $again->delete(['id' => 1]));
+            self::assertSame([], (new FileSourceAdapter($path, FileSourceAdapter::SERIALIZE))->select());
+        } finally {
+            $this->unlinkIfExists($path);
+        }
+    }
+
+    public function testSerializeInvalidPayloadSetsLastError(): void {
+        $path = $this->tempPath('ser');
+        file_put_contents($path, 'not-serialized');
+        try {
+            $db = new FileSourceAdapter($path, FileSourceAdapter::SERIALIZE);
+            self::assertSame([], $db->select());
+            self::assertStringContainsString('invalid serialized payload', $db->lastError);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testSerializeMissingFileIsEmpty(): void {
+        $path = $this->tempPath('ser');
+        $db = new FileSourceAdapter($path, FileSourceAdapter::SERIALIZE);
+        self::assertSame([], $db->select());
+        self::assertSame('', $db->lastError);
+    }
+
     private function tempPath(string $ext): string {
         return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'ds-file-' . uniqid('', true) . '.' . $ext;
     }

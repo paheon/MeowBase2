@@ -127,7 +127,9 @@ class FileSourceAdapter implements SourceAdapterInterface {
     }
 
     private function isKnownFormat(): bool {
-        return $this->format === self::JSON || $this->format === self::CSV;
+        return $this->format === self::JSON
+            || $this->format === self::CSV
+            || $this->format === self::SERIALIZE;
     }
 
     private function failFormat(): void {
@@ -142,7 +144,8 @@ class FileSourceAdapter implements SourceAdapterInterface {
         return match ($this->format) {
             self::JSON => $this->decodeJson($raw),
             self::CSV => $this->decodeCsv($raw),
-            default => $this->decodeJson($raw),
+            self::SERIALIZE => $this->decodeSerialize($raw),
+            default => null,
         };
     }
 
@@ -153,7 +156,8 @@ class FileSourceAdapter implements SourceAdapterInterface {
         return match ($this->format) {
             self::JSON => $this->encodeJson($rows),
             self::CSV => $this->encodeCsv($rows),
-            default => $this->encodeJson($rows),
+            self::SERIALIZE => $this->encodeSerialize($rows),
+            default => null,
         };
     }
 
@@ -322,6 +326,38 @@ class FileSourceAdapter implements SourceAdapterInterface {
         }
         foreach ($data as $row) {
             if (!is_object($row)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @return list<array<string, mixed>>|null
+     */
+    private function decodeSerialize(string $raw): ?array {
+        $data = @unserialize($raw, ['allowed_classes' => false]);
+        if (!$this->isAssocRowList($data)) {
+            $this->lastError = 'FileSourceAdapter: invalid serialized payload: ' . $this->path;
+            $this->throwException($this->lastError);
+            return null;
+        }
+        return $data;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     */
+    private function encodeSerialize(array $rows): string {
+        return serialize($rows);
+    }
+
+    private function isAssocRowList(mixed $data): bool {
+        if (!is_array($data) || !array_is_list($data)) {
+            return false;
+        }
+        foreach ($data as $row) {
+            if (!is_array($row)) {
                 return false;
             }
         }
