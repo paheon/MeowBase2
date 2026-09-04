@@ -4,7 +4,7 @@ declare(strict_types=1);
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\DataSource\Adapter\ArraySourceAdapter;
-use Paheon\MeowBase2\DataSource\Adapter\JsonFileSourceAdapter;
+use Paheon\MeowBase2\DataSource\Adapter\FileSourceAdapter;
 use Paheon\MeowBase2\DataSource\Adapter\SourceAdapterInterface;
 use Paheon\MeowBase2\DataSource\DataSource;
 use Paheon\MeowBase2\MeowBase;
@@ -254,7 +254,7 @@ final class DataSourceTest extends TestCase {
         $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'ds-json-' . uniqid('', true) . '.json';
         file_put_contents($path, '{not json');
         try {
-            $adapter = new JsonFileSourceAdapter($path);
+            $adapter = new FileSourceAdapter($path, FileSourceAdapter::JSON);
             $ds = new DataSource($this->meow(), $adapter);
             self::assertSame([], $ds->select());
             self::assertNotSame('', $ds->lastError);
