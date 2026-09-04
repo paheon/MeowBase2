@@ -16,6 +16,7 @@ use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\Mail\Mailer;
 use Paheon\MeowBase2\Mail\MailerFactory;
+use Paheon\MeowBase2\Queue\QueueFactory;
 use PHPUnit\Framework\TestCase;
 
 final class MailerFactoryTest extends TestCase {
@@ -96,5 +97,30 @@ final class MailerFactoryTest extends TestCase {
         $initialized->setValue($config, true);
 
         $this->assertNotSame($container->get(Mailer::class), $container->get(Mailer::class));
+    }
+
+    public function testContainerGetMailerWhenSocketBrokerUnavailable(): void {
+        $container = new Container();
+        $config = $container->get(Config::class);
+        $config->data['Queue'] = [
+            'driver' => QueueFactory::DRIVER_SOCKET,
+            'driverList' => [
+                QueueFactory::DRIVER_SOCKET => [
+                    'listen' => 'tcp://127.0.0.1:1',
+                    'timeoutSec' => 0.2,
+                ],
+            ],
+        ];
+        $config->data['Mail']['Mailer'] = [
+            'mode' => Mailer::MODE_MAIL,
+            'spoolPath' => sys_get_temp_dir(),
+        ];
+
+        $initialized = new \ReflectionProperty(Config::class, 'initialized');
+        $initialized->setAccessible(true);
+        $initialized->setValue($config, true);
+
+        $mailer = $container->get(Mailer::class);
+        $this->assertInstanceOf(Mailer::class, $mailer);
     }
 }

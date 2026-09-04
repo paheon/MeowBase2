@@ -26,13 +26,47 @@ class Controller {
     use EventList;
 
     protected   MeowBase        $meow;                      // MeowBase Object
+    protected   array           $models = [];              // Models
+    protected   array           $views = [];               // Views
 
     public function __construct(MeowBase $meow) {
-        $this->denyWrite = array_merge($this->denyWrite, [ 'meow' ]);
+        $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'models', 'views' ]);
         $this->meow = $meow;
     }
 
+    public function registerModel(array|Model $model): void {
+        if (is_array($model)) {
+            foreach ($model as $m) {
+                $this->registerModel($m);
+            }
+        } else {
+            if (in_array($model, $this->models)) {
+                return;
+            }
+            $this->models[] = $model;
+        }    
+    }
+
+    public function registerView(array|View $view): void {
+        if (is_array($view)) {
+            foreach ($view as $v) {
+                $this->registerView($v);
+            }
+        } else {
+            if (in_array($view, $this->views)) {
+                return;
+            }
+            $this->views[] = $view;
+        }
+    }
+
     public function run(): Response {
+        foreach ($this->models as $model) {
+            $model->prepare();
+        }
+        foreach ($this->views as $view) {
+            $view->prepare();
+        }
         return $this->meow->response;
     }
 }

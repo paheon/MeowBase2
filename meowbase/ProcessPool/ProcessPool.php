@@ -129,7 +129,7 @@ class ProcessPool {
      * - call stop() when done
      */
     public function start(): void {
-        $this->log->sysLogContext('Starting the process pool', [
+        $this->log->sysLogContext(__METHOD__." - Starting the process pool", [
             'workerMin' => $this->workerMin,
             'workerMax' => $this->workerMax,
             'workerArgs' => $this->workerArgs,
@@ -141,14 +141,14 @@ class ProcessPool {
         while (count($this->children) < $this->workerMin) {
             $this->spawnOne(self::MODE_STANDBY);
         }
-        $this->log->sysLogContext('Successfully started the process pool', [
+        $this->log->sysLogContext(__METHOD__." - Successfully started the process pool", [
             'desiredWorkers' => $this->desiredWorkers,
             'children' => $this->children,
         ], Syslog::DEBUG);
     }
 
     public function tick(): void {
-        //$this->log->sysLogContext('Tick the process pool', ['children' => $this->children], Syslog::DEBUG);
+        //$this->log->sysLogContext(__METHOD__." - Tick the process pool", ['children' => $this->children], Syslog::DEBUG);
         $this->reapExited(true);
 
         $aliveTotal = count($this->children);
@@ -178,7 +178,7 @@ class ProcessPool {
             $this->spawnOne(self::MODE_BURST);
             $aliveTotal++;
         }
-        $this->log->sysLogContext('Successfully ticked the process pool', [
+        $this->log->sysLogContext(__METHOD__." - Successfully ticked the process pool", [
             'aliveTotal' => $aliveTotal,
             'aliveStandby' => $aliveStandby,
             'aliveBurst' => $aliveBurst,
@@ -187,7 +187,7 @@ class ProcessPool {
     }
 
     public function stop(int $timeoutSec = 5): void {
-        $this->log->sysLogContext('Stopping the process pool', ['children' => $this->children], Syslog::DEBUG);
+        $this->log->sysLogContext(__METHOD__." - Stopping the process pool", ['children' => $this->children], Syslog::DEBUG);
 
         foreach ($this->children as $child) {
             if (is_resource($child['process'])) {
@@ -215,7 +215,7 @@ class ProcessPool {
         }
         $this->children = [];
 
-        $this->log->sysLog('Successfully stopped the process pool', Syslog::DEBUG);
+        $this->log->sysLog(__METHOD__." - Successfully stopped the process pool", Syslog::DEBUG);
     }
 
     public function hasChildren(): bool {
@@ -273,7 +273,7 @@ class ProcessPool {
             2 => ['pipe', 'w'],
         ];
         $pipes = [];
-        $this->log->sysLogContext('Spawning a worker', ['command' => $command], Syslog::DEBUG);
+        $this->log->sysLogContext(__METHOD__." - Spawning a worker", ['command' => $command], Syslog::DEBUG);
 
         $process = proc_open($command, $descriptors, $pipes, null, null, ['bypass_shell' => true]);
         if (!is_resource($process)) {
@@ -296,7 +296,7 @@ class ProcessPool {
             'command' => $command,
         ];
         $this->children[] = $child;
-        $this->log->sysLogContext('Successfully spawned a worker', $child, Syslog::DEBUG);
+        $this->log->sysLogContext(__METHOD__." - Successfully spawned a worker", $child, Syslog::DEBUG);
     }
 
     /**
@@ -328,7 +328,7 @@ class ProcessPool {
             }
 
             if ($this->logChildOutput && ($output['stdout'] !== '' || $output['stderr'] !== '')) {
-                $this->log->sysLogContext('Worker output', [
+                $this->log->sysLogContext(__METHOD__." - Worker output", [
                     'mode' => $child['mode'],
                     'exitCode' => $exitCode,
                     'stdout' => $output['stdout'],
@@ -337,7 +337,7 @@ class ProcessPool {
                 ], Syslog::DEBUG);
             }
 
-            $this->log->sysLogContext('Closed a worker', [
+            $this->log->sysLogContext(__METHOD__." - Closed a worker", [
                 'mode' => $child['mode'],
                 'exitCode' => $exitCode,
                 'hadWork' => self::exitCodeMeansHadWork($exitCode),
@@ -353,7 +353,7 @@ class ProcessPool {
         }
 
         $this->children = $alive;
-        $this->log->sysLogContext('Successfully reaped exited children', [
+        $this->log->sysLogContext(__METHOD__." - Successfully reaped exited children", [
             'children' => $this->children,
             'desiredWorkers' => $this->desiredWorkers,
         ], Syslog::DEBUG);

@@ -13,11 +13,10 @@
  */
 namespace Paheon\MeowBase2\UserCtrl;
 
-use Paheon\MeowBase2\CachedDB\CachedDBInterface;
 use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\SysLog\SysLog;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
-use Paheon\MeowBase2\Tools\PHPTools;
 use Paheon\MeowBase2\Tools\Password;
 
 class UserManager {
@@ -33,6 +32,7 @@ class UserManager {
     const LOGIN_LIFE_TIME = 3600;
     
     // Objects //
+    protected MeowBase   $meow;
     protected ?User       $userObj = null;
     protected ?UserGroup  $userGroupObj = null;
     protected ?UserPerm   $userPermObj = null;
@@ -46,132 +46,27 @@ class UserManager {
     protected ?array $userPermGroup = null;
 
     // Configuration //
+    protected array  $userConfig = [];
+    protected string $configName = "";
     protected bool   $singleLogin = true;
     protected bool   $forceLogin = false;
     protected bool   $encrypted = true;    
     protected int    $lifeTime = self::LOGIN_LIFE_TIME;
-    protected string $sessionID = "";
+    protected bool   $enableLog = true;
+    protected string $currSessionID = "";
     protected string $sessionVarName = "";
-    protected bool $sessionInitialized = false;
-    /** @var array<string, array<string, mixed>> */
-    private static array $sharedLocalSessions = [];
 
-    public static function resetSharedLocalSessions(): void {
-        self::$sharedLocalSessions = [];
-    }
+    public function __construct(MeowBase $meow, User $userObj, ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null, array $localConfig = [], string $configName = 'system') {
 
-    /**
-     * @return array<string, mixed>
-     */
-    protected function &localSessionBucket(): array {
-        if (!isset(self::$sharedLocalSessions[$this->sessionVarName])) {
-            self::$sharedLocalSessions[$this->sessionVarName] = [];
-        }
-
-        return self::$sharedLocalSessions[$this->sessionVarName];
-    }
-
-    protected function ensureSession(): void {
-        if ($this->sessionInitialized) {
-            return;
-        }
-
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            $this->sessionID = session_id() ?: $this->sessionID;
-            $this->sessionInitialized = true;
-            return;
-        }
-
-        if (!PHPTools::isCLI() && !headers_sent()) {
-            session_start();
-            $this->sessionID = session_id() ?: '';
-            $this->sessionInitialized = true;
-            return;
-        }
-
-        if ($this->sessionID === '') {
-            $this->sessionID = 'mem' . uniqid('', true);
-        }
-        $this->sessionInitialized = true;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function &sessionVarRef(): array {
-        $this->ensureSession();
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            if (!isset($_SESSION[$this->sessionVarName]) || !is_array($_SESSION[$this->sessionVarName])) {
-                $_SESSION[$this->sessionVarName] = [];
-            }
-            return $_SESSION[$this->sessionVarName];
-        }
-
-        $bucket = &$this->localSessionBucket();
-        return $bucket;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function getSessionVar(): array {
-        $this->ensureSession();
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            $session = $_SESSION[$this->sessionVarName] ?? [];
-            return is_array($session) ? $session : [];
-        }
-
-        $session = $this->localSessionBucket();
-        return is_array($session) ? $session : [];
-    }
-
-    protected function clearSessionVar(): void {
-        $this->ensureSession();
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            unset($_SESSION[$this->sessionVarName]);
-        } else {
-            unset(self::$sharedLocalSessions[$this->sessionVarName]);
-        }
-    }
-
-    /**
-     * Build UserManager with MeowBase plus storage DBs.
-     *
-     * Extra DBs are optional. Null falls back the same for SQL and CSV:
-     * `$groupDb ?? $db`, `$linkDb ?? $groupDb`, `$permDb ?? $db`, `$groupPermDb ?? $permDb`.
-     *
-     * @param array<string, mixed> $config
-     */
-    public static function create(
-        MeowBase $meow,
-        CachedDBInterface $db,
-        array $config = [],
-        ?Password $pwdObj = null,
-        ?CachedDBInterface $groupDb = null,
-        ?CachedDBInterface $linkDb = null,
-        ?CachedDBInterface $permDb = null,
-        ?CachedDBInterface $groupPermDb = null,
-    ): self {
-        $groupDb = $groupDb ?? $db;
-        $linkDb = $linkDb ?? $groupDb;
-        $permDb = $permDb ?? $db;
-        $groupPermDb = $groupPermDb ?? $permDb;
-
-        return new self(
-            new User($meow, $db, $config),
-            $config,
-            $pwdObj,
-            new UserGroup($meow, $groupDb, $config, $linkDb),
-            new UserPerm($meow, $permDb, $config, $groupPermDb),
-        );
-    }
-
-    public function __construct(User $userObj, array $config = [], ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null) {
         $this->denyWrite = array_merge($this->denyWrite, [
-            'config', 
+            'config', 'userConfig', 'sessionID', 'currSessionID', 'sessionVarName',
             'user', 'userGroup', 'userGroupLink', 'userPerm', 'userPermGroup',
-            'userObj', 'userGroupObj', 'userPermObj', 'passwordObj',
+            'userObj', 'userGroupObj', 'userPermObj', 'passwordObj', 'meow', 'configName',
         ]);
+        $this->varMap['sessionID'] = 'currSessionID';
+
+        // Set MeowBase object //
+        $this->meow = $meow;
 
         // Set User Object //
         $this->userObj = $userObj;
@@ -182,8 +77,14 @@ class UserManager {
         } else {
             $this->passwordObj = null;
         }
-        $this->encrypted = ($config['password']['type'] ?? self::PASSWORD_ENCRYPTED) !== self::PASSWORD_PLAIN;
 
+        // Set config object //
+        $this->configName = $configName;
+        $ctrlAll = $this->meow->config->data['UserCtrl'] ?? [];
+        $this->userConfig = is_array($ctrlAll[$configName] ?? null) ? $ctrlAll[$configName] : [];
+        $this->userConfig = array_merge($this->userConfig, $localConfig);
+
+        
         // Set User Group Object //
         if ($userGroupObj) {
             $this->userGroupObj = $userGroupObj;
@@ -194,20 +95,70 @@ class UserManager {
             $this->userPermObj = $userPermObj;
         }
 
-        $this->sessionVarName = $config['sessionVarName'] ?? "meow_user";
+        // Set session//
+        $this->sessionVarName = $this->userConfig['sessionVarName'] ?? "meow_user";
+        $this->ensureSession();
 
         // Set configuration //
-        $this->singleLogin = $config['singleLogin'] ?? true;
-        $this->forceLogin = $config['forceLogin'] ?? false;
-        $this->lifeTime = $config['lifeTime'] ?? self::LOGIN_LIFE_TIME;
+        $passwordType = $this->userConfig['passwordType']
+            ?? ($this->userConfig['password']['type'] ?? self::PASSWORD_ENCRYPTED);
+        $this->encrypted = $passwordType !== self::PASSWORD_PLAIN;
+        $this->enableLog = $this->userConfig['enableLog'] ?? true;
+        $this->singleLogin = $this->userConfig['singleLogin'] ?? true;
+        $this->forceLogin = $this->userConfig['forceLogin'] ?? false;
+        $this->lifeTime = $this->userConfig['lifeTime'] ?? self::LOGIN_LIFE_TIME;
+    }
 
+    public static function resetSharedLocalSessions(): void {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return;
+        }
+        foreach (array_keys($_SESSION) as $key) {
+            if (is_string($key) && (str_starts_with($key, 'meow_user') || str_starts_with($key, 'userctrl_'))) {
+                unset($_SESSION[$key]);
+            }
+        }
+    }
+
+    protected function ensureSession(): void {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            if (PHP_SAPI === 'cli' && session_id() === '') {
+                $cliId = $this->userConfig['cliSessionID']
+                    ?? ($this->meow->config->data['MeowBase']['cliSessionID'] ?? 'meow20260903001');
+                session_id((string)$cliId);
+            }
+            if (session_status() !== PHP_SESSION_ACTIVE) {
+                session_start();
+            }
+        }
+        $this->currSessionID = session_id() ?: $this->currSessionID;
+    }
+
+    protected function clearSessionVar(): void {
+        $this->ensureSession();
+        unset($_SESSION[$this->sessionVarName]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function &getSessionVar(): array {
+        $this->ensureSession();
+        if (!isset($_SESSION[$this->sessionVarName]) || !is_array($_SESSION[$this->sessionVarName])) {
+            $_SESSION[$this->sessionVarName] = [];
+        }
+        return $_SESSION[$this->sessionVarName];
     }
 
     // Login user //
     public function login(string $loginName, string $password, ?bool $forceLogin = null): bool {
         $this->lastError = "";
-        $this->ensureSession();
 
+        // Log login attempt (never log the password) //
+        if ($this->enableLog) {
+            $this->meow->log->sysLog(__METHOD__ . " - Login attempt: loginName=" . $loginName, SysLog::INFO);
+        }
+        
         // Set force login //
         $force = $forceLogin ?? ($this->forceLogin ?? false);
         $currTime = time();
@@ -219,6 +170,9 @@ class UserManager {
                 $this->touchSession($currTime);    
             } else {
                 $this->lastError = "Failed to update user status";
+                if ($this->enableLog) {
+                    $this->meow->log->sysLog(__METHOD__ . " - Login failed: loginName=" . $loginName . ", " . $this->lastError, SysLog::WARNING);
+                }
                 $this->throwException($this->lastError, 1);
                 return false;
             }
@@ -229,6 +183,9 @@ class UserManager {
         $userRec = $this->getUserByLoginName($loginName, false);
         if (!$userRec) {
             $this->lastError = "User not found";
+            if ($this->enableLog) {
+                $this->meow->log->sysLog(__METHOD__ . " - Login failed: loginName=" . $loginName . ", " . $this->lastError, SysLog::WARNING);
+            }
             $this->throwException($this->lastError, 2);
             return false;
         }
@@ -236,14 +193,15 @@ class UserManager {
         // Check password 
         if (!$this->checkPassword($password, $userRec['password'])) {
             $this->lastError = "Invalid password";
+            if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Login failed: loginName=".$loginName.", ". $this->lastError, SysLog::WARNING);
             $this->throwException($this->lastError, 3);
             return false;
         }
 
         // Update user status and session //
         $userID = $userRec['userID'];
-        if ($this->updateUserStatus(true, $currTime, $this->sessionID, $currTime, $userID)) {
-            $session = &$this->sessionVarRef();
+        if ($this->updateUserStatus(true, $currTime, $this->currSessionID, $currTime, $userID)) {
+            $session = &$this->getSessionVar();
             $session['userID'] = $userID;
             $session['loginName'] = $loginName;
             $session['login'] = true;
@@ -252,9 +210,11 @@ class UserManager {
         } else {
             $this->user = null;
             $this->lastError = "Failed to update user status";
+            if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Login failed: ". $this->lastError);
             $this->throwException($this->lastError, 1);
             return false;
         }
+        if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Login successful: loginName=".$loginName.", userID=".$userID, SysLog::INFO);
         return true;
     }
 
@@ -263,6 +223,8 @@ class UserManager {
         $this->lastError = "";
 
         // Log last active time //
+
+        if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Logout attempt", SysLog::INFO);
         $error = true;
         if ($this->updateUserStatus(false, time())) {
             $error = false;
@@ -280,6 +242,7 @@ class UserManager {
 
         if ($error) {
             $this->lastError = "Failed to update user status";
+            if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Logout failed: ". $this->lastError, SysLog::WARNING);
             $this->throwException($this->lastError, 1);
         }
     }
@@ -289,7 +252,7 @@ class UserManager {
         $this->lastError = "";
 
         // Session exists? //
-        $session = $this->getSessionVar();
+        $session = &$this->getSessionVar();
         $loginLifeTime = $session['loginLifeTime'] ?? null;
         if ($loginLifeTime && $loginLifeTime < time() ) {
             $this->lastError = "Login life time expired";
@@ -331,7 +294,7 @@ class UserManager {
         $this->lastError = "";
 
         // Session exists? //
-        $session = $this->getSessionVar();
+        $session = &$this->getSessionVar();
         if (!$session || !$this->user) {
             $this->lastError = "Session not found";
             $this->throwException($this->lastError, 3);
@@ -350,10 +313,11 @@ class UserManager {
 
         // Single login //
         $userRec = $this->user;
-        if ($this->singleLogin && (!isset($userRec['sessionID']) || $userRec['sessionID'] !== $this->sessionID)) {
-            $this->lastError = "Session ID mismatch, sessionID in session=".$this->sessionID.", sessionID in DB=".($userRec['sessionID'] ?? 'null');
+        if ($this->singleLogin && (!isset($userRec['sessionID']) || $userRec['sessionID'] !== $this->currSessionID)) {
+            $this->lastError = "Session ID mismatch, sessionID in session=".$this->currSessionID.", sessionID in DB=".($userRec['sessionID'] ?? 'null');
             if ($forceLogout) {
                 $this->lastError .= ", force logout";
+                if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Session ID mismatch, sessionID in session=".$this->currSessionID.", sessionID in DB=".($userRec['sessionID'] ?? 'null').", force logout", SysLog::WARNING);
                 $this->logout();
             } 
             $this->throwException($this->lastError, 3);
@@ -386,11 +350,12 @@ class UserManager {
     }
 
     // Touch login time
-    public function touchSession(?int $currTime = null): void {
+    public function touchSession(?int $currTime = null): bool {
+        $session = &$this->getSessionVar();
         $currTime = $currTime ?? time();
-        $session = &$this->sessionVarRef();
         $session['loginLastActive'] = $currTime;
         $session['loginLifeTime'] = $currTime + $this->lifeTime;
+        return true;
     }
 
     // Get session ID from DB //
@@ -449,7 +414,7 @@ class UserManager {
 
     // Check password //
     public function checkPassword(string $password, string $hash): bool {
-        if (!$this->passwordObj || $this->encrypted === self::PASSWORD_PLAIN) {
+        if (!$this->passwordObj || !$this->encrypted) {
             // Plain text comparison //
             return $password === $hash;
         }
@@ -458,7 +423,7 @@ class UserManager {
 
     // Get password hash //
     public function getPasswordHash(string $password): string {
-        if (!$this->passwordObj || $this->encrypted === self::PASSWORD_PLAIN) {
+        if (!$this->passwordObj || !$this->encrypted) {
             return $password;
         }
         return $this->passwordObj->getPasswordHash($password);
@@ -492,7 +457,7 @@ class UserManager {
             $this->throwException($this->lastError, 7);
             return false;
         }
-        $result = $this->userObj->updateUserStatus($login, $lastActiveTime, $sessionID ?? $this->sessionID, $loginTime, $resolvedUserID);
+        $result = $this->userObj->updateUserStatus($login, $lastActiveTime, $sessionID ?? $this->currSessionID, $loginTime, $resolvedUserID);
         if ($result) {
             // Update user record in UserManager
             $updateRec = $this->userObj->getUserByID($resolvedUserID, true); 

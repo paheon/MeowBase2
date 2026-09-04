@@ -28,7 +28,7 @@ class ArraySourceAdapter implements SourceAdapterInterface {
     /**
      * @param list<array<string, mixed>> $rows
      */
-    public function __construct(array $rows) {
+    public function __construct(array $rows = []) {
         $this->denyWrite = array_merge($this->denyWrite, ['rows']);
         $this->rows = $rows;
     }

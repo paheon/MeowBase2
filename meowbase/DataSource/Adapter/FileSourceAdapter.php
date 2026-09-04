@@ -96,21 +96,21 @@ class FileSourceAdapter implements SourceAdapterInterface {
     protected function load(): ArraySourceAdapter {
         if (!$this->isKnownFormat()) {
             $this->failFormat();
-            return new ArraySourceAdapter([]);
+            return new ArraySourceAdapter();
         }
         if (!is_file($this->path)) {
             $this->lastError = '';
-            return new ArraySourceAdapter([]);
+            return new ArraySourceAdapter();
         }
         $raw = @file_get_contents($this->path);
         if ($raw === false) {
             $this->lastError = 'FileSourceAdapter: cannot read file: ' . $this->path;
             $this->throwException($this->lastError);
-            return new ArraySourceAdapter([]);
+            return new ArraySourceAdapter();
         }
         $rows = $this->decode($raw);
         if ($rows === null) {
-            return new ArraySourceAdapter([]);
+            return new ArraySourceAdapter();
         }
         $this->lastError = '';
         return new ArraySourceAdapter($rows);

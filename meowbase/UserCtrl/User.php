@@ -1,10 +1,10 @@
 <?php
 /**
- * User.php - User records on CachedDB
+ * User.php - User records via DataSource
  *
- * CRUD and field mapping for the User table (SQL or CSV via CachedDBInterface).
- * Used by UserManager for login identity. Uses UserCtrlTrait for DB error
- * propagation.
+ * CRUD and field mapping for the User resource. Callers configure a DataSource
+ * (adapter + optional schema) first, then construct User and pass it to
+ * UserManager. Uses UserCtrlTrait for date transforms and CachedDB helpers.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 2.0.0
@@ -13,7 +13,6 @@
  */
 namespace Paheon\MeowBase2\UserCtrl;
 
-use Paheon\MeowBase2\CachedDB\CachedDBInterface;
 use Paheon\MeowBase2\DataSource\DataSource;
 use Paheon\MeowBase2\MeowBase;
 
@@ -28,48 +27,47 @@ class User {
     public const USER_STATUS_DISABLED = 4;
     public const USER_STATUS_DELETED  = 5;
 
-    protected string $userTable = 'users';
-    protected array $userFields = [
-        'userID' => 'user_id',
-        'userName' => 'user_name',
-        'loginName' => 'login_name',
-        'password' => 'password',
-        'email' => 'email',
-        'status' => 'status',
-        'loginTime' => 'login_time',
-        'logoutTime' => 'logout_time',
-        'lastActive' => 'last_active',
-        'sessionID' => 'session_id',
+    private const DATE_FIELDS = ['loginTime', 'logoutTime', 'lastActive'];
+
+    protected string $configName = '';
+    protected array $userConfig = [];
+    protected array $schema = [
+        'userID'     => ['source' => 'user_id', 'type' => 'int', 'readonly' => true],
+        'userName'   => ['source' => 'user_name', 'type' => 'string'],
+        'loginName'  => ['source' => 'login_name', 'type' => 'string', 'required' => true],
+        'password'   => ['type' => 'string', 'required' => true],
+        'email'      => ['type' => 'string'],
+        'status'     => ['type' => 'int'],
+        'loginTime'  => ['source' => 'login_time'],
+        'logoutTime' => ['source' => 'logout_time'],
+        'lastActive' => ['source' => 'last_active'],
+        'sessionID'  => ['source' => 'session_id', 'type' => 'string'],
     ];
 
     protected DataSource $users;
 
-    public function __construct(MeowBase $meow, CachedDBInterface $db, array $config = []) {
-        $this->db = $db;
-        $this->denyWrite = array_merge($this->denyWrite, ['db', 'userTable', 'userFields', 'users']);
+    /**
+     * @param array<string, mixed> $localConfig overrides for UserCtrl.{configName}.user
+     */
+    public function __construct(MeowBase $meow, DataSource $dataSource, array $localConfig = [], string $configName = 'system') {
+        $this->denyWrite = array_merge($this->denyWrite, ['users', 'configName', 'schema']);
+        $this->configName = $configName;
 
-        if (isset($config['userTable'])) {
-            $this->userTable = (string)$config['userTable'];
-        }
-        if (isset($config['userFields']) && is_array($config['userFields'])) {
-            $this->userFields = array_merge($this->userFields, $config['userFields']);
-        }
-
-        $schema = $this->schemaFromFieldMap(
-            $this->userFields,
-            ['userID', 'status'],
-            ['loginTime', 'logoutTime', 'lastActive']
+        $ctrlAll = $meow->config->data['UserCtrl'] ?? [];
+        $ctrlConfig = is_array($ctrlAll[$configName] ?? null) ? $ctrlAll[$configName] : [];
+        $this->userConfig = $this->userCtrlSection(is_array($ctrlConfig) ? $ctrlConfig : [], 'user');
+        $this->users = $this->bindDataSource(
+            $dataSource,
+            $this->userConfig,
+            $localConfig,
+            $this->schema,
+            self::DATE_FIELDS
         );
-        $this->users = $this->makeCachedDbDataSource(
-            $meow,
-            $db,
-            $this->userTable,
-            $schema
-        );
+        $this->schema = $this->users->schema;
     }
 
     public function getUserField(string $fieldName, ?string $default = null): string {
-        return $this->userFields[$fieldName] ?? ($default ?? $fieldName);
+        return $this->sourceField($this->users, $fieldName, $default ?? $fieldName);
     }
 
     public function reset(): void {
@@ -85,7 +83,7 @@ class User {
             return null;
         }
 
-        $result = $this->withCacheBypass($forceLoad, fn () => $this->users->get(null, ['userID' => $userID]));
+        $result = $this->withCacheBypass($forceLoad, fn () => $this->users->get(null, ['userID' => $userID]), $this->users);
         if (!$result) {
             $this->lastError = 'User ID not found';
             $this->throwException($this->lastError, 2);
@@ -98,7 +96,7 @@ class User {
         $this->lastError = '';
 
         $where = $userID === [] ? null : ['userID' => $userID];
-        $rows = $this->withCacheBypass($forceLoad, fn () => $this->users->select(null, $where));
+        $rows = $this->withCacheBypass($forceLoad, fn () => $this->users->select(null, $where), $this->users);
         if ($rows === []) {
             $this->lastError = 'User ID not found';
             $this->throwException($this->lastError, 2);
@@ -116,7 +114,7 @@ class User {
             return null;
         }
 
-        $result = $this->withCacheBypass($forceLoad, fn () => $this->users->get(null, ['loginName' => $loginName]));
+        $result = $this->withCacheBypass($forceLoad, fn () => $this->users->get(null, ['loginName' => $loginName]), $this->users);
         if (!$result) {
             $this->lastError = 'Login name not found';
             $this->throwException($this->lastError, 4);
@@ -144,31 +142,21 @@ class User {
             'loginName' => $loginName,
             'password' => $passwordHash,
         ]);
-        $payload = $this->applyOutboundDates($payload, ['loginTime', 'logoutTime', 'lastActive']);
+        $payload = $this->applyOutboundDates($payload, self::DATE_FIELDS);
         if ($this->users->insert($payload) === false) {
             $this->lastError = 'Failed to create user record';
             $this->appendDataSourceError($this->users);
-            $this->appendDbError();
+            $this->appendDbError($this->users);
             $this->throwException($this->lastError, 5);
             return -5;
         }
 
-        $loginNameField = $this->getUserField('loginName', 'login_name');
-        $userIDField = $this->getUserField('userID', 'user_id');
-        $rec = $this->db->get($this->userTable, null, '*', [$loginNameField => $loginName]);
-        if (!$rec) {
-            $this->lastError = 'Failed to get new user record';
-            $this->throwException($this->lastError, 6);
-            return -6;
-        }
-        $userID = $this->resolveRecordPrimaryKey($rec, $userIDField);
+        $rec = $this->recordAfterInsert($this->users, ['loginName' => $loginName], 'userID');
+        $userID = (int)($rec['userID'] ?? -1);
         if ($userID < 0) {
             $this->lastError = 'Failed to get new user record';
             $this->throwException($this->lastError, 6);
             return -6;
-        }
-        if (!array_key_exists($userIDField, $rec) || $rec[$userIDField] === '' || $rec[$userIDField] === null) {
-            $this->syncPrimaryKeyAfterInsert($this->userTable, $userIDField, $userID);
         }
         return $userID;
     }
@@ -190,12 +178,12 @@ class User {
             return false;
         }
 
-        $payload = $this->applyOutboundDates($fieldList, ['loginTime', 'logoutTime', 'lastActive']);
+        $payload = $this->applyOutboundDates($fieldList, self::DATE_FIELDS);
         $n = $this->users->update($payload, ['userID' => $userID]);
         if ($n === 0) {
             $this->lastError = 'Failed to update user record';
             $this->appendDataSourceError($this->users);
-            $this->appendDbError();
+            $this->appendDbError($this->users);
             $this->throwException($this->lastError, 7);
             return false;
         }
@@ -219,7 +207,7 @@ class User {
         if ($n === 0) {
             $this->lastError = 'Failed to delete user record';
             $this->appendDataSourceError($this->users);
-            $this->appendDbError();
+            $this->appendDbError($this->users);
             $this->throwException($this->lastError, 9);
             return false;
         }

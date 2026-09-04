@@ -34,7 +34,7 @@ class Config {
     const CONFIG_FILE_EXT  = ".conf";
 
     // Properties //
-	protected string  $docRoot;
+	protected string  $meowDocRoot;
 	protected string  $meowDataPath;
     protected string  $configPath;
     protected string  $configName;

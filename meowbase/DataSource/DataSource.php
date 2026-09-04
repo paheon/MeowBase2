@@ -18,7 +18,7 @@ use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 
-class DataSource implements DataSourceInterface {
+class DataSource {
 
     use PropertyCtrl;
     use ErrorCtrl;

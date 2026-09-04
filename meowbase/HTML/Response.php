@@ -117,7 +117,7 @@ class Response {
         $this->lastError = "";
         if ($this->fileName) {
             $this->lastError = "Missing file name";
-            $this->meow->log->sysLog($this->lastError, SysLog::ERROR);
+            $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::ERROR);
             $this->throwException($this->lastError, 1);
             return false;
         }
@@ -134,7 +134,7 @@ class Response {
         if (!$this->readFromFile) {
             if (!file_exists($file)) {
                 $this->lastError = "File '$file' not found";
-                $this->meow->log->sysLog($this->lastError, LogLevel::ERROR);
+                $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, LogLevel::ERROR);
                 $this->throwException($this->lastError, 3);
                 return false;
             }
@@ -147,7 +147,7 @@ class Response {
         // Check mime type //
         if (!$this->contentType) {
             $this->lastError = "Missing mime type";
-            $this->meow->log->sysLog($this->lastError, LogLevel::ERROR);
+            $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, LogLevel::ERROR);
             $this->throwException($this->lastError, 2);
             return false;
         }
@@ -225,7 +225,7 @@ class Response {
         // Error handling //
         if (is_null($prepare)) {
             $lastError = "Response type $this->type is not supported";
-            $this->meow->log->sysLog($lastError, LogLevel::ERROR);
+            $this->meow->log->sysLog(__METHOD__." - ".$lastError, LogLevel::ERROR);
             $this->throwException($lastError, 1);
             return false;
         }

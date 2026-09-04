@@ -4,13 +4,13 @@
 
 ## Design Philosophy
 
-The `DataSource` component presents every backing store — SQL or CSV via [CachedDB](CachedDB.md), JSON files, serialized or in-memory arrays, and HTTP JSON APIs via [JsonAPI](API.md) — as **arrays of associative arrays**. Callers type-hint `DataSourceInterface` and use **application field names**. The class applies field mapping, validation, transform, and calculated fields; a pluggable adapter owns the physical I/O.
+The `DataSource` component presents every backing store — SQL or CSV via [CachedDB](CachedDB.md), JSON files, serialized or in-memory arrays, and HTTP JSON APIs via [JsonAPI](API.md) — as **arrays of associative arrays**. Callers type-hint `DataSource` and use **application field names**. The class applies field mapping, validation, transform, and calculated fields; a pluggable adapter owns the physical I/O. There is no `DataSourceInterface` in v1.
 
 Writes are optional: reads always work; writes only if the adapter `canWrite()`. There is no factory and no config directory in v1 — construct `DataSource` with a `MeowBase` instance, one adapter, and one schema array.
 
 ## How it works & when to use
 
-`DataSource` implements `DataSourceInterface` and wraps one `SourceAdapterInterface`. One instance is bound to **one resource** (one table / file / collection). Callers never pass a table name. Joins stay in CachedDB; a [Model](Model.md) may compose two DataSources.
+`DataSource` is a concrete class (no public interface) and wraps one `SourceAdapterInterface`. One instance is bound to **one resource** (one table / file / collection). Callers never pass a table name. Joins stay in CachedDB; a [Model](Model.md) may compose two DataSources.
 
 Whole-file CSV/JSON/serialize lists use `FileSourceAdapter`. Table-oriented CSV (cache, `csvRowID`, queued writes) still uses `CachedDBSourceAdapter` with a CachedDB CSV engine.
 
@@ -78,6 +78,123 @@ $rows = $ds->select(null, ['status' => 'active']);
 `$meow` and `$adapter` are deny-write. `schema` and `skipInvalid` are writable via PropertyCtrl.
 
 There is **no** `meowbase-data/config/DataSource/` in v1. Construct adapters yourself and pass them in.
+
+## Schema — what each field can control
+
+`$schema` is an associative array. **Keys are application field names** (what callers pass in `$where` / `$columns` / write payloads). **Values are spec arrays.** `$schema` is writable after construct (`$ds->schema = …`).
+
+```php
+$schema = [
+    'id'     => ['source' => 'user_id', 'type' => 'int', 'readonly' => true],
+    'email'  => ['type' => 'string', 'required' => true, 'transform' => $fn],
+    'label'  => ['calc' => $fn],
+];
+```
+
+v1 recognises only these spec keys: `source`, `type`, `required`, `readonly`, `transform`, `calc`. Other keys are ignored.
+
+### Empty vs non-empty schema
+
+| Schema | Read | Write | `$where` / `$columns` |
+| --- | --- | --- | --- |
+| `[]` (empty) | Identity: keep every source key as-is. No type, required, transform, or calc. | Identity: persist every app key as the same source name. | Not validated against a field list. |
+| Non-empty | **Strict.** Only listed app fields appear. Unlisted source keys are dropped. | **Strict.** Unlisted app keys are dropped. Then reverse-map remaining keys. | Unknown app names fail (`lastError`, empty result). Calc names cannot be used in `$where`. |
+
+With a non-empty schema, the adapter is asked for **every** non-calc schema `source` column, not only the names in `$columns`. `$columns` only **projects** the hydrated row. Do not list engine-only keys such as CSV `csvRowID` unless that column exists on SQL too.
+
+### Spec keys (one field)
+
+Each app field is one spec array. Omit a key to use its default. A field is **persisted** unless it has `calc`.
+
+#### `source` (string, optional)
+
+Physical column, JSON key, or array key on the adapter.
+
+- Omitted, missing, or `''` → source name equals the **app** name (`email` ↔ `email`).
+- Set to a different string → map that physical name (`id` ↔ `user_id`).
+- Medoo operator suffixes stay on the source name: `id[>]` → `user_id[>]`.
+- Calc fields ignore `source` (they have no backing column). You cannot filter or `ORDER`/`GROUP` on them.
+
+#### `type` (string, optional)
+
+Coerce then type-check. On **read**: after mapping, before `required` / `transform`. On **write**: if the key is present in the payload (insert always; update only for keys you sent). No `type` → value is left unchanged and not type-checked.
+
+Allowed values:
+
+| `type` | Coerce | Valid after coerce |
+| --- | --- | --- |
+| `int` | `(int)` unless the value is an array or object (those are left as-is) | PHP integer |
+| `float` | `(float)` unless array/object | PHP float (`double`) |
+| `string` | `(string)` unless array/object | PHP string |
+| `bool` | `false` for `null`, `false`, `0`, `0.0`, `''`, `'0'`, `'false'`, `'no'` (case-insensitive); otherwise `true` | PHP boolean |
+| `array` | arrays kept; JSON-decodes strings that decode to an array; otherwise unchanged | PHP array |
+| `datetime` | numeric (int/float/numeric string) → `date('Y-m-d H:i:s', (int) $v)`; other strings kept as-is | non-empty string |
+
+Unknown `type` strings are not coerced and do not fail validation.
+
+**Read vs write:** the same coerce/validate runs on both. There is **no** write-side `transform`. `datetime` turns Unix `0` into `1970-01-01 00:00:00` (server timezone). Do not use `datetime` when the app stores `0` as “empty time”; use inbound `transform` to Unix timestamps and convert outbound yourself (as [UserCtrl](UserCtrl.md) does).
+
+`int` on a datetime **string** such as `'2026-01-15 12:00:00'` becomes a truncated integer, not a timestamp. Use `transform`, not `type` => `int`, for that.
+
+#### `required` (bool, default `false`)
+
+After coerce, the field must be present and not `null` or `''`. **`0` and `false` count as present.**
+
+- **Read:** a missing/empty required field makes the row invalid (`skipInvalid` then applies).
+- **Insert:** the key must be in the payload and non-empty.
+- **Update:** missing keys are skipped (partial update). `required` is enforced only for keys you actually send.
+
+#### `readonly` (bool, default `false`)
+
+Write only. The field is still mapped on **read**. On **insert/update** it is stripped before reverse-map, so callers cannot persist it. It may still appear in `$where` (for example update by `id`).
+
+#### `transform` (callable, optional) — inbound only
+
+Runs **after** type coerce and `required`/`type` validation, **before** `calc`, in schema declaration order. Only if the field is present on the mapped row.
+
+```php
+'transform' => function (mixed $value, array $mappedRow): mixed {
+    return strtolower((string) $value);
+},
+```
+
+`$mappedRow` is the row **after** mapping and type coerce, keyed by **app** names. Sibling fields already coerced are visible; calc fields are not visible yet.
+
+**Callable must be `is_callable` from `DataSource`.** Closures and public/static callables work. A **protected** instance method stored as `[$this, 'method']` is **not** callable from DataSource (`is_callable` is false) and is silently skipped. Use a Closure that calls the method:
+
+```php
+'transform' => fn (mixed $v, array $row): int => $this->inboundUnixTime($v, $row),
+```
+
+`transform` does **not** run on write. Convert outbound values in the caller before `insert` / `update`.
+
+#### `calc` (callable, optional) — computed, never stored
+
+```php
+'calc' => function (array $mappedRow): mixed {
+    return $mappedRow['email'] ?? '';
+},
+```
+
+- No backing source. Not requested from the adapter. Dropped on every write.
+- Runs after **all** `transform`s, in declaration order. Sees mapped + transformed siblings.
+- Allowed in `$columns` (computed, then projected). **Not** allowed in `$where`, `ORDER`, or `GROUP` (`DataSource: cannot filter on calc field: …`).
+- Presence of `calc` makes the field computed-only, even if `source` is also set.
+
+### Pipeline order
+
+**Read:** reverse-map `$where` / fetch sources → map `source` → app → coerce `type` → `required` + type validate → `transform` → `calc` → project `$columns`.
+
+**Write:** keep only schema keys present in the payload → coerce `type` on those keys → `required` (insert: all required fields; update: only sent keys) → drop `calc` and `readonly` → reverse-map to source names → adapter.
+
+Invalid read rows: default `skipInvalid = true` skips the row, SysLogs, sets `lastError`, and continues. `skipInvalid = false` aborts the whole read (`select` → `[]`, `get` → `null`); with `useException = true` that abort throws. `skipInvalid` is a DataSource property, not a schema key.
+
+### What schema does not control
+
+- Adapter, table, file, or API path (constructor / adapter options).
+- `skipInvalid` / `useException` / `lastError`.
+- Write-side transforms or default values (no `default` key in v1).
+- Joins (stay in CachedDB). Whether the store accepts writes (`adapter->canWrite()`).
 
 ## Examples
 
@@ -166,12 +283,13 @@ See [JsonAPI](API.md) for host, headers, and request construction. Set `canWrite
 
 ## Public API Reference
 
-### `Paheon\MeowBase2\DataSource\DataSourceInterface`
+### `Paheon\MeowBase2\DataSource\DataSource`
 
-Type-hint this. `$columns` and `$where` use **app** field names. `ORDER` and `LIMIT` live inside `$where`, same as Medoo/[CachedDB](CachedDB.md).
+Type-hint this class. There is no `DataSourceInterface` in v1. `$columns` and `$where` use **app** field names. `ORDER` and `LIMIT` live inside `$where`, same as Medoo/[CachedDB](CachedDB.md).
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
+| `method` | `__construct(MeowBase $meow, SourceAdapterInterface $adapter, array $schema = [])` | Bind one adapter and one schema. |
 | `method` | `canWrite(): bool` | Whether writes are allowed (delegates to the adapter). |
 | `method` | `select(?array $columns = null, ?array $where = null): array` | Multiple mapped rows. Always an array. |
 | `method` | `get(?array $columns = null, ?array $where = null): ?array` | First mapped row, or `null`. |
@@ -180,45 +298,37 @@ Type-hint this. `$columns` and `$where` use **app** field names. `ORDER` and `LI
 | `method` | `insert(array $row): bool` | Insert one app-field row. |
 | `method` | `update(array $data, ?array $where = null): int` | Update matching rows; returns affected count. |
 | `method` | `delete(?array $where = null): int` | Delete matching rows; returns affected count. |
-
-`$columns = null` means: after the full pipeline, return every schema field (or every key if schema is empty). Calc field names in `$columns` are not sent to the adapter; they are applied after the pipeline, then the result is projected. Calc closures still see sibling mapped fields even when those fields are omitted from `$columns`.
-
-If `$where` names a calc-only field, or `$where` / `$columns` names a field not in a non-empty schema, the call fails (`lastError`, empty / `null` / `false` / `0`). Calc names in `$columns` are kept, computed by the pipeline, then projected.
-
-### `Paheon\MeowBase2\DataSource\DataSource`
-
-| Type | Member | Description |
-| ---- | ------ | ----------- |
-| `method` | `__construct(MeowBase $meow, SourceAdapterInterface $adapter, array $schema = [])` | Bind one adapter and one schema. |
 | `bool` | `$skipInvalid` | Skip invalid read rows (default `true`). Writable. |
 | `array` | `$schema` | App-field schema. Writable. |
 | `string` | `$lastError` | Last error (ErrorCtrl via PropertyCtrl). |
 | `bool` | `$useException` | Throw on DataSource `fail()` when `true`; does not override `skipInvalid`. |
 
+`$columns = null` means: after the full pipeline, return every schema field (or every key if schema is empty). Calc field names in `$columns` are not sent to the adapter; they are applied after the pipeline, then the result is projected. Calc closures still see sibling mapped fields even when those fields are omitted from `$columns`.
+
+If `$where` names a calc-only field, or `$where` / `$columns` names a field not in a non-empty schema, the call fails (`lastError`, empty / `null` / `false` / `0`). Calc names in `$columns` are kept, computed by the pipeline, then projected.
+
 `denyWrite` includes `meow` and `adapter`. With `useException = true`, DataSource `fail()` throws (bad `$where`/`$columns`, read-only writes, empty-read adapter `lastError`, insert adapter failure). Adapter `update()`/`delete()` returning `0` copy `lastError` but do not throw. DataSource SysLogs each skipped invalid read row when `skipInvalid` is true: `__METHOD__ . " - " . $message`.
 
 Read-only adapters: `insert` / `update` / `delete` set `lastError` to `DataSource: adapter is read-only` and return `false` / `0` without calling the adapter.
 
-### Schema keys
+### Schema keys (summary)
 
-Keys of `$schema` are **app** field names.
+Full rules: [Schema — what each field can control](#schema--what-each-field-can-control). Keys of `$schema` are **app** field names. v1 spec keys:
 
 | Key | Meaning |
 | --- | --- |
-| `source` | Physical column / JSON key. If omitted, source name equals the app name. Calc fields must not set `source`. |
-| `type` | `int` \| `string` \| `float` \| `bool` \| `array` \| `datetime`. Applied after mapping, before validate. |
-| `required` | Missing or empty (`''`, `null`) fails validation. `0` and `false` are not empty. |
-| `readonly` | Excluded from reverse-map on insert/update. |
-| `transform` | Inbound only: `function (mixed $value, array $mappedRow): mixed`. Runs after type coerce, in schema declaration order. |
-| `calc` | `function (array $mappedRow): mixed`. No backing source; never persisted. Runs after all `transform`s, in declaration order. |
+| `source` | Physical column / JSON key. If omitted or `''`, source name equals the app name. Ignored on `calc` fields. |
+| `type` | `int` \| `string` \| `float` \| `bool` \| `array` \| `datetime`. After mapping, before validate. Same coerce on write if the key is present. |
+| `required` | Missing or empty (`''`, `null`) fails. `0` and `false` are not empty. Update only checks keys you send. |
+| `readonly` | Stripped on insert/update; still mapped on read; allowed in `$where`. |
+| `transform` | Inbound only: `function (mixed $value, array $mappedRow): mixed`. After type coerce; not applied on write. Must be callable from `DataSource` (use a Closure, not a protected `[$this, 'method']`). |
+| `calc` | `function (array $mappedRow): mixed`. No backing source; never persisted. After all `transform`s. Cannot filter. |
 
-A field with `calc` is computed-only. A field without `calc` is persisted (source name = `source` or the app name).
-
-**Type coerce:** `int` / `float` / `string` cast; `bool` is `false` for `null`, `false`, `0`, `0.0`, `''`, `'0'`, `'false'`, `'no'` (case-insensitive), otherwise `true`; `array` JSON-decodes strings; `datetime` formats numeric timestamps as `Y-m-d H:i:s` and keeps strings.
+A field with `calc` is computed-only. A field without `calc` is persisted. Unknown spec keys are ignored. Unknown `type` strings are not coerced and do not fail validation.
 
 ### `Paheon\MeowBase2\DataSource\Adapter\SourceAdapterInterface`
 
-Same method names as `DataSourceInterface`, but `$columns` / `$where` / row keys are **source** field names. No schema, mapping, or validation. `canWrite()` is authoritative.
+Same method names as `DataSource`, but `$columns` / `$where` / row keys are **source** field names. No schema, mapping, or validation. `canWrite()` is authoritative.
 
 ### `Paheon\MeowBase2\DataSource\Adapter\ArraySourceAdapter`
 

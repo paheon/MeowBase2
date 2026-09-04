@@ -251,7 +251,7 @@ class JsonAPI {
         // Check if curl error occurred //
         if ($curlError) {
             $this->lastError = "Curl Error: $curlMsg($curlError)";
-            $this->log->sysLog($this->lastError, SysLog::ERROR);
+            $this->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::ERROR);
             $this->throwException($this->lastError, 1);
             return null;
         } 

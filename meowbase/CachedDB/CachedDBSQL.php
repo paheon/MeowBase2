@@ -128,7 +128,7 @@ class CachedDBSQL implements CachedDBInterface {
         $key  = urlencode($method . $sep . $table . $sep . $join . $sep . $columns . $sep . $where);
         
         // log cache key //
-        if ($this->enableLog && $this->enableTrace) $this->log->sysLogContext("Cache key: $key", $params);
+        if ($this->enableLog && $this->enableTrace) $this->log->sysLogContext(__METHOD__." - Cache key: $key", $params);
 
         return $key;
     }
@@ -147,7 +147,7 @@ class CachedDBSQL implements CachedDBInterface {
         if ($this->enableCache && $this->cache->isHit($key) && !$skipCache) {
             // Cache hit, get data //
             $data = $this->cache->get();
-            if ($this->enableLog) $this->log->sysLogContext("Cache Hit!", $this->enableTrace ? $data : null);
+            if ($this->enableLog) $this->log->sysLogContext(__METHOD__." - Cache Hit!", $this->enableTrace ? $data : null);
         } else {
             // Cache miss, load data //
             if ($join === null) {
@@ -157,7 +157,7 @@ class CachedDBSQL implements CachedDBInterface {
             } else {
                 $data = $this->db->select($table, $join, $columns, $where, $fetchFunc);
             }
-            if ($this->enableLog) $this->log->sysLogContext("Cache Miss! Run SQL Statement: ".$this->db->last(), $this->enableTrace ? [ "data" => $data ] : null);
+            if ($this->enableLog) $this->log->sysLogContext(__METHOD__." - Cache Miss! Run SQL Statement: ".$this->db->last(), $this->enableTrace ? [ "data" => $data ] : null);
 
             // Add data to cache //
             $this->cache->set($data);
@@ -171,9 +171,9 @@ class CachedDBSQL implements CachedDBInterface {
 
             // Save data to cache //
             if ($this->cache->save()) {
-                if ($this->enableLog) $this->log->sysLog("Data is successfully saved to cache!");
+                if ($this->enableLog) $this->log->sysLog(__METHOD__." - Data is successfully saved to cache!");
             } else {
-                if ($this->enableLog) $this->log->sysLog("Fail to save data to cache!");
+                if ($this->enableLog) $this->log->sysLog(__METHOD__." - Fail to save data to cache!");
             }
         }
         return $data;
@@ -188,7 +188,7 @@ class CachedDBSQL implements CachedDBInterface {
         if ($this->enableCache && $this->cache->isHit($key)) {
             // Cache hit, get data //
             $data = $this->cache->get();
-            if ($this->enableLog) $this->log->sysLogContext("Cache Hit!", $this->enableTrace ? $data : null);
+            if ($this->enableLog) $this->log->sysLogContext(__METHOD__." - Cache Hit!", $this->enableTrace ? $data : null);
         } else {
             // Cache miss, load data //
             if ($join === null) {
@@ -198,7 +198,7 @@ class CachedDBSQL implements CachedDBInterface {
             } else {
                 $data = $this->db->get($table, $join, $columns, $where);
             }
-            if ($this->enableLog) $this->log->sysLogContext("Cache Miss! Run SQL Statement: ".$this->db->last(), $this->enableTrace ? [ "data" => $data ] : null);
+            if ($this->enableLog) $this->log->sysLogContext(__METHOD__." - Cache Miss! Run SQL Statement: ".$this->db->last(), $this->enableTrace ? [ "data" => $data ] : null);
 
             // Add data to cache //
             $this->cache->set($data);
@@ -212,9 +212,9 @@ class CachedDBSQL implements CachedDBInterface {
 
             // Save data to cache //
             if ($this->cache->save()) {    
-                if ($this->enableLog) $this->log->sysLog("Data is successfully saved to cache!");
+                if ($this->enableLog) $this->log->sysLog(__METHOD__." - Data is successfully saved to cache!");
             } else {
-                if ($this->enableLog) $this->log->sysLog("Fail to save data to cache!");
+                if ($this->enableLog) $this->log->sysLog(__METHOD__." - Fail to save data to cache!");
             }
         }
         return $data;
@@ -228,7 +228,7 @@ class CachedDBSQL implements CachedDBInterface {
         if ($this->enableCache && $this->cache->isHit($key)) {
             // Cache hit, get data //
             $data = $this->cache->get();
-            if ($this->enableLog) $this->log->sysLogContext("Cache Hit!", $this->enableTrace ? $data : null);
+            if ($this->enableLog) $this->log->sysLogContext(__METHOD__." - Cache Hit!", $this->enableTrace ? $data : null);
         } else {
             // Cache miss, load data //
             if ($join === null) {
@@ -238,7 +238,7 @@ class CachedDBSQL implements CachedDBInterface {
             } else {
                 $data = $this->db->has($table, $join, $where);
             }
-            if ($this->enableLog) $this->log->sysLogContext("Cache Miss! Run SQL Statement: ".$this->db->last(), $this->enableTrace ? [ "data" => $data ? "true" : "false" ] : null);
+            if ($this->enableLog) $this->log->sysLogContext(__METHOD__." - Cache Miss! Run SQL Statement: ".$this->db->last(), $this->enableTrace ? [ "data" => $data ? "true" : "false" ] : null);
 
             // Add data to cache //
             $this->cache->set($data);
@@ -252,9 +252,9 @@ class CachedDBSQL implements CachedDBInterface {
 
             // Save data to cache //
             if ($this->cache->save()) {
-                if ($this->enableLog) $this->log->sysLog("Data is successfully saved to cache!");
+                if ($this->enableLog) $this->log->sysLog(__METHOD__." - Data is successfully saved to cache!");
             } else {
-                if ($this->enableLog) $this->log->sysLog("Fail to save data to cache!");
+                if ($this->enableLog) $this->log->sysLog(__METHOD__." - Fail to save data to cache!");
             }
         }
 
@@ -266,7 +266,7 @@ class CachedDBSQL implements CachedDBInterface {
         // check value type //
         $typeList = ["count" => "Cnt", "avg" => "Avg", "max" => "Max", "min" => "Min", "sum" => "Sum"];
         if (!isset($typeList[$type])) {
-            if ($this->enableLog) $this->log->sysLog("Invalid value type '$type'!");
+            if ($this->enableLog) $this->log->sysLog(__METHOD__." - Invalid value type '$type'!");
             return null;
         }
         
@@ -278,7 +278,7 @@ class CachedDBSQL implements CachedDBInterface {
         if ($this->enableCache && $this->cache->isHit($key)) {
             // Cache hit, get data //
             $data = $this->cache->get();
-            if ($this->enableLog) $this->log->sysLogContext("Cache Hit!", $this->enableTrace ? $data : null);
+            if ($this->enableLog) $this->log->sysLogContext(__METHOD__." - Cache Hit!", $this->enableTrace ? $data : null);
         } else {
             // Cache miss, load data //
             $data = match($type) {
@@ -289,7 +289,7 @@ class CachedDBSQL implements CachedDBInterface {
                 "Sum" => $this->db->sum($table, $join, $columns, $where),
             };
             
-            if ($this->enableLog) $this->log->sysLogContext("Cache Miss! Run SQL Statement: ".$this->db->last(), $this->enableTrace ? [ "data" => $data ] : null);
+            if ($this->enableLog) $this->log->sysLogContext(__METHOD__." - Cache Miss! Run SQL Statement: ".$this->db->last(), $this->enableTrace ? [ "data" => $data ] : null);
 
             // Set tags //
             $tags = $this->buildTableTags($type, $table, is_array($join) ? $join : null, $extraTags);
@@ -300,9 +300,9 @@ class CachedDBSQL implements CachedDBInterface {
 
             // Save data to cache //
             if ($this->cache->save()) {
-                if ($this->enableLog) $this->log->sysLog("Data is successfully saved to cache!");
+                if ($this->enableLog) $this->log->sysLog(__METHOD__." - Data is successfully saved to cache!");
             } else {
-                if ($this->enableLog) $this->log->sysLog("Fail to save data to cache!");
+                if ($this->enableLog) $this->log->sysLog(__METHOD__." - Fail to save data to cache!");
             }
         }
 
@@ -350,12 +350,12 @@ class CachedDBSQL implements CachedDBInterface {
 		// Auto clear cache //
 		if ($rowCount > 0 && $autoClear) {
 			$this->delTableCache($table);
-            $this->log->sysLog("Clear cache for table: ".$table);
+            $this->log->sysLog(__METHOD__." - Clear cache for table: ".$table);
 		}
 
 		// Log Action //
         if ($this->enableLog) {
-            $this->log->sysLog("Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) inserted.");
+            $this->log->sysLog(__METHOD__." - Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) inserted.");
         }
         return $result;
     }
@@ -372,12 +372,12 @@ class CachedDBSQL implements CachedDBInterface {
 		// Auto clear cache //
 		if ($rowCount > 0 && $autoClear) {
 			$this->delTableCache($table);
-            $this->log->sysLog("Clear cache for table: ".$table);
+            $this->log->sysLog(__METHOD__." - Clear cache for table: ".$table);
 		}
 
         // Log Action //
         if ($this->enableLog) {
-            $this->log->sysLog("Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) updated.");
+            $this->log->sysLog(__METHOD__." - Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) updated.");
         }
         return $result;
     }
@@ -394,12 +394,12 @@ class CachedDBSQL implements CachedDBInterface {
 		// Auto clear cache //
 		if ($rowCount > 0 && $autoClear) {
 			$this->delTableCache($table);
-            $this->log->sysLog("Clear cache for table: ".$table);
+            $this->log->sysLog(__METHOD__." - Clear cache for table: ".$table);
 		}
 		
         // Log Action //
         if ($this->enableLog) {
-            $this->log->sysLog("Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) deleted.");
+            $this->log->sysLog(__METHOD__." - Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) deleted.");
         }
         return $result;
     }
@@ -416,12 +416,12 @@ class CachedDBSQL implements CachedDBInterface {
 		// Auto clear cache //
 		if ($rowCount > 0 && $autoClear) {
 			$this->delTableCache($table);
-            $this->log->sysLog("Clear cache for table: ".$table);
+            $this->log->sysLog(__METHOD__." - Clear cache for table: ".$table);
 		}
 
         // Log Action //
         if ($this->enableLog) {
-            $this->log->sysLog("Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) replaced.");
+            $this->log->sysLog(__METHOD__." - Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) replaced.");
         }
         return $result;
     }
@@ -435,7 +435,7 @@ class CachedDBSQL implements CachedDBInterface {
 
 		// Log Action //
         if ($this->enableLog) {
-            $this->log->sysLog("Create Table Statement: ".$this->db->last()."\n".$rowCount." row(s) created.");
+            $this->log->sysLog(__METHOD__." - Create Table Statement: ".$this->db->last()."\n".$rowCount." row(s) created.");
         }
         return $result;
     }
@@ -450,11 +450,11 @@ class CachedDBSQL implements CachedDBInterface {
         // Clear cache //
         if ($rowCount > 0 && $autoClear) {
 			$this->delTableCache($table);
-            $this->log->sysLog("Clear cache for table: ".$table);
+            $this->log->sysLog(__METHOD__." - Clear cache for table: ".$table);
 		}
 
 		// Log Action //
-        if ($this->enableLog) $this->log->sysLog("Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) dropped." );
+        if ($this->enableLog) $this->log->sysLog(__METHOD__." - Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) dropped." );
         return $result;
     }
 
@@ -467,7 +467,7 @@ class CachedDBSQL implements CachedDBInterface {
                 $data = $result->fetchAll();
             }
 		}        
-		if ($this->enableLog) $this->log->sysLogContext("Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) queried." , ($this->enableTrace && !is_null($data)) ? $data : null);
+		if ($this->enableLog) $this->log->sysLogContext(__METHOD__." - Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) queried." , ($this->enableTrace && !is_null($data)) ? $data : null);
 		return $result;
 	}
 
@@ -475,7 +475,7 @@ class CachedDBSQL implements CachedDBInterface {
    public function rand(string $table, array|string|null $join = null, array|string|null $columns = null, ?array $where = null): array {
         $result = $this->db->rand($table, $join, $columns, $where);
         $rowCount = (!is_null($result)) ? count($result) : 0;
-		if ($this->enableLog) $this->log->sysLogContext("Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) queried." , ($this->enableTrace && is_array($result) ? $result : null));
+		if ($this->enableLog) $this->log->sysLogContext(__METHOD__." - Run SQL statement: ".$this->db->last()."\n".$rowCount." row(s) queried." , ($this->enableTrace && is_array($result) ? $result : null));
         return $result;
     }
 

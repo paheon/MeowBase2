@@ -3,8 +3,9 @@
  * index.php - MeowBase2 web front controller
  *
  * Browser entry point for a MeowBase2 application. It loads Composer autoload,
- * constructs the PHP-DI Container, resolves MeowBase, assigns Cache, and calls
- * run() so routing resolves a Controller, controller->run() executes, and
+ * constructs the PHP-DI Container, resolves MeowBase, assigns Cache, creates
+ * RouteHandlers via the container, registers them on Router, and calls run()
+ * so routing resolves a Controller, controller->run() executes, and
  * response->send() delivers output (events: onBefore/After Routing, Controller,
  * Response). CLI scripts should not use this file.
  *
@@ -17,35 +18,58 @@ use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Cache\Cache;
 use Paheon\MeowBase2\Cache\CacheFactory;
+use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
+use Paheon\MeowBase2\Router\Handler\PatternRouteHandler;
+use Paheon\MeowBase2\Router\Handler\PrefixRouteHandler;
 
 $prgStartTime = microtime(true);
 
-/*
-// Skip full bootstrap for browser incidental requests (e.g. favicon via front controller)
-$requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-$routeQuery = isset($_GET['q']) && is_string($_GET['q']) ? trim($_GET['q'], '/') : '';
-if ($requestPath === '/favicon.ico' || $routeQuery === 'favicon.ico') {
-    http_response_code(404);
-    exit;
-}
-*/
-
 // Autoloader //
 require_once(__DIR__.'/vendor/autoload.php');
-echo "index.php: Create MeowBase container<br>\n";
+
+
+// Create container //
 $container = new Container();
-echo "index.php: Container created<br>\n";
-$meowbase = $container->get(MeowBase::class);
-echo "get cache object<br>\n";
-$meowbase->profiler->record("CacheFactory start registration", "CacheFactory");
+$meow = $container->get(MeowBase::class);
+
+// Register CacheFactory and get cache object //
+$meow->profiler->record("CacheFactory start registration", "CacheFactory");
 CacheFactory::registerContainerBindings($container);
-$meowbase->profiler->record("CacheFactory end registration", "CacheFactory");
-$cache = $container->get(Cache::class);
-$meowbase->profiler->record("CacheFactory get cache object", "CacheFactory");
+$meow->cache = $container->get(Cache::class);
+$meow->profiler->record("CacheFactory get cache object", "CacheFactory");
 //$cachedDB = CachedDBFactory::createFromConfig($container->get(Config::class));
 
+// Create all RouteHandlers via the container (MeowBase is autowired) and register them //
+$routeHandlers = [
+    $container->make(ExactRouteHandler::class, [
+        'hookPath' => '/',
+        'dispatch' => Controller::class,
+        'methods' => 'GET',
+    ]),
+    $container->make(ExactRouteHandler::class, [
+        'hookPath' => '/login',
+        'dispatch' => Controller::class,
+        'methods' => 'GET',
+    ]),
+    $container->make(PatternRouteHandler::class, [
+        'hookPath' => '/users/{id:\d+}',
+        'dispatch' => Controller::class,
+        'methods' => 'GET',
+    ]),
+    $container->make(PrefixRouteHandler::class, [
+        'hookPath' => '/api',
+        'dispatch' => Controller::class,
+        'methods' => '*',
+    ]),
+];
+foreach ($routeHandlers as $handler) {
+    $meow->router->registerRouteHandler($handler);
+}
+
+// Run MeowBase //
+$meow->run();
 echo "index.php: MeowBase created\n";
 //var_dump($meowbase->config->data);
 echo "<br><br>\n";
-echo $meowbase->profiler->report();
-
+echo $meow->profiler->report();

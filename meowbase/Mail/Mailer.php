@@ -578,7 +578,7 @@ class Mailer {
             );
 
             if ($this->logger) {
-                $this->logger->sysLogContext("Email queued via Queue fire-and-forget", [
+                $this->logger->sysLogContext(__METHOD__." - Email queued via Queue fire-and-forget", [
                     'type' => self::QUEUE_TYPE_SEND,
                     'to' => $this->getTo(),
                     'from' => $this->getFrom(),
@@ -604,7 +604,7 @@ class Mailer {
             if (!$this->mailer->send()) {
                 $this->lastError = $this->mailer->ErrorInfo;
                 if ($this->logger) {
-                    $this->logger->sysLogContext("Failed to send email", [
+                    $this->logger->sysLogContext(__METHOD__." - Failed to send email", [
                         'error' => $this->lastError,
                         'to' => $this->getTo(),
                         'from' => $this->getFrom(),
@@ -616,7 +616,7 @@ class Mailer {
             }
 
             if ($this->logger) {
-                $this->logger->sysLogContext("Email sent successfully", [
+                $this->logger->sysLogContext(__METHOD__." - Email sent successfully", [
                     'to' => $this->getTo(),
                     'from' => $this->getFrom(),
                     'subject' => $this->getSubject(),
@@ -628,7 +628,7 @@ class Mailer {
 
             $this->lastError = $e->getMessage();
             if ($this->logger) {
-                $this->logger->sysLogContext("Exception while sending email", [
+                $this->logger->sysLogContext(__METHOD__." - Exception while sending email", [
                     'error' => $this->lastError,
                     'subject' => $this->getSubject(),
                     'to' => $this->getTo()

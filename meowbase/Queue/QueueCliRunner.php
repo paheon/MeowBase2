@@ -99,7 +99,7 @@ class QueueCliRunner {
         $driver = self::resolveCliDriver($forcedDriver, $options, $queueConfig, $allowConfigDriverDefault);
         $queueConfig['driver'] = $driver;
 
-        $log->sysLogContext("Execute {$logPrefix} with options", [
+        $log->sysLogContext(__METHOD__." - Execute {$logPrefix} with options", [
             'once' => $once,
             'max' => $maxJobs,
             'sleep' => $sleepSec,
@@ -110,7 +110,7 @@ class QueueCliRunner {
             'broker' => array_key_exists('broker', $options),
         ], SysLog::DEBUG);
 
-        $log->sysLogContext('QueueConfig:', $queueConfig, SysLog::DEBUG);
+        $log->sysLogContext(__METHOD__." - QueueConfig:", $queueConfig, SysLog::DEBUG);
 
         if (array_key_exists('broker', $options)) {
             if ($driver !== QueueFactory::DRIVER_SOCKET) {
@@ -119,7 +119,7 @@ class QueueCliRunner {
                 $runner->useException = true;
                 $runner->lastError = 'Queue CLI --broker is only valid with --type=socket';
                 $runner->throwException($runner->lastError, 1);
-                $log->sysLog($runner->lastError, SysLog::ERROR);
+                $log->sysLog(__METHOD__." - ".$runner->lastError, SysLog::ERROR);
                 fwrite(STDERR, $runner->lastError . PHP_EOL);
                 exit(1);
             }
@@ -141,7 +141,7 @@ class QueueCliRunner {
         $socketConfig = (array)($queueConfig['driverList'][QueueFactory::DRIVER_SOCKET] ?? []);
         $listen = (string)($socketConfig['listen'] ?? 'tcp://127.0.0.1:9630');
 
-        $log->sysLogContext("{$logPrefix} broker starting", [
+        $log->sysLogContext(__METHOD__." - {$logPrefix} broker starting", [
             'listen' => $listen,
             'persistMode' => $socketConfig['persistMode'] ?? SocketQueueSnapshot::MODE_SHUTDOWN,
             'persistPath' => $socketConfig['persistPath'] ?? null,
@@ -151,7 +151,7 @@ class QueueCliRunner {
             $listen,
             $socketConfig,
             static function (string $message) use ($log): void {
-                $log->sysLog($message, SysLog::ERROR);
+                $log->sysLog(__METHOD__." - ".$message, SysLog::ERROR);
             },
         );
         if (
@@ -164,19 +164,19 @@ class QueueCliRunner {
             /** @noinspection PhpUndefinedFunctionInspection, PhpUndefinedConstantInspection */
             pcntl_signal(SIGTERM, static function () use ($broker, $log, $logPrefix): void {
                 $broker->stop();
-                $log->sysLog("{$logPrefix} broker stopping", SysLog::INFO);
+                $log->sysLog(__METHOD__." - {$logPrefix} broker stopping", SysLog::INFO);
             });
             /** @noinspection PhpUndefinedFunctionInspection, PhpUndefinedConstantInspection */
             pcntl_signal(SIGINT, static function () use ($broker, $log, $logPrefix): void {
                 $broker->stop();
-                $log->sysLog("{$logPrefix} broker stopping", SysLog::INFO);
+                $log->sysLog(__METHOD__." - {$logPrefix} broker stopping", SysLog::INFO);
             });
         }
 
         if (function_exists('sapi_windows_set_ctrl_handler')) {
             sapi_windows_set_ctrl_handler(static function () use ($broker, $log, $logPrefix): void {
                 $broker->stop();
-                $log->sysLog("{$logPrefix} broker stopping", SysLog::INFO);
+                $log->sysLog(__METHOD__." - {$logPrefix} broker stopping", SysLog::INFO);
                 exit(0);
             });
         }
@@ -184,10 +184,10 @@ class QueueCliRunner {
         try {
             $broker->run();
         } catch (\Throwable $e) {
-            $log->sysLog("{$logPrefix} broker shutdown snapshot failed: " . $e->getMessage(), SysLog::ERROR);
+            $log->sysLog(__METHOD__." - {$logPrefix} broker shutdown snapshot failed: " . $e->getMessage(), SysLog::ERROR);
             exit(1);
         }
-        $log->sysLog("{$logPrefix} broker stopped", SysLog::INFO);
+        $log->sysLog(__METHOD__." - {$logPrefix} broker stopped", SysLog::INFO);
         exit(0);
     }
 
@@ -206,7 +206,7 @@ class QueueCliRunner {
         int $maxJobs,
         int $sleepSec,
     ): void {
-        $log->sysLog("Enter {$logPrefix} supervisor mode", Syslog::DEBUG);
+        $log->sysLog(__METHOD__." - Enter {$logPrefix} supervisor mode", Syslog::DEBUG);
 
         $workerMin = max(1, (int)($options['workers'] ?? ($queueConfig['workerMin'] ?? ($queueConfig['workers'] ?? 1))));
         $workerMax = max($workerMin, (int)($options['workerMax'] ?? ($queueConfig['workerMax'] ?? 10)));
@@ -227,7 +227,7 @@ class QueueCliRunner {
         }
 
         $pool = new ProcessPool($log, PHP_BINARY, $scriptPath, $workerMin, $workerMax, $workerArgs);
-        $log->sysLogContext("{$logPrefix} supervisor started", [
+        $log->sysLogContext(__METHOD__." - {$logPrefix} supervisor started", [
             'workerMin' => $workerMin,
             'workerMax' => $workerMax,
             'sleep' => $sleepSec,
@@ -255,7 +255,7 @@ class QueueCliRunner {
         if (function_exists('sapi_windows_set_ctrl_handler')) {
             sapi_windows_set_ctrl_handler(static function () use ($pool, $log, $logPrefix): void {
                 $pool->stop();
-                $log->sysLog("{$logPrefix} supervisor stopped", Syslog::DEBUG);
+                $log->sysLog(__METHOD__." - {$logPrefix} supervisor stopped", Syslog::DEBUG);
                 exit(0);
             });
         }
@@ -266,7 +266,7 @@ class QueueCliRunner {
             usleep(200_000);
         }
         $pool->stop();
-        $log->sysLog("{$logPrefix} supervisor stopped", Syslog::DEBUG);
+        $log->sysLog(__METHOD__." - {$logPrefix} supervisor stopped", Syslog::DEBUG);
         exit(0);
     }
 
@@ -288,13 +288,13 @@ class QueueCliRunner {
             $worker = QueueFactory::createWorker($queueConfig, $transport, $container, $log);
             $receiver = QueueFactory::createReceiver($queueConfig, $transport, $worker);
         } catch (\Throwable $e) {
-            $log->sysLog("{$logPrefix} worker bootstrap failed: " . $e->getMessage(), SysLog::ERROR);
+            $log->sysLog(__METHOD__." - {$logPrefix} worker bootstrap failed: " . $e->getMessage(), SysLog::ERROR);
             fwrite(STDERR, "{$logPrefix} worker bootstrap failed: {$e->getMessage()}" . PHP_EOL);
             exit(1);
         }
 
         
-        $log->sysLogContext("{$logPrefix} worker started", [
+        $log->sysLogContext(__METHOD__." - {$logPrefix} worker started", [
             'once' => $once,
             'max' => $maxJobs,
             'sleep' => $sleepSec,
@@ -318,7 +318,7 @@ class QueueCliRunner {
             try {
                 $processed = $receiver->run($limit);
             } catch (\Throwable $e) {
-                $log->sysLog("{$logPrefix} worker loop failed: " . $e->getMessage(), SysLog::ERROR);
+                $log->sysLog(__METHOD__." - {$logPrefix} worker loop failed: " . $e->getMessage(), SysLog::ERROR);
                 fwrite(STDERR, "{$logPrefix} worker loop failed: {$e->getMessage()}" . PHP_EOL);
                 exit(1);
             }
@@ -340,7 +340,7 @@ class QueueCliRunner {
             }
         }
 
-        $log->sysLog("{$logPrefix} worker stopped, processed total: {$processedTotal}", Syslog::DEBUG);
+        $log->sysLog(__METHOD__." - {$logPrefix} worker stopped, processed total: {$processedTotal}", Syslog::DEBUG);
         exit($processedTotal > 0 ? ProcessPool::EXIT_HAD_WORK : ProcessPool::EXIT_IDLE);
     }
 }

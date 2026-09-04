@@ -53,6 +53,23 @@ class MailerFactory {
     }
 
     /**
+     * QueueDispatcher is optional: Mailer still constructs when the configured
+     * transport cannot connect (e.g. socket broker not running).
+     */
+    private static function dispatcherFromContainer(ContainerInterface $c): ?QueueDispatcher {
+        if (!$c->has(QueueDispatcher::class)) {
+            return null;
+        }
+        try {
+            $dispatcher = $c->get(QueueDispatcher::class);
+
+            return $dispatcher instanceof QueueDispatcher ? $dispatcher : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
      * @deprecated Register `mail.send` in Config Queue.handler instead.
      */
     public static function registerQueueHandlers(QueueWorker $worker, ContainerInterface $container): void {
@@ -66,9 +83,10 @@ class MailerFactory {
         $container->bind(
             Mailer::class,
             static function (ContainerInterface $c): Mailer {
-                $dispatcher = $c->has(QueueDispatcher::class) ? $c->get(QueueDispatcher::class) : null;
-
-                return self::createFromConfig($c->get(Config::class), $dispatcher);
+                return self::createFromConfig(
+                    $c->get(Config::class),
+                    self::dispatcherFromContainer($c)
+                );
             }
         );
     }
@@ -80,9 +98,10 @@ class MailerFactory {
         return [
             Mailer::class => factory(
                 function (ContainerInterface $c): Mailer {
-                    $dispatcher = $c->has(QueueDispatcher::class) ? $c->get(QueueDispatcher::class) : null;
-
-                    return self::createFromConfig($c->get(Config::class), $dispatcher);
+                    return self::createFromConfig(
+                        $c->get(Config::class),
+                        self::dispatcherFromContainer($c)
+                    );
                 }
             ),
         ];

@@ -18,6 +18,8 @@ use Paheon\MeowBase2\CachedDB\CachedDBFactory;
 use Paheon\MeowBase2\CachedDB\CachedDBInterface;
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
+use Paheon\MeowBase2\DataSource\Adapter\CachedDBSourceAdapter;
+use Paheon\MeowBase2\DataSource\DataSource;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\SysLog\SysLog;
 use Paheon\MeowBase2\Tools\Password;
@@ -32,7 +34,7 @@ final class UserCtrlTest extends TestCase {
     private array $tempPaths = [];
 
     protected function setUp(): void {
-        UserManager::resetSharedLocalSessions();
+        $this->clearTestSession();
     }
 
     protected function tearDown(): void {
@@ -42,8 +44,14 @@ final class UserCtrlTest extends TestCase {
             }
         }
         $this->tempPaths = [];
-        UserManager::resetSharedLocalSessions();
+        $this->clearTestSession();
         parent::tearDown();
+    }
+
+    private function clearTestSession(): void {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            unset($_SESSION['userctrl_test_session'], $_SESSION['userctrl_create_session']);
+        }
     }
 
     /**
@@ -84,7 +92,11 @@ final class UserCtrlTest extends TestCase {
 
     private function meow(): MeowBase {
         $container = new Container();
-        return new MeowBase($container, $container->get(Config::class), [], false);
+        return new MeowBase($container, $container->get(Config::class), ['checkUpdate' => true], false);
+    }
+
+    private function dataSource(MeowBase $meow, CachedDBInterface $db, string $table): DataSource {
+        return new DataSource($meow, new CachedDBSourceAdapter($db, $table));
     }
 
     /**
@@ -136,14 +148,23 @@ final class UserCtrlTest extends TestCase {
             'sessionVarName' => 'userctrl_test_session',
             'singleLogin' => false,
             'lifeTime' => 3600,
-            'password' => ['type' => UserManager::PASSWORD_ENCRYPTED],
+            'enableLog' => false,
+            'passwordType' => UserManager::PASSWORD_ENCRYPTED,
         ];
 
         $meow = $this->meow();
-        $user = new User($meow, $userDb, $config);
-        $group = new UserGroup($meow, $groupDb, $config, $linkDb);
-        $perm = new UserPerm($meow, $permDb, $config, $groupPermDb);
-        $manager = new UserManager($user, $config, $password, $group, $perm);
+        $user = new User($meow, $this->dataSource($meow, $userDb, 'users'));
+        $group = new UserGroup(
+            $meow,
+            $this->dataSource($meow, $groupDb, 'users_groups'),
+            $this->dataSource($meow, $linkDb, 'users_groups_link')
+        );
+        $perm = new UserPerm(
+            $meow,
+            $this->dataSource($meow, $permDb, 'users_perm'),
+            $this->dataSource($meow, $groupPermDb, 'users_groups_perm')
+        );
+        $manager = new UserManager($meow, $user, $password, $group, $perm, $config);
 
         return compact('user', 'group', 'perm', 'manager', 'password', 'paths');
     }
@@ -381,7 +402,7 @@ final class UserCtrlTest extends TestCase {
         $rec2 = $user->getUserByID($userID, true);
         self::assertSame($loginTs, $rec2['loginTime'] ?? null);
 
-        $raw = $stack['user']->db->get('users', null, '*', ['user_id' => $userID]);
+        $raw = $this->storageDb($stack['user'])->get('users', null, '*', ['user_id' => $userID]);
         self::assertIsArray($raw);
         self::assertSame('2026-01-15 12:00:00', $raw['login_time'] ?? null);
     }
@@ -402,27 +423,45 @@ final class UserCtrlTest extends TestCase {
     public function testForceLoadRestoresCachedDbEnableCache(): void {
         $stack = $this->createUserCtrlStack();
         $user = $stack['user'];
-        $user->db->enableCache = true;
+        $db = $this->storageDb($user);
+        $db->enableCache = true;
         $hash = $stack['password']->getPasswordHash('x');
         $id = $user->createUser('cache_user', $hash, ['userName' => 'C']);
         $user->getUserByID($id, true);
-        self::assertTrue($user->db->enableCache);
+        self::assertTrue($db->enableCache);
     }
 
-    public function testCreateCoalescesNullExtraDbsAndHonorsNonNull(): void {
+    public function testManagerAcceptsSplitDataSources(): void {
         $stack = $this->createUserCtrlStack();
         $meow = $this->meow();
         $config = [
             'sessionVarName' => 'userctrl_create_session',
             'singleLogin' => false,
             'lifeTime' => 3600,
-            'password' => ['type' => UserManager::PASSWORD_ENCRYPTED],
+            'enableLog' => false,
+            'passwordType' => UserManager::PASSWORD_ENCRYPTED,
         ];
 
-        $managerSame = UserManager::create($meow, $stack['user']->db, $config, $stack['password']);
-        self::assertSame($stack['user']->db, $this->storageDb($managerSame->userObj));
-        self::assertSame($stack['user']->db, $this->storageDb($managerSame->userGroupObj));
-        self::assertSame($stack['user']->db, $this->storageDb($managerSame->userPermObj));
+        $userDb = $this->storageDb($stack['user']);
+        $managerSame = new UserManager(
+            $meow,
+            new User($meow, $this->dataSource($meow, $userDb, 'users')),
+            $stack['password'],
+            new UserGroup(
+                $meow,
+                $this->dataSource($meow, $userDb, 'users_groups'),
+                $this->dataSource($meow, $userDb, 'users_groups_link')
+            ),
+            new UserPerm(
+                $meow,
+                $this->dataSource($meow, $userDb, 'users_perm'),
+                $this->dataSource($meow, $userDb, 'users_groups_perm')
+            ),
+            $config
+        );
+        self::assertSame($userDb, $this->storageDb($managerSame->userObj));
+        self::assertSame($userDb, $this->storageDb($managerSame->userGroupObj, 'groups'));
+        self::assertSame($userDb, $this->storageDb($managerSame->userPermObj, 'userPerms'));
 
         $paths = $stack['paths'];
         $groupDb = $this->createCsvDb(['group_id', 'group_name', 'group_desc'], 'g2', $paths[1]);
@@ -430,25 +469,35 @@ final class UserCtrlTest extends TestCase {
         $permDb = $this->createCsvDb(['user_id', 'item', 'permission', 'value'], 'p2', $paths[3]);
         $groupPermDb = $this->createCsvDb(['group_id', 'item', 'permission', 'value'], 'gp2', $paths[4]);
 
-        $managerSplit = UserManager::create(
+        $managerSplit = new UserManager(
             $meow,
-            $stack['user']->db,
-            $config,
+            new User($meow, $this->dataSource($meow, $userDb, 'users')),
             $stack['password'],
-            $groupDb,
-            $linkDb,
-            $permDb,
-            $groupPermDb
+            new UserGroup(
+                $meow,
+                $this->dataSource($meow, $groupDb, 'users_groups'),
+                $this->dataSource($meow, $linkDb, 'users_groups_link')
+            ),
+            new UserPerm(
+                $meow,
+                $this->dataSource($meow, $permDb, 'users_perm'),
+                $this->dataSource($meow, $groupPermDb, 'users_groups_perm')
+            ),
+            $config
         );
-        self::assertSame($groupDb, $this->storageDb($managerSplit->userGroupObj));
-        self::assertNotSame($this->storageDb($managerSplit->userObj), $this->storageDb($managerSplit->userGroupObj));
+        self::assertSame($groupDb, $this->storageDb($managerSplit->userGroupObj, 'groups'));
+        self::assertNotSame(
+            $this->storageDb($managerSplit->userObj),
+            $this->storageDb($managerSplit->userGroupObj, 'groups')
+        );
     }
 
-    private function storageDb(object $storage): CachedDBInterface {
-        $ref = new ReflectionObject($storage);
-        $prop = $ref->getProperty('db');
-        $prop->setAccessible(true);
-        return $prop->getValue($storage);
+    private function storageDb(object $storage, string $dataSourceProp = 'users'): CachedDBInterface {
+        $ds = $storage->{$dataSourceProp};
+        self::assertInstanceOf(DataSource::class, $ds);
+        $adapter = $ds->adapter;
+        self::assertInstanceOf(CachedDBSourceAdapter::class, $adapter);
+        return $adapter->db;
     }
 
 }

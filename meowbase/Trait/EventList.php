@@ -23,6 +23,10 @@ trait EventList {
         return $this->eventSerial++;
     }
 
+    public function hasEvent(string $event): bool {
+        return isset($this->eventList[$event]);
+    }
+
     /**
      * @param array<string, mixed> $args
      * @return array<int, mixed>

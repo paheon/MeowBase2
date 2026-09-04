@@ -124,7 +124,7 @@ class MailBox {
             $this->client->connect();
 
             if ($this->log) {
-                $this->log->sysLogContext('IMAP connected', [
+                $this->log->sysLogContext(__METHOD__." - IMAP connected", [
                     'account' => $this->account,
                     'host' => $this->client->host ?? '',
                     'username' => $this->client->username ?? '',
@@ -136,7 +136,7 @@ class MailBox {
             $this->client = null;
             $this->lastError = $e->getMessage();
             if ($this->log) {
-                $this->log->sysLogContext('IMAP connection failed', [
+                $this->log->sysLogContext(__METHOD__." - IMAP connection failed", [
                     'account' => $this->account,
                     'error' => $this->lastError,
                 ], LogLevel::ERROR);
@@ -156,7 +156,7 @@ class MailBox {
         try {
             $this->client->disconnect();
             if ($this->log) {
-                $this->log->sysLogContext('IMAP disconnected', [
+                $this->log->sysLogContext(__METHOD__." - IMAP disconnected", [
                     'account' => $this->account,
                 ], LogLevel::INFO);
             }
@@ -242,7 +242,7 @@ class MailBox {
         } catch (\Throwable $e) {
             $this->lastError = $e->getMessage();
             if ($this->log) {
-                $this->log->sysLogContext('IMAP folder fetch failed', [
+                $this->log->sysLogContext(__METHOD__." - IMAP folder fetch failed", [
                     'account' => $this->account,
                     'error' => $this->lastError,
                 ], LogLevel::ERROR);

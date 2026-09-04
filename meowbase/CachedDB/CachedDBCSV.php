@@ -111,7 +111,7 @@ class CachedDBCSV implements CachedDBInterface {
             . $this->encodeCachePart($where)
         );
         if ($this->enableLog && $this->enableTrace) {
-            $this->log->sysLogContext("Cache key: $key", [
+            $this->log->sysLogContext(__METHOD__." - Cache key: $key", [
                 'table' => $table,
                 'join' => $join,
                 'columns' => is_callable($columns) ? 'callable' : $columns,
@@ -532,7 +532,7 @@ class CachedDBCSV implements CachedDBInterface {
         if (!$skipCache && $this->enableCache && $this->cache->isHit($key)) {
             $data = $this->cache->get();
             if ($this->enableLog) {
-                $this->log->sysLogContext('Cache Hit!', $this->enableTrace ? $data : null);
+                $this->log->sysLogContext(__METHOD__." - Cache Hit!", $this->enableTrace ? $data : null);
             }
             return $data;
         }
@@ -541,7 +541,7 @@ class CachedDBCSV implements CachedDBInterface {
         if ($this->enableLog) {
             $statement = $this->formatCsvStatement($methodTag, $table, $join, $columns, $where);
             $this->log->sysLogContext(
-                "Cache Miss! Run CSV Statement: $statement",
+                __METHOD__." - Cache Miss! Run CSV Statement: $statement",
                 $this->enableTrace ? ['data' => $data] : null
             );
         }
@@ -553,10 +553,10 @@ class CachedDBCSV implements CachedDBInterface {
 
         if ($this->cache->save()) {
             if ($this->enableLog) {
-                $this->log->sysLog('Data is successfully saved to cache!');
+                $this->log->sysLog(__METHOD__." - Data is successfully saved to cache!");
             }
         } elseif ($this->enableLog) {
-            $this->log->sysLog('Fail to save data to cache!');
+            $this->log->sysLog(__METHOD__." - Fail to save data to cache!");
         }
 
         return $data;
@@ -597,7 +597,7 @@ class CachedDBCSV implements CachedDBInterface {
         if ($rowCount > 0 && $autoClear) {
             $this->delTableCache($table);
             if ($this->enableLog) {
-                $this->log->sysLog('Clear cache for table: ' . $table);
+                $this->log->sysLog(__METHOD__." - Clear cache for table: " . $table);
             }
         }
         return $rowCount;
@@ -657,7 +657,7 @@ class CachedDBCSV implements CachedDBInterface {
         $typeList = ['count' => 'Cnt', 'avg' => 'Avg', 'max' => 'Max', 'min' => 'Min', 'sum' => 'Sum'];
         if (!isset($typeList[$type])) {
             if ($this->enableLog) {
-                $this->log->sysLog("Invalid value type '$type'!");
+                $this->log->sysLog(__METHOD__." - Invalid value type '$type'!");
             }
             return null;
         }
@@ -717,7 +717,7 @@ class CachedDBCSV implements CachedDBInterface {
             if ($autoClear) {
                 $this->delTableCache($table);
                 if ($this->enableLog) {
-                    $this->log->sysLog('Clear cache for table: ' . $table);
+                    $this->log->sysLog(__METHOD__." - Clear cache for table: " . $table);
                 }
             }
         }
@@ -730,7 +730,7 @@ class CachedDBCSV implements CachedDBInterface {
             $fieldList = implode(', ', array_map(fn(string $f): string => $this->quoteCsvIdentifier($f), $fields));
             $valueList = implode(', ', array_map([$this, 'formatCsvLiteral'], array_values($values)));
             $this->log->sysLog(
-                'Run CSV statement: INSERT INTO ' . $this->quoteCsvIdentifier($table)
+                __METHOD__." - Run CSV statement: INSERT INTO " . $this->quoteCsvIdentifier($table)
                 . " ($fieldList) VALUES ($valueList)\n$rowCount row(s) inserted."
             );
         }
@@ -753,7 +753,7 @@ class CachedDBCSV implements CachedDBInterface {
             }
             $whereSql = $criteria !== [] ? ' WHERE ' . $this->formatCsvWhereCriteria($criteria) : '';
             $this->log->sysLog(
-                'Run CSV statement: UPDATE ' . $this->quoteCsvIdentifier($table)
+                __METHOD__." - Run CSV statement: UPDATE " . $this->quoteCsvIdentifier($table)
                 . ' SET ' . implode(', ', $setParts) . $whereSql . "\n$rowCount row(s) updated."
             );
         }
@@ -776,7 +776,7 @@ class CachedDBCSV implements CachedDBInterface {
         if ($this->enableLog) {
             $whereSql = $criteria !== [] ? ' WHERE ' . $this->formatCsvWhereCriteria($criteria) : '';
             $this->log->sysLog(
-                'Run CSV statement: DELETE FROM ' . $this->quoteCsvIdentifier($table) . $whereSql
+                __METHOD__." - Run CSV statement: DELETE FROM " . $this->quoteCsvIdentifier($table) . $whereSql
                 . "\n$rowCount row(s) deleted."
             );
         }
@@ -798,7 +798,7 @@ class CachedDBCSV implements CachedDBInterface {
         if ($this->enableLog) {
             $names = $this->parseColumnNames($columns);
             $fieldList = implode(', ', array_map(fn(string $f): string => $this->quoteCsvIdentifier($f), $names));
-            $this->log->sysLog('Run CSV statement: CREATE TABLE ' . $this->quoteCsvIdentifier($table) . " ($fieldList)");
+            $this->log->sysLog(__METHOD__." - Run CSV statement: CREATE TABLE " . $this->quoteCsvIdentifier($table) . " ($fieldList)");
         }
         return null;
     }
@@ -811,18 +811,18 @@ class CachedDBCSV implements CachedDBInterface {
         if ($autoClear) {
             $this->delTableCache($table);
             if ($this->enableLog) {
-                $this->log->sysLog('Clear cache for table: ' . $table);
+                $this->log->sysLog(__METHOD__." - Clear cache for table: " . $table);
             }
         }
         if ($this->enableLog) {
-            $this->log->sysLog('Run CSV statement: DROP TABLE ' . $this->quoteCsvIdentifier($table));
+            $this->log->sysLog(__METHOD__." - Run CSV statement: DROP TABLE " . $this->quoteCsvIdentifier($table));
         }
         return null;
     }
 
     public function query(string $statement, array $map = []): ?PDOStatement {
         if ($this->enableLog) {
-            $this->log->sysLogContext('CSV query is not supported', ['statement' => $statement, 'map' => $map]);
+            $this->log->sysLogContext(__METHOD__." - CSV query is not supported", ['statement' => $statement, 'map' => $map]);
         }
         return null;
     }
@@ -836,7 +836,7 @@ class CachedDBCSV implements CachedDBInterface {
         if ($this->enableLog) {
             $statement = $this->formatCsvStatement('Sel', $table, $join, $columns, $where) . ' ORDER BY RAND()';
             $this->log->sysLogContext(
-                "Run CSV statement: $statement\n" . count($rows) . ' row(s) queried.',
+                __METHOD__." - Run CSV statement: $statement\n" . count($rows) . ' row(s) queried.',
                 $this->enableTrace ? $rows : null
             );
         }

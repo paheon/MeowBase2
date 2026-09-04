@@ -16,6 +16,7 @@ return [
     "debug" => true,                                    // Debug mode for the system
     "timeZone" => "Asia/Hong_Kong",                     // Time zone for the system
     "sessionName" => "meow",                            // Name of the session
+    "cliSessionID" => "meow20260903001",                  // CLI session ID
     "outputBuffer" => true,                             // Output buffer: true - whether to use output buffer
     "htmlHeaderFlush" => true,                          // Header flush: true - flush output buffer after header is set
     "htmlHeaders" => [

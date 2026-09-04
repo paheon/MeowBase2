@@ -26,7 +26,7 @@ class CachedDBSourceAdapter implements SourceAdapterInterface {
     protected string $table;
 
     public function __construct(CachedDBInterface $db, string $table) {
-        $this->denyWrite = array_merge($this->denyWrite, ['db', 'table']);
+        $this->denyWrite = array_merge($this->denyWrite, ['db']);
         $this->db = $db;
         $this->table = $table;
     }

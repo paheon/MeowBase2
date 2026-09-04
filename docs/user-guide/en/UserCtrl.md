@@ -4,7 +4,7 @@
 
 ## Design Philosophy
 
-UserCtrl manages user authentication, authorization, and group memberships. Designed to be engine-agnostic, it can be backed by either an SQL database or local CSV files via the `CachedDB` layer. `UserManager` acts as the primary orchestrator, unifying operations across the underlying `User`, `UserGroup`, and `UserPerm` storage components. This design allows permissions to be checked uniformly, abstracting away whether they come from the user's direct assignment or inherited from their group memberships.
+UserCtrl manages user authentication, authorization, and group memberships. Storage is engine-agnostic: each `User` / `UserGroup` / `UserPerm` object is constructed with already-configured [`DataSource`](DataSource.md) instances (typically `CachedDBSourceAdapter` over SQL or CSV). `UserManager` is the orchestrator over those objects, so permission checks do not care whether a grant came from the user or a group.
 
 ## How it works & when to use
 
@@ -15,20 +15,22 @@ UserCtrl manages user authentication, authorization, and group memberships. Desi
   - **UserPerm**: Handles fine-grained permissions for specific items at both the user level and group level.
 - **When to use**: Use this component whenever your application needs authentication, single-login enforcement, or fine-grained role-based access control (RBAC).
 
-`User`, `UserGroup`, and `UserPerm` share `UserCtrlTrait` for CachedDB error surfacing and cache-bypass helpers — you normally talk only to `UserManager`.
+`User`, `UserGroup`, and `UserPerm` share `UserCtrlTrait` (date transforms, CachedDB cache-bypass, insert id recovery). Application code normally talks only to `UserManager`.
 
 ## Lifecycle
 
-Auth and permission flow through `UserManager` over CachedDB-backed storage.
+Configure DataSources first, construct storage objects, then pass them into `UserManager`.
 
 ```text
-UserManager::create($meow, $db, $config, $password[, group/link/perm DBs])
+DataSource (adapter + optional schema)
+    → new User / UserGroup / UserPerm
+        → new UserManager($meow, $user, $password, $group, $perm, $localConfig)
     │
     ├─ createUser / createUserGroup / addUserToGroup
     ├─ setUserPermission / setGroupPermission
     │
 login($loginName, $password)
-    → verify hash → session (web $_SESSION or CLI local store)
+    → verify hash → $_SESSION[$sessionVarName]
     → updateUserStatus(login)
     │
 isLoggedIn() / continueLogin() / touchSession()
@@ -41,7 +43,7 @@ logout() → clear session → updateUserStatus(logout)
 
 | Step | Who | What |
 |------|-----|------|
-| Wire | `UserManager::create` | Build `User` + `UserGroup` + `UserPerm` on CachedDB; mapping is DataSource internally. Optional extra CachedDBs; `null` uses `$db`. |
+| Wire | Caller | Build one DataSource per table, then `User` / `UserGroup` / `UserPerm`, then `UserManager` |
 | Provision | `createUser` / `createUserGroup` / `addUserToGroup` | Accounts, groups, membership |
 | Authorize data | `setUserPermission` / `setGroupPermission` | Direct and group-level `(item, permission, value)` |
 | Login | `login` | Password check → session; optional `singleLogin` invalidates older sessions |
@@ -49,30 +51,42 @@ logout() → clear session → updateUserStatus(logout)
 | Check | `checkUserPermission` | True when effective value is **strictly greater than** `$level` |
 | Logout | `logout` | End session and patch logout status |
 
-There is no dedicated UserCtrl config file — pass a `$config` array (see Config Reference).
-
-Storage constructors are `new User($meow, $db, $config)` (and the matching `UserGroup` / `UserPerm` forms); do not pass DataSource.
+Defaults live in `meowbase-data/config/UserCtrl/000-UserCtrl.php` under `Config::$data['UserCtrl']['system']`. Constructor `$localConfig` merges on top (see Config Reference).
 
 ## Usage
 
 ```php
 use Paheon\MeowBase2\CachedDB\CachedDBFactory;
+use Paheon\MeowBase2\DataSource\Adapter\CachedDBSourceAdapter;
+use Paheon\MeowBase2\DataSource\DataSource;
+use Paheon\MeowBase2\UserCtrl\User;
+use Paheon\MeowBase2\UserCtrl\UserGroup;
 use Paheon\MeowBase2\UserCtrl\UserManager;
+use Paheon\MeowBase2\UserCtrl\UserPerm;
 use Paheon\MeowBase2\Tools\Password;
 
-// 1. Prepare your CachedDB storage (e.g. SQL or CSV)
+// 1. Prepare CachedDB (SQL or CSV) and wrap each table as a DataSource
 // $db = CachedDBFactory::create(...);
+$users = new DataSource($meow, new CachedDBSourceAdapter($db, 'users'));
+$groups = new DataSource($meow, new CachedDBSourceAdapter($db, 'users_groups'));
+$links = new DataSource($meow, new CachedDBSourceAdapter($db, 'users_groups_link'));
+$perms = new DataSource($meow, new CachedDBSourceAdapter($db, 'users_perm'));
+$groupPerms = new DataSource($meow, new CachedDBSourceAdapter($db, 'users_groups_perm'));
 
-// 2. Prepare password hasher
+$user = new User($meow, $users);
+$group = new UserGroup($meow, $groups, $links);
+$perm = new UserPerm($meow, $perms, $groupPerms);
+
+// 2. Password hasher
 $password = new Password(['algorithm' => 'sha256']);
 
-// 3. Create the UserManager orchestrator
-$config = [
+// 3. UserManager — localConfig overlays meowbase-data/config/UserCtrl
+$localConfig = [
     'sessionVarName' => 'meow_userctrl',
     'singleLogin' => false,
-    'password' => ['type' => UserManager::PASSWORD_ENCRYPTED]
+    'passwordType' => UserManager::PASSWORD_ENCRYPTED,
 ];
-$userManager = UserManager::create($meow, $db, $config, $password);
+$userManager = new UserManager($meow, $user, $password, $group, $perm, $localConfig);
 
 // 4. Check if user is logged in
 if (!$userManager->isLoggedIn()) {
@@ -162,15 +176,14 @@ if ($userManager->isLoggedIn()) {
 | `const` | `PASSWORD_PLAIN` | Indicates passwords are stored as plain text (`plain`). |
 | `const` | `PASSWORD_ENCRYPTED` | Indicates passwords are hashed (`encrypted`). |
 | `const` | `LOGIN_LIFE_TIME` | Default login life time in seconds (3600). |
-| `method` | `static resetSharedLocalSessions(): void` | Clears local CLI session storage. |
-| `method` | `static create(MeowBase $meow, CachedDBInterface $db, array $config = [], ?Password $pwdObj = null, ?CachedDBInterface $groupDb = null, ?CachedDBInterface $linkDb = null, ?CachedDBInterface $permDb = null, ?CachedDBInterface $groupPermDb = null): self` | Factory method to build a fully wired UserManager. Optional extra CachedDBs; `null` uses `$db`. |
-| `method` | `__construct(User $userObj, array $config = [], ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null)` | Initializes the manager with underlying storage objects. |
+| `method` | `static resetSharedLocalSessions(): void` | Clears `$_SESSION` keys used by UserCtrl demos/tests (`meow_user*` / `userctrl_*`). |
+| `method` | `__construct(MeowBase $meow, User $userObj, ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null, array $localConfig = [], string $configName = 'system')` | Builds the manager from pre-constructed storage objects. `$localConfig` merges over `Config::$data['UserCtrl'][$configName]`. |
 | `method` | `login(string $loginName, string $password, ?bool $forceLogin = null): bool` | Authenticates a user and starts a session. |
 | `method` | `logout(): void` | Terminates the user's session and updates their status. |
 | `method` | `continueLogin(): bool` | Validates and restores an existing session. |
 | `method` | `isLoggedIn(bool $forceLogout = true): bool` | Checks if the current session is active and valid. |
 | `method` | `resolveUserID(?int $userID = null): ?int` | Returns the provided ID or the current logged-in user's ID. |
-| `method` | `touchSession(?int $currTime = null): void` | Extends the active session's lifetime. |
+| `method` | `touchSession(?int $currTime = null): bool` | Extends the active session's lifetime. |
 | `method` | `getSessionID(): ?string` | Returns the current database session ID. |
 | `method` | `changePassword(?string $newPassword = null, ?string $oldPassword = null): string\|false` | Changes the current user's password. |
 | `method` | `checkPassword(string $password, string $hash): bool` | Verifies a plain text password against a hash. |
@@ -220,7 +233,7 @@ if ($userManager->isLoggedIn()) {
 | `const` | `USER_STATUS_EXPIRED` | Expired status (3). |
 | `const` | `USER_STATUS_DISABLED` | Disabled status (4). |
 | `const` | `USER_STATUS_DELETED` | Deleted status (5). |
-| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [])` | Initializes storage backend. |
+| `method` | `__construct(MeowBase $meow, DataSource $dataSource, array $localConfig = [], string $configName = 'system')` | Binds a pre-configured DataSource; merges schema from class defaults, `UserCtrl.{configName}.user`, and `$localConfig`. |
 | `method` | `getUserField(string $fieldName, ?string $default = null): string` | Retrieves configured DB field name mapping. |
 | `method` | `reset(): void` | Managed by UserManager. |
 | `method` | `getUserByID(int $userID, bool $forceLoad = false, bool $checkExists = false): ?array` | Retrieves raw user array by ID. |
@@ -243,7 +256,7 @@ if ($userManager->isLoggedIn()) {
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
-| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [], ?CachedDBInterface $linkDb = null)` | Initializes group and link storage backend. |
+| `method` | `__construct(MeowBase $meow, DataSource $groups, DataSource $groupLinks, array $localConfig = [], string $configName = 'system')` | Binds group and link DataSources. |
 | `method` | `getUserGroupField(string $fieldName, ?string $default = null): string` | Retrieves group field mapping. |
 | `method` | `getUserGroupLinkField(string $fieldName, ?string $default = null): string` | Retrieves link field mapping. |
 | `method` | `getUserGroupByID(int $userGroupID, bool $forceLoad = false, bool $checkExists = false): ?array` | Retrieves a group record by ID. |
@@ -268,7 +281,7 @@ if ($userManager->isLoggedIn()) {
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
-| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [], ?CachedDBInterface $groupPermDb = null)` | Initializes permission storage backend. |
+| `method` | `__construct(MeowBase $meow, DataSource $userPerms, DataSource $groupPerms, array $localConfig = [], string $configName = 'system')` | Binds user-permission and group-permission DataSources. |
 | `method` | `getUserPermField(string $fieldName, ?string $default = null): string` | Retrieves user permission field mapping. |
 | `method` | `getUserGroupPermField(string $fieldName, ?string $default = null): string` | Retrieves group permission field mapping. |
 | `method` | `reset(): void` | Managed by UserManager. |
@@ -288,24 +301,22 @@ if ($userManager->isLoggedIn()) {
 
 ## Config Reference
 
-There is no dedicated configuration file for UserCtrl. Instead, configuration is passed via a `$config` array injected into the storage instances and `UserManager`.
+File: `meowbase-data/config/UserCtrl/000-UserCtrl.php`, merged into `Config::$data['UserCtrl']`. The default profile key is `system`. `UserManager` constructor `$localConfig` is merged on top of that profile. `User` / `UserGroup` / `UserPerm` read the matching `user` / `userGroup` / `userGroupLink` / `userPerm` / `userGroupPerm` sections for schema.
 
-Common config array keys utilized by the system (passed via dependency injection / caller context):
+Date `transform` closures are **not** stored in the config file (it is serialized). `UserCtrlTrait` attaches inbound unix-time transforms when binding a DataSource.
 
 | Key | Type | Default | Purpose |
 | :--- | :--- | :--- | :--- |
-| `sessionVarName` | string | `meow_user` | Name of the session variable array used for storage. |
-| `singleLogin` | bool | `true` | When true, logs out earlier active sessions across other devices. |
-| `forceLogin` | bool | `false` | When true, skips checking if the user is already logged in locally. |
-| `lifeTime` | int | `3600` | Login lifetime duration in seconds. |
-| `password.type` | string | `encrypted` | Uses `UserManager::PASSWORD_ENCRYPTED` or `UserManager::PASSWORD_PLAIN`. |
-| `userTable` | string | `users` | The DB table used for storing users. |
-| `userGroupTable` | string | `users_groups` | The DB table used for storing groups. |
-| `userGroupLinkTable` | string | `users_groups_link` | The DB table mapping users to groups. |
-| `userPermTable` | string | `users_perm` | The DB table storing direct user permissions. |
-| `userGroupPermTable`| string | `users_groups_perm`| The DB table storing group permissions. |
-| `userFields` | array | *See defaults* | Optional overrides mapping model keys to SQL/CSV columns. |
-| `userGroupFields` | array | *See defaults* | Optional overrides mapping model keys to SQL/CSV columns. |
-| `userGroupLinkFields`| array | *See defaults* | Optional overrides mapping model keys to SQL/CSV columns. |
-| `userPermFields` | array | *See defaults* | Optional overrides mapping model keys to SQL/CSV columns. |
-| `userGroupPermFields`| array | *See defaults* | Optional overrides mapping model keys to SQL/CSV columns. |
+| `sessionVarName` | string | `meow_user` | `$_SESSION` key used for login state. |
+| `singleLogin` | bool | `true` | When true, a new login invalidates older sessions for that user. |
+| `forceLogin` | bool | `false` | When true, skips the local already-logged-in short-circuit. |
+| `lifeTime` | int | `3600` | Login lifetime in seconds. |
+| `passwordType` | string | `encrypted` | `UserManager::PASSWORD_ENCRYPTED` or `PASSWORD_PLAIN`. (`password.type` is still accepted.) |
+| `enableLog` | bool | `true` | Login/logout SysLog lines (passwords are never logged). |
+| `cliSessionID` | string | *(see file)* | Used if PHP session is not already started in CLI. |
+| `user.table` | string | `users` | Documented table name; the CachedDB adapter is bound to the real table when you construct DataSource. |
+| `user.schema` | array | *See file* | DataSource schema (app field → `source` / `type` / `required` / `readonly`). |
+| `userGroup.table` / `userGroup.schema` | | `users_groups` | Group resource. |
+| `userGroupLink.table` / `userGroupLink.schema` | | `users_groups_link` | User–group link resource. |
+| `userPerm.table` / `userPerm.schema` | | `users_perm` | Direct user permissions. |
+| `userGroupPerm.table` / `userGroupPerm.schema` | | `users_groups_perm` | Group permissions. |

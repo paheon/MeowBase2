@@ -42,7 +42,7 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
         $emailData = $envelope->getDataValue('email');
         if (!is_array($emailData)) {
             $this->lastError = 'mail.send requires data.email array';
-            $log->sysLogContext('MailSendHandler mail.send rejected: invalid payload', array_merge($baseContext, [
+            $log->sysLogContext(__METHOD__." - MailSendHandler mail.send rejected: invalid payload", array_merge($baseContext, [
                 'action' => 'reject',
                 'sent' => false,
                 'reason' => $this->lastError,
@@ -53,7 +53,7 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
         }
 
         $mailContext = $this->mailContextFromPayload($emailData);
-        $log->sysLogContext('MailSendHandler received mail.send envelope', array_merge(
+        $log->sysLogContext(__METHOD__." - MailSendHandler received mail.send envelope", array_merge(
             $baseContext,
             $mailContext,
             ['action' => 'received']
@@ -66,14 +66,14 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
             ['smtp' => $this->smtpEndpointFromConfig()]
         );
 
-        $log->sysLogContext('MailSendHandler delivering mail.send via SMTP', array_merge(
+        $log->sysLogContext(__METHOD__." - MailSendHandler delivering mail.send via SMTP", array_merge(
             $deliveryContext,
             ['action' => 'deliver']
         ), SysLog::INFO);
 
         if (!$mailer->sendFromPayload($emailData)) {
             $this->lastError = $mailer->lastError ?: 'Mail send failed';
-            $log->sysLogContext('MailSendHandler mail.send failed: email not delivered', array_merge(
+            $log->sysLogContext(__METHOD__." - MailSendHandler mail.send failed: email not delivered", array_merge(
                 $deliveryContext,
                 [
                     'action' => 'failed',
@@ -87,7 +87,7 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
             return null;
         }
 
-        $log->sysLogContext('MailSendHandler mail.send succeeded: email delivered', array_merge(
+        $log->sysLogContext(__METHOD__." - MailSendHandler mail.send succeeded: email delivered", array_merge(
             $deliveryContext,
             [
                 'action' => 'succeeded',

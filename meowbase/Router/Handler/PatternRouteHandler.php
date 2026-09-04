@@ -100,9 +100,9 @@ class PatternRouteHandler extends RouteHandler {
         }
     }
 
-    private function failPattern(string $hookPath): never {
+    private function failPattern(string $hookPath): void {
         $this->lastError = 'PatternRouteHandler: invalid pattern: ' . $hookPath;
+        $this->exceptionClass = \RuntimeException::class;
         $this->throwException($this->lastError);
-        throw new \RuntimeException($this->lastError);
     }
 }

@@ -4,7 +4,7 @@
 
 ## 設計理念 (Design Philosophy)
 
-UserCtrl 負責管理使用者認證 (Authentication)、授權 (Authorization) 以及群組歸屬。它被設計成能獨立於儲存引擎之外，因此可以透過 `CachedDB` 層連結 SQL 資料庫或本地端的 CSV 檔案。`UserManager` 作為最主要的協調者 (Orchestrator)，將底層的 `User`、`UserGroup` 與 `UserPerm` 元件整合，使得查詢權限時能以一致的方式處理——無論這些權限是直接賦予使用者，還是從他們所屬的群組繼承而來。
+UserCtrl 負責管理使用者認證 (Authentication)、授權 (Authorization) 以及群組歸屬。儲存層與引擎無關：先設定好 [`DataSource`](DataSource.md)（通常是包著 SQL 或 CSV 的 `CachedDBSourceAdapter`），再建立 `User` / `UserGroup` / `UserPerm`，最後交給 `UserManager` 協調。權限檢查不區分該授與來自使用者或群組。
 
 ## 運作原理及應用場景 (How it works & when to use)
 
@@ -15,20 +15,22 @@ UserCtrl 負責管理使用者認證 (Authentication)、授權 (Authorization) �
   - **UserPerm**: 處理細粒度權限，涵蓋使用者層級與群組層級針對特定項目設定的權限值。
 - **應用場景 (When to use)**: 當您的應用程式需要使用者認證、強制單一登入控制，或實施細緻的基於角色之存取控制 (RBAC) 時，即可引入此元件。
 
-`User`、`UserGroup`、`UserPerm` 共用 `UserCtrlTrait`（CachedDB 錯誤浮現與 cache bypass 輔助）——日常只需操作 `UserManager`。
+`User`、`UserGroup`、`UserPerm` 共用 `UserCtrlTrait`（日期轉換、CachedDB cache bypass、insert id 還原）。日常只需操作 `UserManager`。
 
 ## 生命週期概覽 (Lifecycle)
 
-認證與權限皆經由 `UserManager`，底層為 CachedDB 儲存。
+先設定 DataSource，再建立儲存物件，最後傳入 `UserManager`。
 
 ```text
-UserManager::create($meow, $db, $config, $password[, group/link/perm DBs])
+DataSource（adapter + 可選 schema）
+    → new User / UserGroup / UserPerm
+        → new UserManager($meow, $user, $password, $group, $perm, $localConfig)
     │
     ├─ createUser / createUserGroup / addUserToGroup
     ├─ setUserPermission / setGroupPermission
     │
 login($loginName, $password)
-    → 驗證雜湊 → session（Web $_SESSION 或 CLI 本地儲存）
+    → 驗證雜湊 → $_SESSION[$sessionVarName]
     → updateUserStatus(login)
     │
 isLoggedIn() / continueLogin() / touchSession()
@@ -41,7 +43,7 @@ logout() → 清除 session → updateUserStatus(logout)
 
 | 步驟 | 誰做 | 做什麼 |
 |------|------|--------|
-| 組裝 | `UserManager::create` | 在 CachedDB 上建立 `User` + `UserGroup` + `UserPerm`；對應到 DataSource 是內部實作。可選額外 CachedDB；`null` 則用 `$db`。 |
+| 組裝 | 呼叫端 | 每個資料表一個 DataSource，再建立 `User` / `UserGroup` / `UserPerm`，最後 `UserManager` |
 | 佈建 | `createUser` / `createUserGroup` / `addUserToGroup` | 帳號、群組、成員關係 |
 | 授權資料 | `setUserPermission` / `setGroupPermission` | 直接與群組層級的 `(item, permission, value)` |
 | 登入 | `login` | 驗證密碼 → session；可選 `singleLogin` 使舊工作階段失效 |
@@ -49,30 +51,42 @@ logout() → 清除 session → updateUserStatus(logout)
 | 檢查 | `checkUserPermission` | 有效值**嚴格大於** `$level` 時為 true |
 | 登出 | `logout` | 結束 session 並更新登出狀態 |
 
-UserCtrl 沒有專用設定檔——請傳入 `$config` 陣列（見 Config Reference）。
-
-儲存層建構子為 `new User($meow, $db, $config)`（`UserGroup` / `UserPerm` 同形）；請勿傳入 DataSource。
+預設值在 `meowbase-data/config/UserCtrl/000-UserCtrl.php`，對應 `Config::$data['UserCtrl']['system']`。建構子 `$localConfig` 會蓋上去（見 Config Reference）。
 
 ## 使用說明 (Usage)
 
 ```php
 use Paheon\MeowBase2\CachedDB\CachedDBFactory;
+use Paheon\MeowBase2\DataSource\Adapter\CachedDBSourceAdapter;
+use Paheon\MeowBase2\DataSource\DataSource;
+use Paheon\MeowBase2\UserCtrl\User;
+use Paheon\MeowBase2\UserCtrl\UserGroup;
 use Paheon\MeowBase2\UserCtrl\UserManager;
+use Paheon\MeowBase2\UserCtrl\UserPerm;
 use Paheon\MeowBase2\Tools\Password;
 
-// 1. 準備您的 CachedDB 儲存實例 (如 SQL 或 CSV)
+// 1. 準備 CachedDB（SQL 或 CSV），每個資料表包成 DataSource
 // $db = CachedDBFactory::create(...);
+$users = new DataSource($meow, new CachedDBSourceAdapter($db, 'users'));
+$groups = new DataSource($meow, new CachedDBSourceAdapter($db, 'users_groups'));
+$links = new DataSource($meow, new CachedDBSourceAdapter($db, 'users_groups_link'));
+$perms = new DataSource($meow, new CachedDBSourceAdapter($db, 'users_perm'));
+$groupPerms = new DataSource($meow, new CachedDBSourceAdapter($db, 'users_groups_perm'));
 
-// 2. 準備密碼處理工具
+$user = new User($meow, $users);
+$group = new UserGroup($meow, $groups, $links);
+$perm = new UserPerm($meow, $perms, $groupPerms);
+
+// 2. 密碼工具
 $password = new Password(['algorithm' => 'sha256']);
 
-// 3. 建立 UserManager 協調者
-$config = [
+// 3. UserManager — $localConfig 會蓋過 meowbase-data/config/UserCtrl
+$localConfig = [
     'sessionVarName' => 'meow_userctrl',
     'singleLogin' => false,
-    'password' => ['type' => UserManager::PASSWORD_ENCRYPTED]
+    'passwordType' => UserManager::PASSWORD_ENCRYPTED,
 ];
-$userManager = UserManager::create($meow, $db, $config, $password);
+$userManager = new UserManager($meow, $user, $password, $group, $perm, $localConfig);
 
 // 4. 檢查使用者是否已登入
 if (!$userManager->isLoggedIn()) {
@@ -162,15 +176,14 @@ if ($userManager->isLoggedIn()) {
 | `const` | `PASSWORD_PLAIN` | 標示密碼以明文儲存 (`plain`)。 |
 | `const` | `PASSWORD_ENCRYPTED` | 標示密碼會進行雜湊處理 (`encrypted`)。 |
 | `const` | `LOGIN_LIFE_TIME` | 預設登入的有效存活時間 (秒) (3600)。 |
-| `method` | `static resetSharedLocalSessions(): void` | 清除本地端 CLI 共用 Session 儲存陣列。 |
-| `method` | `static create(MeowBase $meow, CachedDBInterface $db, array $config = [], ?Password $pwdObj = null, ?CachedDBInterface $groupDb = null, ?CachedDBInterface $linkDb = null, ?CachedDBInterface $permDb = null, ?CachedDBInterface $groupPermDb = null): self` | 透過原廠模式自動組合完整的 UserManager。可選額外 CachedDB；`null` 則用 `$db`。 |
-| `method` | `__construct(User $userObj, array $config = [], ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null)` | 透過傳入的底層儲存物件初始化管理員。 |
+| `method` | `static resetSharedLocalSessions(): void` | 清除 UserCtrl demo/測試使用的 `$_SESSION` 鍵（`meow_user*` / `userctrl_*`）。 |
+| `method` | `__construct(MeowBase $meow, User $userObj, ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null, array $localConfig = [], string $configName = 'system')` | 以已建構的儲存物件建立管理員。`$localConfig` 會蓋過 `Config::$data['UserCtrl'][$configName]`。 |
 | `method` | `login(string $loginName, string $password, ?bool $forceLogin = null): bool` | 驗證使用者並啟動 Session 登入。 |
 | `method` | `logout(): void` | 終止使用者 Session 並更新其登出狀態。 |
 | `method` | `continueLogin(): bool` | 驗證並恢復現有 Session。 |
 | `method` | `isLoggedIn(bool $forceLogout = true): bool` | 檢查當前 Session 是否處於活躍及有效狀態。 |
 | `method` | `resolveUserID(?int $userID = null): ?int` | 回傳傳入的 ID，若未傳入則自動解析當前登入者的 ID。 |
-| `method` | `touchSession(?int $currTime = null): void` | 延長當前 Session 的有效存活時間。 |
+| `method` | `touchSession(?int $currTime = null): bool` | 延長當前 Session 的有效存活時間。 |
 | `method` | `getSessionID(): ?string` | 獲取當前 Session 的 ID。 |
 | `method` | `changePassword(?string $newPassword = null, ?string $oldPassword = null): string\|false` | 變更當前使用者的密碼。 |
 | `method` | `checkPassword(string $password, string $hash): bool` | 驗證明文密碼是否與資料庫雜湊相符。 |
@@ -220,7 +233,7 @@ if ($userManager->isLoggedIn()) {
 | `const` | `USER_STATUS_EXPIRED` | 逾期狀態 (3)。 |
 | `const` | `USER_STATUS_DISABLED` | 停用狀態 (4)。 |
 | `const` | `USER_STATUS_DELETED` | 刪除狀態 (5)。 |
-| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [])` | 初始化資料庫儲存後端。 |
+| `method` | `__construct(MeowBase $meow, DataSource $dataSource, array $localConfig = [], string $configName = 'system')` | 綁定已設定好的 DataSource；schema 由類別預設、`UserCtrl.{configName}.user` 與 `$localConfig` 合併。 |
 | `method` | `getUserField(string $fieldName, ?string $default = null): string` | 讀取 DB 對應欄位設定。 |
 | `method` | `reset(): void` | 內部狀態重設，主要受 UserManager 控制。 |
 | `method` | `getUserByID(int $userID, bool $forceLoad = false, bool $checkExists = false): ?array` | 依 ID 讀取原始陣列資料。 |
@@ -243,7 +256,7 @@ if ($userManager->isLoggedIn()) {
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
-| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [], ?CachedDBInterface $linkDb = null)` | 初始化群組及中介關聯儲存後端。 |
+| `method` | `__construct(MeowBase $meow, DataSource $groups, DataSource $groupLinks, array $localConfig = [], string $configName = 'system')` | 綁定群組與關聯 DataSource。 |
 | `method` | `getUserGroupField(string $fieldName, ?string $default = null): string` | 讀取群組 DB 對應欄位設定。 |
 | `method` | `getUserGroupLinkField(string $fieldName, ?string $default = null): string` | 讀取中介關聯 DB 對應欄位設定。 |
 | `method` | `getUserGroupByID(int $userGroupID, bool $forceLoad = false, bool $checkExists = false): ?array` | 讀取群組資料紀錄。 |
@@ -268,7 +281,7 @@ if ($userManager->isLoggedIn()) {
 
 | Type | Member | Description |
 | ---- | ------ | ----------- |
-| `method` | `__construct(MeowBase $meow, CachedDBInterface $db, array $config = [], ?CachedDBInterface $groupPermDb = null)` | 初始化權限儲存後端。 |
+| `method` | `__construct(MeowBase $meow, DataSource $userPerms, DataSource $groupPerms, array $localConfig = [], string $configName = 'system')` | 綁定使用者權限與群組權限 DataSource。 |
 | `method` | `getUserPermField(string $fieldName, ?string $default = null): string` | 讀取使用者權限欄位對應。 |
 | `method` | `getUserGroupPermField(string $fieldName, ?string $default = null): string` | 讀取群組權限欄位對應。 |
 | `method` | `reset(): void` | 內部狀態重設。 |
@@ -288,24 +301,22 @@ if ($userManager->isLoggedIn()) {
 
 ## Config Reference
 
-There is no dedicated configuration file for UserCtrl. Instead, configuration is passed via a `$config` array injected into the storage instances and `UserManager`.
+設定檔：`meowbase-data/config/UserCtrl/000-UserCtrl.php`，合併進 `Config::$data['UserCtrl']`。預設 profile 為 `system`。`UserManager` 建構子的 `$localConfig` 會蓋過該 profile。`User` / `UserGroup` / `UserPerm` 分別讀取 `user` / `userGroup` / `userGroupLink` / `userPerm` / `userGroupPerm` 的 schema。
 
-系統常用之下游設定檔參數 (由依賴注入 / 呼叫者配置提供):
+日期 `transform` 閉包**不能**寫在設定檔（設定會 serialize）。`UserCtrlTrait` 在綁定 DataSource 時會自行加上 inbound unix-time 轉換。
 
 | Key | Type | Default | Purpose |
 | :--- | :--- | :--- | :--- |
-| `sessionVarName` | string | `meow_user` | 用來儲存 Session 資料的陣列鍵值名稱。 |
-| `singleLogin` | bool | `true` | 當設為 true，於新裝置登入將導致舊裝置的 Session 失效。 |
-| `forceLogin` | bool | `false` | 當設為 true，即使本地已有活躍 Session 亦會強制重新認證。 |
-| `lifeTime` | int | `3600` | 登入期間維持活躍的最長秒數。 |
-| `password.type` | string | `encrypted` | 設定為 `UserManager::PASSWORD_ENCRYPTED` 或 `UserManager::PASSWORD_PLAIN`。 |
-| `userTable` | string | `users` | 存放使用者資料表名稱。 |
-| `userGroupTable` | string | `users_groups` | 存放群組資料表名稱。 |
-| `userGroupLinkTable` | string | `users_groups_link` | 連結群組與使用者的中介表名稱。 |
-| `userPermTable` | string | `users_perm` | 紀錄使用者直接權限的表名稱。 |
-| `userGroupPermTable`| string | `users_groups_perm`| 紀錄群組權限的表名稱。 |
-| `userFields` | array | *參考預設* | 選用的欄位設定，提供 PHP Model 與 SQL/CSV 的欄位映射。 |
-| `userGroupFields` | array | *參考預設* | 選用的欄位設定，提供 PHP Model 與 SQL/CSV 的欄位映射。 |
-| `userGroupLinkFields`| array | *參考預設* | 選用的欄位設定，提供 PHP Model 與 SQL/CSV 的欄位映射。 |
-| `userPermFields` | array | *參考預設* | 選用的欄位設定，提供 PHP Model 與 SQL/CSV 的欄位映射。 |
-| `userGroupPermFields`| array | *參考預設* | 選用的欄位設定，提供 PHP Model 與 SQL/CSV 的欄位映射。 |
+| `sessionVarName` | string | `meow_user` | 用來存放登入狀態的 `$_SESSION` 鍵。 |
+| `singleLogin` | bool | `true` | 為 true 時，新登入會讓該使用者的舊 session 失效。 |
+| `forceLogin` | bool | `false` | 為 true 時略過「本地已登入」短路。 |
+| `lifeTime` | int | `3600` | 登入存活秒數。 |
+| `passwordType` | string | `encrypted` | `UserManager::PASSWORD_ENCRYPTED` 或 `PASSWORD_PLAIN`（仍接受 `password.type`）。 |
+| `enableLog` | bool | `true` | 登入／登出 SysLog（絕不記錄密碼）。 |
+| `cliSessionID` | string | *(見檔案)* | CLI 尚未啟動 PHP session 時使用。 |
+| `user.table` | string | `users` | 說明用表名；實際表名在建立 DataSource 時綁到 adapter。 |
+| `user.schema` | array | *見檔案* | DataSource schema（應用欄位 → `source` / `type` / `required` / `readonly`）。 |
+| `userGroup.table` / `userGroup.schema` | | `users_groups` | 群組資源。 |
+| `userGroupLink.table` / `userGroupLink.schema` | | `users_groups_link` | 使用者–群組關聯。 |
+| `userPerm.table` / `userPerm.schema` | | `users_perm` | 使用者直接權限。 |
+| `userGroupPerm.table` / `userGroupPerm.schema` | | `users_groups_perm` | 群組權限。 |

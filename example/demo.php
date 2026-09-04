@@ -571,10 +571,18 @@ function createDemoUserCtrlCsvStack(MeowBase $meow, Cache $cache, SysLog $log, ?
 
     $config = demoUserCtrlConfig('csv');
 
-    $user = new User($meow, $userDb, $config);
-    $group = new UserGroup($meow, $groupDb, $config, $linkDb);
-    $perm = new UserPerm($meow, $permDb, $config, $groupPermDb);
-    $manager = new UserManager($user, $config, $password, $group, $perm);
+    $user = new User($meow, new DataSource($meow, new CachedDBSourceAdapter($userDb, 'users')));
+    $group = new UserGroup(
+        $meow,
+        new DataSource($meow, new CachedDBSourceAdapter($groupDb, 'users_groups')),
+        new DataSource($meow, new CachedDBSourceAdapter($linkDb, 'users_groups_link'))
+    );
+    $perm = new UserPerm(
+        $meow,
+        new DataSource($meow, new CachedDBSourceAdapter($permDb, 'users_perm')),
+        new DataSource($meow, new CachedDBSourceAdapter($groupPermDb, 'users_groups_perm'))
+    );
+    $manager = new UserManager($meow, $user, $password, $group, $perm, $config);
 
     return [
         'engine' => CachedDBFactory::ENGINE_CSV,
@@ -597,7 +605,8 @@ function demoUserCtrlConfig(string $engineTag): array {
         'sessionVarName' => 'meow_userctrl_' . $engineTag,
         'singleLogin' => false,
         'lifeTime' => 3600,
-        'password' => ['type' => UserManager::PASSWORD_ENCRYPTED],
+        'enableLog' => false,
+        'passwordType' => UserManager::PASSWORD_ENCRYPTED,
     ];
 }
 
@@ -690,18 +699,20 @@ function createDemoUserCtrlSqlStack(
         'salt' => 'demo-userctrl-sql',
         'algorithm' => 'sha256',
     ]);
-    $ucConfig = array_merge(demoUserCtrlConfig('sql'), [
-        'userTable' => $tables['users'],
-        'userGroupTable' => $tables['users_groups'],
-        'userGroupLinkTable' => $tables['users_groups_link'],
-        'userPermTable' => $tables['users_perm'],
-        'userGroupPermTable' => $tables['users_groups_perm'],
-    ]);
+    $ucConfig = demoUserCtrlConfig('sql');
 
-    $user = new User($meow, $db, $ucConfig);
-    $group = new UserGroup($meow, $db, $ucConfig, $db);
-    $perm = new UserPerm($meow, $db, $ucConfig, $db);
-    $manager = new UserManager($user, $ucConfig, $password, $group, $perm);
+    $user = new User($meow, new DataSource($meow, new CachedDBSourceAdapter($db, $tables['users'])));
+    $group = new UserGroup(
+        $meow,
+        new DataSource($meow, new CachedDBSourceAdapter($db, $tables['users_groups'])),
+        new DataSource($meow, new CachedDBSourceAdapter($db, $tables['users_groups_link']))
+    );
+    $perm = new UserPerm(
+        $meow,
+        new DataSource($meow, new CachedDBSourceAdapter($db, $tables['users_perm'])),
+        new DataSource($meow, new CachedDBSourceAdapter($db, $tables['users_groups_perm']))
+    );
+    $manager = new UserManager($meow, $user, $password, $group, $perm, $ucConfig);
 
     return [
         'engine' => CachedDBFactory::ENGINE_SQL,
@@ -4698,7 +4709,7 @@ guideSection(
     'userctrl',
     'UserCtrl',
     'Login, permissions, groups (CSV + SQL when MySQL connects).',
-    'UserManager coordinates User, UserGroup and UserPerm over CachedDB backends.',
+    'UserManager coordinates User, UserGroup and UserPerm over DataSource-backed storage.',
     static function () use ($meow): void {
     global $cache, $log;
 
