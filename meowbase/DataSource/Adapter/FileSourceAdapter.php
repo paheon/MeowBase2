@@ -26,6 +26,8 @@ class FileSourceAdapter implements SourceAdapterInterface {
     public const CSV = 'csv';
     public const SERIALIZE = 'serialize';
 
+    private const UTF8_BOM = "\xEF\xBB\xBF";
+
     protected string $path;
     protected string $format;
 
@@ -125,7 +127,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
     }
 
     private function isKnownFormat(): bool {
-        return $this->format === self::JSON;
+        return $this->format === self::JSON || $this->format === self::CSV;
     }
 
     private function failFormat(): void {
@@ -137,14 +139,22 @@ class FileSourceAdapter implements SourceAdapterInterface {
      * @return list<array<string, mixed>>|null
      */
     private function decode(string $raw): ?array {
-        return $this->decodeJson($raw);
+        return match ($this->format) {
+            self::JSON => $this->decodeJson($raw),
+            self::CSV => $this->decodeCsv($raw),
+            default => $this->decodeJson($raw),
+        };
     }
 
     /**
      * @param list<array<string, mixed>> $rows
      */
     private function encode(array $rows): ?string {
-        return $this->encodeJson($rows);
+        return match ($this->format) {
+            self::JSON => $this->encodeJson($rows),
+            self::CSV => $this->encodeCsv($rows),
+            default => $this->encodeJson($rows),
+        };
     }
 
     /**
@@ -176,6 +186,134 @@ class FileSourceAdapter implements SourceAdapterInterface {
             return null;
         }
         return $json;
+    }
+
+    /**
+     * @return list<array<string, mixed>>|null
+     */
+    private function decodeCsv(string $raw): ?array {
+        if (str_starts_with($raw, self::UTF8_BOM)) {
+            $raw = substr($raw, strlen(self::UTF8_BOM));
+        }
+        if (trim($raw) === '') {
+            return [];
+        }
+        $fh = fopen('php://temp', 'r+');
+        if ($fh === false) {
+            $this->lastError = 'FileSourceAdapter: invalid CSV or missing header: ' . $this->path;
+            $this->throwException($this->lastError);
+            return null;
+        }
+        fwrite($fh, $raw);
+        rewind($fh);
+        $header = fgetcsv($fh);
+        if ($header === false || $header === [null] || $header === []) {
+            fclose($fh);
+            $this->lastError = 'FileSourceAdapter: invalid CSV or missing header: ' . $this->path;
+            $this->throwException($this->lastError);
+            return null;
+        }
+        $rows = [];
+        while (($line = fgetcsv($fh)) !== false) {
+            if ($line === [null]) {
+                continue;
+            }
+            $row = [];
+            foreach ($header as $i => $key) {
+                $name = is_string($key) ? $key : (string) $key;
+                if ($name === '') {
+                    continue;
+                }
+                $cell = $line[$i] ?? '';
+                $row[$name] = $this->csvValueFromCell($cell === null ? '' : (string) $cell);
+            }
+            $rows[] = $row;
+        }
+        fclose($fh);
+        return $rows;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     */
+    private function encodeCsv(array $rows): ?string {
+        $headers = [];
+        foreach ($rows as $row) {
+            foreach (array_keys($row) as $key) {
+                $name = (string) $key;
+                if (!in_array($name, $headers, true)) {
+                    $headers[] = $name;
+                }
+            }
+        }
+        $fh = fopen('php://temp', 'r+');
+        if ($fh === false) {
+            $this->lastError = 'FileSourceAdapter: cannot encode CSV: ' . $this->path;
+            $this->throwException($this->lastError);
+            return null;
+        }
+        fwrite($fh, self::UTF8_BOM);
+        if ($headers !== []) {
+            fputcsv($fh, $headers);
+            foreach ($rows as $row) {
+                $line = [];
+                foreach ($headers as $name) {
+                    if (!array_key_exists($name, $row)) {
+                        $line[] = '';
+                        continue;
+                    }
+                    $cell = $this->csvCellFromValue($row[$name]);
+                    if ($cell === null) {
+                        fclose($fh);
+                        return null;
+                    }
+                    $line[] = $cell;
+                }
+                fputcsv($fh, $line);
+            }
+        }
+        rewind($fh);
+        $csv = stream_get_contents($fh);
+        fclose($fh);
+        if ($csv === false) {
+            $this->lastError = 'FileSourceAdapter: cannot encode CSV: ' . $this->path;
+            $this->throwException($this->lastError);
+            return null;
+        }
+        return $csv;
+    }
+
+    private function csvCellFromValue(mixed $value): ?string {
+        if ($value === null) {
+            return '';
+        }
+        if (is_bool($value)) {
+            return $value ? '1' : '0';
+        }
+        if (is_array($value) || is_object($value)) {
+            $json = json_encode($value, JSON_UNESCAPED_UNICODE);
+            if ($json === false) {
+                $this->lastError = 'FileSourceAdapter: cannot encode CSV: ' . $this->path;
+                $this->throwException($this->lastError);
+                return null;
+            }
+            return $json;
+        }
+        if (is_scalar($value)) {
+            return (string) $value;
+        }
+        return '';
+    }
+
+    private function csvValueFromCell(string $cell): mixed {
+        if ($cell === '') {
+            return '';
+        }
+        $decoded = json_decode($cell, true);
+        if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+            return $decoded;
+        }
+        return $cell;
     }
 
     private function isJsonObjectList(mixed $data): bool {

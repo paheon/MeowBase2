@@ -6,6 +6,8 @@ use PHPUnit\Framework\TestCase;
 
 final class FileSourceAdapterTest extends TestCase {
 
+    private const UTF8_BOM = "\xEF\xBB\xBF";
+
     public function testRoundTrip(): void {
         $path = $this->tempPath('json');
         try {
@@ -113,6 +115,97 @@ final class FileSourceAdapterTest extends TestCase {
             self::assertIsString($raw);
             self::assertStringContainsString('貓', $raw);
             self::assertStringNotContainsString('\\u', $raw);
+        } finally {
+            $this->unlinkIfExists($path);
+        }
+    }
+
+    public function testCsvMissingFileIsEmpty(): void {
+        $path = $this->tempPath('csv');
+        $db = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+        self::assertSame([], $db->select());
+        self::assertSame('', $db->lastError);
+    }
+
+    public function testCsvWritesUtf8Bom(): void {
+        $path = $this->tempPath('csv');
+        try {
+            $db = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+            self::assertTrue($db->insert(['id' => 1, 'n' => 'a']));
+            $raw = file_get_contents($path);
+            self::assertIsString($raw);
+            self::assertSame(self::UTF8_BOM, substr($raw, 0, 3));
+        } finally {
+            $this->unlinkIfExists($path);
+        }
+    }
+
+    public function testCsvNestedArrayRoundTrip(): void {
+        $path = $this->tempPath('csv');
+        try {
+            $db = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+            self::assertTrue($db->insert(['id' => 1, 'meta' => ['k' => 'v']]));
+            $again = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+            $row = $again->get(null, ['id' => '1']);
+            self::assertSame(['k' => 'v'], $row['meta'] ?? null);
+        } finally {
+            $this->unlinkIfExists($path);
+        }
+    }
+
+    public function testCsvUnionHeaderEmptyCellIsEmptyString(): void {
+        $path = $this->tempPath('csv');
+        try {
+            $db = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+            self::assertTrue($db->insert(['id' => 1]));
+            self::assertTrue($db->insert(['id' => 2, 'n' => 'b']));
+            $again = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+            $rows = $again->select();
+            self::assertSame('1', $rows[0]['id']);
+            self::assertSame('', $rows[0]['n']);
+            self::assertSame('2', $rows[1]['id']);
+            self::assertSame('b', $rows[1]['n']);
+        } finally {
+            $this->unlinkIfExists($path);
+        }
+    }
+
+    public function testCsvBoolsBecomeOneAndZero(): void {
+        $path = $this->tempPath('csv');
+        try {
+            $db = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+            self::assertTrue($db->insert(['ok' => true, 'no' => false]));
+            $again = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+            $row = $again->get();
+            self::assertSame('1', $row['ok'] ?? null);
+            self::assertSame('0', $row['no'] ?? null);
+        } finally {
+            $this->unlinkIfExists($path);
+        }
+    }
+
+    public function testCsvHeaderOnlyIsEmpty(): void {
+        $path = $this->tempPath('csv');
+        file_put_contents($path, self::UTF8_BOM . "id,n\n");
+        try {
+            $db = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+            self::assertSame([], $db->select());
+            self::assertSame('', $db->lastError);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testCsvRoundTripUpdateDelete(): void {
+        $path = $this->tempPath('csv');
+        try {
+            $db = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+            self::assertTrue($db->insert(['id' => 1, 'n' => 'a']));
+            self::assertSame(1, $db->update(['n' => 'b'], ['id' => '1']));
+            $again = new FileSourceAdapter($path, FileSourceAdapter::CSV);
+            self::assertSame('b', $again->get(null, ['id' => '1'])['n']);
+            self::assertSame(1, $again->delete(['id' => '1']));
+            self::assertSame([], (new FileSourceAdapter($path, FileSourceAdapter::CSV))->select());
         } finally {
             $this->unlinkIfExists($path);
         }
