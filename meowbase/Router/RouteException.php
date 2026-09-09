@@ -37,7 +37,7 @@ class RouteException implements RouteExceptionInterface {
     public function __construct(MeowBase $meow, array $exceptionList = []) {
         $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'exceptionList' ]);
         $this->meow = $meow;
-        $this->exceptionList = array_merge($this->exceptionList, $exceptionList);
+        $this->exceptionList = $exceptionList + $this->exceptionList;
     }
 
     public function handleException(int $exception): ?Controller {

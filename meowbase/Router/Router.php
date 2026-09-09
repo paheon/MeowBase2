@@ -199,9 +199,6 @@ class Router {
                         $this->meow->profiler->record('onRouteException event completed', 'Router');
                         if ($this->meow->controller === null) {
                             $this->meow->controller = $this->routeException->handleException($this->expCode);
-                            if ($this->meow->controller === null) {
-                                $this->meow->controller = $this->routeException->handleException(RouteException::ROUTE_EXP_NOT_FOUND);
-                            }
                             $this->meow->log->sysLog(
                                 __METHOD__ . ' - Route default exception (code: ' . $this->expCode . '): ' . $this->lastError,
                                 SysLog::WARNING
