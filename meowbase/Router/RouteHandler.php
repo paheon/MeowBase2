@@ -1,10 +1,10 @@
 <?php
 /**
- * RouteHandler.php - Bound route: path/method match then Controller or special
+ * RouteHandler.php - Bound route: match path/method then walk $link
  *
- * One instance is one route. match() is implemented by subclasses. handleRoute()
- * normalizes the request path, checks HTTP method, writes routeInfo, then
- * instantiates $dispatch or returns a non-SKIP exception int.
+ * One instance is one route. match() is subclass-only. handle() matches
+ * $relUrl (or the request path), writes $this->routeInfo, then first-non-SKIP
+ * among $link. Does not instantiate Controller.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -13,7 +13,6 @@
  */
 namespace Paheon\MeowBase2\Router;
 
-use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
@@ -27,40 +26,39 @@ abstract class RouteHandler implements RouteHandlerInterface {
     protected MeowBase $meow;
     protected string $hookPath;
     protected Url $URL;
-    protected string|int $dispatch;
+    /** @var list<RouteHandlerInterface|MiddlewareInterface> */
+    protected array $link = [];
     /** @var string|list<string> '*' or uppercase method names */
     protected string|array $methods;
+    protected array $routeInfo = [];
 
     public function __construct(
         MeowBase $meow,
         string $hookPath,
-        string|int $dispatch,
+        RouteHandlerInterface|MiddlewareInterface|array|null $link = null,
         string|array $methods = '*'
     ) {
         $this->denyWrite = array_merge($this->denyWrite, [
-            'meow', 'hookPath', 'URL', 'dispatch', 'methods',
+            'meow', 'hookPath', 'URL', 'link', 'methods', 'routeInfo',
         ]);
         $this->meow = $meow;
         $this->useException = true;
         $this->hookPath = $this->normalizePath($hookPath);
         $this->URL = new Url($this->hookPath);
-        $this->dispatch = $dispatch;
+        $this->link = $this->normalizeLink($link);
         $this->methods = $this->normalizeMethods($methods);
-        $this->assertDispatch();
     }
 
     public function __tostring(): string {
         return $this->hookPath;
     }
 
-    public function sitemap(): array {
-        return [$this->hookPath => $this->dispatch];
-    }
-
     abstract public function match(string $path): ?array;
 
-    public function handleRoute(): int|Controller {
-        $path = $this->normalizePath($this->meow->request->getPath());
+    public function handle(string $relUrl = ''): int|array {
+        $path = $relUrl === ''
+            ? $this->normalizePath($this->meow->request->getPath())
+            : $this->normalizePath($relUrl);
         $params = $this->match($path);
         if ($params === null) {
             return RouteException::ROUTE_EXP_SKIP;
@@ -68,23 +66,71 @@ abstract class RouteHandler implements RouteHandlerInterface {
         if (!$this->methodAllowed()) {
             return RouteException::ROUTE_EXP_SKIP;
         }
-        $this->meow->router->setRouteInfo([
+        $nextRel = $this->remainingPath($params);
+        $this->routeInfo = [
             'handler' => get_class($this),
             'hookPath' => $this->hookPath,
-            'method' => (string) ($this->meow->request->info['Method'] ?? ''),
+            'httpMethod' => (string) ($this->meow->request->info['Method'] ?? ''),
             'params' => $params,
-            'dispatch' => $this->dispatch,
-        ]);
-        if (is_int($this->dispatch)) {
-            return $this->dispatch;
+            'relUrl' => $path,
+            'nextRelUrl' => $nextRel,
+        ];
+        return $this->walkLink($nextRel);
+    }
+
+    /**
+     * @param array<string, string> $params
+     */
+    protected function remainingPath(array $params): string {
+        if (!array_key_exists('rest', $params)) {
+            return '';
         }
-        $class = $this->dispatch;
-        if (!class_exists($class) || !is_a($class, Controller::class, true)) {
-            $this->lastError = 'RouteHandler: not a Controller: ' . $class;
-            $this->throwException($this->lastError, RouteException::ROUTE_EXP_ERROR);
-            return RouteException::ROUTE_EXP_ERROR;
+        $rest = (string) $params['rest'];
+        return $rest === '' ? '' : '/' . $rest;
+    }
+
+    /**
+     * @param RouteHandlerInterface|MiddlewareInterface|array|null $link
+     * @return list<RouteHandlerInterface|MiddlewareInterface>
+     */
+    protected function normalizeLink(RouteHandlerInterface|MiddlewareInterface|array|null $link): array {
+        if ($link === null) {
+            return [];
         }
-        return new $class($this->meow);
+        if (!is_array($link)) {
+            return [$link];
+        }
+        $out = [];
+        foreach ($link as $hop) {
+            if (!$hop instanceof RouteHandlerInterface && !$hop instanceof MiddlewareInterface) {
+                $this->lastError = 'RouteHandler: $link array element is not a RouteHandler or Middleware';
+                $this->throwException($this->lastError);
+                return [];
+            }
+            $out[] = $hop;
+        }
+        return $out;
+    }
+
+    protected function walkLink(string $relUrl): int|array {
+        foreach ($this->link as $hop) {
+            $result = $hop->handle($relUrl);
+            if (is_int($result) && $result === RouteException::ROUTE_EXP_SKIP) {
+                continue;
+            }
+            if (is_array($result)) {
+                $childInfo = $result['routeInfo'] ?? [];
+                if (!is_array($childInfo)) {
+                    $childInfo = [];
+                }
+                $result['routeInfo'] = array_merge([$this->routeInfo], $childInfo);
+                return $result;
+            }
+            if (is_int($result)) {
+                return $result;
+            }
+        }
+        return RouteException::ROUTE_EXP_SKIP;
     }
 
     protected function normalizePath(string $path): string {
@@ -121,25 +167,6 @@ abstract class RouteHandler implements RouteHandlerInterface {
             $out[] = strtoupper((string) $m);
         }
         return $out;
-    }
-
-    private function assertDispatch(): void {
-        if (is_int($this->dispatch)) {
-            if ($this->dispatch === RouteException::ROUTE_EXP_SKIP) {
-                $this->lastError = 'RouteHandler: dispatch cannot be ROUTE_EXP_SKIP';
-                $this->throwException($this->lastError);
-            }
-            return;
-        }
-        if ($this->dispatch === '') {
-            $this->lastError = 'RouteHandler: empty controller class';
-            $this->throwException($this->lastError);
-            return;
-        }
-        if (class_exists($this->dispatch) && !is_a($this->dispatch, Controller::class, true)) {
-            $this->lastError = 'RouteHandler: not a Controller: ' . $this->dispatch;
-            $this->throwException($this->lastError);
-        }
     }
 
     private function methodAllowed(): bool {

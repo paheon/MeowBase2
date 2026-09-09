@@ -13,7 +13,9 @@
 namespace Paheon\MeowBase2\Router\Handler;
 
 use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\Router\MiddlewareInterface;
 use Paheon\MeowBase2\Router\RouteHandler;
+use Paheon\MeowBase2\Router\RouteHandlerInterface;
 
 class PatternRouteHandler extends RouteHandler {
 
@@ -22,10 +24,10 @@ class PatternRouteHandler extends RouteHandler {
     public function __construct(
         MeowBase $meow,
         string $hookPath,
-        string|int $dispatch,
+        RouteHandlerInterface|MiddlewareInterface|array|null $link = null,
         string|array $methods = '*'
     ) {
-        parent::__construct($meow, $hookPath, $dispatch, $methods);
+        parent::__construct($meow, $hookPath, $link, $methods);
         $this->denyWrite = array_merge($this->denyWrite, ['compiled']);
         $this->compiled = $this->compile($this->hookPath);
     }
