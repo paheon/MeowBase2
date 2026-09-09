@@ -228,6 +228,7 @@ class Router {
                 }
             }
         } catch (\Exception $exp) {
+            $this->action = 'run';
             $this->expCode = $exp->getCode();
             $this->lastError = $exp->getMessage();
             $this->meow->triggerEvent('onRouteException', $this->meow, ['router' => $this]);
@@ -286,9 +287,10 @@ class Router {
             $this->lastError = 'Router: missing public action: ' . $class . '::' . $method;
             return null;
         }
+        $controller = new $class($this->meow);
         $this->setRouteInfo($info);
         $this->action = $method;
-        return new $class($this->meow);
+        return $controller;
     }
 
 }
