@@ -6,7 +6,7 @@
  * SysLog and Profiler, and (when webAccess is true) creates Request, Router, and
  * Response. CLI defaults webAccess to false. run() starts output buffering, fires
  * onBeforeRouting, resolves a Controller (route cache then Router::route()), then
- * fires onAfterRouting, runs controller->run(), and response->send() (with
+ * fires onAfterRouting, runs the named controller action, and response->send() (with
  * onBefore/After Controller and Response events when registered). Uses PropertyCtrl,
  * ErrorCtrl, and EventList. clearAllCache() drops MeowBase and Router cache tags.
  *

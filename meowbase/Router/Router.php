@@ -93,6 +93,7 @@ class Router {
             if (is_array($cacheData)) {
                 $modelClass = $cacheData['modelClass'] ?? null;
                 $this->routeInfo = $cacheData['routeInfo'] ?? [];
+                $this->action = $cacheData['action'] ?? 'run';
                 if (class_exists($modelClass)) {
 
                     // Create controller //
@@ -153,6 +154,7 @@ class Router {
         $data = [
             "modelClass" => $className,
             "routeInfo" => $this->routeInfo,
+            "action" => $this->action,
         ];
 
         // Prepare cache //
@@ -227,7 +229,7 @@ class Router {
                     break;
                 }
             }
-        } catch (\Exception $exp) {
+        } catch (\Throwable $exp) {
             $this->action = 'run';
             $this->expCode = $exp->getCode();
             $this->lastError = $exp->getMessage();
@@ -283,6 +285,10 @@ class Router {
             return null;
         }
         $ref = new \ReflectionClass($class);
+        if (!$ref->isInstantiable()) {
+            $this->lastError = 'Router: not a Controller: ' . $class;
+            return null;
+        }
         if (!$ref->hasMethod($method) || !$ref->getMethod($method)->isPublic() || $ref->getMethod($method)->isStatic()) {
             $this->lastError = 'Router: missing public action: ' . $class . '::' . $method;
             return null;

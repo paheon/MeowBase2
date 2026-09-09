@@ -30,6 +30,12 @@ final class RouterTestController extends Controller {
     }
 }
 
+abstract class RouterAbstractTestController extends Controller {
+    public function run(): Response {
+        return $this->meow->response;
+    }
+}
+
 final class RouterTest extends TestCase {
 
     /** @var array<string, mixed> */
@@ -149,6 +155,26 @@ final class RouterTest extends TestCase {
         $got = $meow->router->route();
         self::assertInstanceOf(Controller::class, $got);
         self::assertSame(RouteException::ROUTE_EXP_ERROR, $meow->router->expCode);
+    }
+
+    public function testNonInstantiableControllerIsError(): void {
+        $meow = $this->createMeow('/abstract-ctrl');
+        $bad = new class($meow) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+                return [
+                    'controller' => RouterAbstractTestController::class,
+                    'method' => 'run',
+                    'routeInfo' => [$this->routeInfo],
+                ];
+            }
+        };
+        $meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/abstract-ctrl', $bad));
+        $got = $meow->router->route();
+        self::assertInstanceOf(Controller::class, $got);
+        self::assertNotInstanceOf(RouterAbstractTestController::class, $got);
+        self::assertSame(RouteException::ROUTE_EXP_ERROR, $meow->router->expCode);
+        self::assertSame('run', $meow->router->action);
     }
 
     public function testLoadControllerFromCacheReturnsNullWhenDisabled(): void {

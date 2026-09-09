@@ -209,4 +209,57 @@ final class MeowBaseTest extends TestCase {
         self::assertInstanceOf(MeowBaseActionTestController::class, $meow->controller);
         self::assertTrue($meow->controller->sent);
     }
+
+    public function testRunNamedActionPersistsThroughCacheHit(): void {
+        $_SERVER['REQUEST_SCHEME'] = 'http';
+        $_SERVER['HTTP_HOST'] = 'localhost';
+        $_SERVER['SERVER_PORT'] = '80';
+        $_SERVER['REQUEST_URI'] = '/run-action-cache';
+        $_SERVER['QUERY_STRING'] = '';
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+        $container = new Container();
+        $meow = new MeowBase($container, $container->get(Config::class), [], true);
+        $meow->cache = $meow->container->get(Cache::class);
+        $meow->cache->delItem($meow->request->getURL());
+        self::assertTrue($meow->router->cacheEnable);
+
+        $meow->router->registerRouteHandler(
+            new ExactRouteHandler($meow, '/run-action-cache', $this->sendHtmlLeaf($meow), 'GET')
+        );
+
+        $nullResponse = static function (array $payload): void {
+            $ref = new ReflectionProperty($payload['caller'], 'response');
+            $ref->setAccessible(true);
+            $ref->setValue($payload['caller'], null);
+        };
+        $meow->registerEvent('onBeforeResponse', $nullResponse);
+
+        $level = ob_get_level();
+        ob_start();
+        $meow->run();
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+
+        self::assertTrue($meow->controller->sent);
+        self::assertSame('sendHTML', $meow->router->action);
+
+        $container2 = new Container();
+        $meow2 = new MeowBase($container2, $container2->get(Config::class), [], true);
+        $meow2->cache = $meow->cache;
+        self::assertTrue($meow2->router->cacheEnable);
+        $meow2->registerEvent('onBeforeResponse', $nullResponse);
+
+        ob_start();
+        $meow2->run();
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+
+        self::assertInstanceOf(MeowBaseActionTestController::class, $meow2->controller);
+        self::assertSame('sendHTML', $meow2->router->action);
+        self::assertTrue($meow2->controller->sent);
+    }
 }
