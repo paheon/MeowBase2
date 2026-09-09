@@ -20,12 +20,26 @@ use Paheon\MeowBase2\HTML\Request;
 use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
+use Paheon\MeowBase2\Router\Middleware;
 use Paheon\MeowBase2\Router\Router;
 use PHPUnit\Framework\TestCase;
 
 /** Controller for MeowBase::run() test — returns existing Response. */
 final class MeowBaseRunTestController extends Controller {
     public function run(): Response {
+        return $this->meow->response;
+    }
+}
+
+final class MeowBaseActionTestController extends Controller {
+    public bool $sent = false;
+
+    public function run(): Response {
+        return $this->meow->response;
+    }
+
+    public function sendHTML(): Response {
+        $this->sent = true;
         return $this->meow->response;
     }
 }
@@ -42,6 +56,32 @@ final class MeowBaseTest extends TestCase {
     protected function tearDown(): void {
         $_SERVER = $this->serverBackup;
         parent::tearDown();
+    }
+
+    private function runTestLeaf(MeowBase $meow): Middleware {
+        return new class($meow) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+                return [
+                    'controller' => MeowBaseRunTestController::class,
+                    'method' => 'run',
+                    'routeInfo' => [$this->routeInfo],
+                ];
+            }
+        };
+    }
+
+    private function sendHtmlLeaf(MeowBase $meow): Middleware {
+        return new class($meow) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+                return [
+                    'controller' => MeowBaseActionTestController::class,
+                    'method' => 'sendHTML',
+                    'routeInfo' => [$this->routeInfo],
+                ];
+            }
+        };
     }
 
     public function testHttpBootstrapDoesNotCircularDependOnRouter(): void {
@@ -72,7 +112,7 @@ final class MeowBaseTest extends TestCase {
         $meow->router->cacheEnable = false;
 
         $meow->router->registerRouteHandler(
-            new ExactRouteHandler($meow, '/run-ok', MeowBaseRunTestController::class, 'GET')
+            new ExactRouteHandler($meow, '/run-ok', $this->runTestLeaf($meow), 'GET')
         );
 
         $sawController = false;
@@ -115,7 +155,7 @@ final class MeowBaseTest extends TestCase {
         self::assertTrue($meow->router->cacheEnable);
 
         $meow->router->registerRouteHandler(
-            new ExactRouteHandler($meow, '/run-cache-null', MeowBaseRunTestController::class, 'GET')
+            new ExactRouteHandler($meow, '/run-cache-null', $this->runTestLeaf($meow), 'GET')
         );
 
         $meow->registerEvent('onBeforeResponse', static function (array $payload): void {
@@ -133,5 +173,40 @@ final class MeowBaseTest extends TestCase {
 
         self::assertInstanceOf(Cache::class, $meow->cache);
         self::assertInstanceOf(MeowBaseRunTestController::class, $meow->controller);
+    }
+
+    public function testRunCallsNamedActionNotRun(): void {
+        $_SERVER['REQUEST_SCHEME'] = 'http';
+        $_SERVER['HTTP_HOST'] = 'localhost';
+        $_SERVER['SERVER_PORT'] = '80';
+        $_SERVER['REQUEST_URI'] = '/run-action';
+        $_SERVER['QUERY_STRING'] = '';
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+        $container = new Container();
+        $meow = new MeowBase($container, $container->get(Config::class), [], true);
+        $meow->cache = $meow->container->get(Cache::class);
+        $meow->router->cacheEnable = false;
+
+        $meow->router->registerRouteHandler(
+            new ExactRouteHandler($meow, '/run-action', $this->sendHtmlLeaf($meow), 'GET')
+        );
+
+        $meow->registerEvent('onBeforeResponse', static function (array $payload): void {
+            $ref = new ReflectionProperty($payload['caller'], 'response');
+            $ref->setAccessible(true);
+            $ref->setValue($payload['caller'], null);
+        });
+
+        $level = ob_get_level();
+        ob_start();
+        $meow->run();
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+
+        self::assertInstanceOf(MeowBaseActionTestController::class, $meow->controller);
+        self::assertTrue($meow->controller->sent);
     }
 }

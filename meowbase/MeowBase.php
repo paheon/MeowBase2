@@ -154,7 +154,8 @@ class MeowBase {
             $this->profiler->record("onBeforeController event completed", "MeowRun");
         }
         if ($this->controller) {
-            $this->response = $this->controller->run();
+            $action = $this->router->action ?? 'run';
+            $this->response = $this->controller->$action();
             $this->profiler->record("Run controller completed", "MeowRun");
         }
         if ($this->hasEvent("onAfterController")) {
