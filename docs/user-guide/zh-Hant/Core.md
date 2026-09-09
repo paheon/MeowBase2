@@ -10,7 +10,7 @@ Core 群組構成了 MeowBase2 框架的基礎。它的設計輕量、模組化�
 
 - **Container**：基於 PHP-DI，負責管理服務的實例化。它支援共享實例 (Singletons) 和瞬態綁定 (Transient bindings，每次都建立新實例)。它會自動為核心組件註冊預設的工廠 (Factories)。
 - **Config**：掃描 `meowbase-data/config/` 目錄，合併所有 PHP 設定檔，並將結果快取以提供快速存取。它提供基於路徑、類似點表示法 (使用斜線) 的方式來存取設定值。
-- **MeowBase**：應用程式的主要進入點。實例化時，它會初始化 `Config`，設定 `SysLog` 和 `Profiler`，並在非 CLI 環境中準備 HTTP 請求/回應生命週期物件 (`Request`, `Router`, `Response`)。呼叫 `run()` 會將請求路由到 `Controller`，然後執行 `controller->run()` 與 `response->send()`。
+- **MeowBase**：應用程式的主要進入點。實例化時，它會初始化 `Config`，設定 `SysLog` 和 `Profiler`，並在非 CLI 環境中準備 HTTP 請求/回應生命週期物件 (`Request`, `Router`, `Response`)。呼叫 `run()` 會將請求路由到 `Controller`，然後執行 `$controller->{$router->action}()` 與 `response->send()`。
 
 您通常會在應用程式的啟動階段 (Bootstrap phase，通常在 `index.php` 或 CLI 腳本中) 與這些類別互動，以及在應用程式中需要存取設定值或核心服務時使用它們。
 
@@ -27,7 +27,7 @@ MeowBase::run()
    OR Router::route() + saveControllerToCache()
 4. triggerEvent("onAfterRouting")
 5. triggerEvent("onBeforeController")
-   $this->response = $this->controller->run();
+   $this->response = $this->controller->{$this->router->action}();
 6. triggerEvent("onAfterController")
 7. triggerEvent("onBeforeResponse")
    $this->response->send();
@@ -41,7 +41,7 @@ MeowBase::run()
 | 路由前 | 事件 `onBeforeRouting` | 應用程式掛鉤（驗證、語系等） |
 | 解析控制器 | `Router` | 快取命中，或 `route()` 後 `saveControllerToCache()` → `$meow->controller` |
 | 路由後 | 事件 `onAfterRouting` | 路由完成後掛鉤 |
-| 執行控制器 | `MeowBase::run()` | 呼叫 `$meow->controller->run()`（事件 `onBeforeController`／`onAfterController`） |
+| 執行控制器 | `MeowBase::run()` | 呼叫 `$controller->{$router->action}()`（事件 `onBeforeController`／`onAfterController`） |
 | 送出回應 | `MeowBase::run()` | 呼叫 `$meow->response->send()`（事件 `onBeforeResponse`／`onAfterResponse`） |
 | 沖洗 | `MeowBase::run()` | 結束／沖洗輸出緩衝 |
 
@@ -53,7 +53,7 @@ MeowBase::run()
 2. **取得 Config**：從容器取得 `Config`（或讓 `MeowBase` 解析）。
 3. **實例化 MeowBase**：`new MeowBase($container, $config)` 或 `$container->get(MeowBase::class)`。CLI 腳本若要略過 Request/Router/Response，傳入 `webAccess: false`。
 4. **註冊 MeowBase**（若手動建構）：`$container->set(MeowBase::class, $meow)`，方便其他服務解析。
-5. **註冊路由處理器**：優先使用 Exact／Pattern／Prefix，或自訂 `RouteHandler`（傳入 `$dispatch` 並實作 `match()`）。
+5. **註冊路由處理器**：優先使用 Exact／Pattern／Prefix，並搭配回傳 `{controller, method, routeInfo}` 的葉節點 `Middleware`，或自訂 `RouteHandler`（實作 `match()`）。
 6. **執行應用程式**（Web）：呼叫 `$meow->run()` 啟動請求生命週期。
 
 `getConfigByName()` 的區段鍵名**沒有前導斜線** — 例如 `'Queue'`、`'Cache'`、`'MeowBase'`。
@@ -74,7 +74,8 @@ use Paheon\MeowBase2\Cache\Cache;
 use Paheon\MeowBase2\Cache\CacheFactory;
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\HTML\Response;
-use Paheon\MeowBase2\Router\RouteHandler;
+use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
+use Paheon\MeowBase2\Router\Middleware;
 
 $container = new Container();
 $config = $container->get(Config::class);
@@ -90,14 +91,17 @@ final class HomeController extends Controller {
     }
 }
 
-final class HomeRouteHandler extends RouteHandler {
-    public function match(string $path): ?array {
-        return $path === $this->hookPath ? [] : null;
+$leaf = new class($meow) extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+        return [
+            'controller' => HomeController::class,
+            'method' => 'run',
+            'routeInfo' => [$this->routeInfo],
+        ];
     }
-}
-
-$meow->router->registerRouteHandler(new HomeRouteHandler($meow, '/', HomeController::class));
-// 或：new ExactRouteHandler($meow, '/', HomeController::class)
+};
+$meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/', $leaf));
 
 $meow->run();
 ```
@@ -182,7 +186,7 @@ if ($ok) {
 | :--- | :--- |
 | `__construct(Container $container, Config $config, array $localConfig = [], ?bool $webAccess = null)` | 初始化框架、設定、效能分析器、日誌記錄器和 Web 物件。 |
 | `clearAllCache(): ?bool` | 清除所有標記為 `MEOWBASE` 和 `ROUTER` 的快取。 |
-| `run(): void` | 執行應用程式的路由、控制器和回應生命週期。 |
+| `run(): void` | 執行應用程式的路由，然後 `$controller->{$router->action}()`，再進入回應生命週期。 |
 | `$devMode` (bool) | 開發模式標記 (透過魔術 Getter 存取)。 |
 | `$webAccess` (bool) | Web 存取標記 (透過魔術 Getter 存取)。 |
 | `$container` (Container) | DI 容器實例 (透過魔術 Getter 存取)。 |

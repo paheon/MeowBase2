@@ -10,7 +10,7 @@ The Core group forms the foundation of the MeowBase2 framework. It is designed t
 
 - **Container**: Powered by PHP-DI, it manages the instantiation of services. It supports both shared instances (singletons) and transient bindings (new instance every time). It automatically registers default factories for core components.
 - **Config**: Scans the `meowbase-data/config/` directory, merges all PHP configuration files, and caches the result for fast access. It provides path-based dot-notation-like access (using slashes) to configuration values.
-- **MeowBase**: The main application entry point. When instantiated, it initializes the `Config`, sets up the `SysLog` and `Profiler`, and (in non-CLI environments) prepares the HTTP request/response lifecycle objects (`Request`, `Router`, `Response`). Calling `run()` executes routing to a `Controller`, then `controller->run()` and `response->send()`.
+- **MeowBase**: The main application entry point. When instantiated, it initializes the `Config`, sets up the `SysLog` and `Profiler`, and (in non-CLI environments) prepares the HTTP request/response lifecycle objects (`Request`, `Router`, `Response`). Calling `run()` executes routing to a `Controller`, then `$controller->{$router->action}()` and `response->send()`.
 
 You will interact with these classes during the bootstrap phase of your application (usually in `index.php` or a CLI script) and when you need to access configuration values or core services throughout your app.
 
@@ -27,7 +27,7 @@ MeowBase::run()
    OR Router::route() + saveControllerToCache()
 4. triggerEvent("onAfterRouting")
 5. triggerEvent("onBeforeController")
-   $this->response = $this->controller->run();
+   $this->response = $this->controller->{$this->router->action}();
 6. triggerEvent("onAfterController")
 7. triggerEvent("onBeforeResponse")
    $this->response->send();
@@ -41,7 +41,7 @@ MeowBase::run()
 | Before route | Event `onBeforeRouting` | App hooks (auth, locale, …) before routing |
 | Resolve controller | `Router` | Cache hit, or `route()` then `saveControllerToCache()` → `$meow->controller` |
 | After route | Event `onAfterRouting` | Post-routing hooks |
-| Run controller | `MeowBase::run()` | Calls `$meow->controller->run()` (events `onBeforeController` / `onAfterController`) |
+| Run controller | `MeowBase::run()` | Calls `$controller->{$router->action}()` (events `onBeforeController` / `onAfterController`) |
 | Send response | `MeowBase::run()` | Calls `$meow->response->send()` (events `onBeforeResponse` / `onAfterResponse`) |
 | Flush | `MeowBase::run()` | End/flush the output buffer |
 
@@ -53,7 +53,7 @@ MeowBase::run()
 2. **Retrieve Config**: Get the `Config` instance from the container (or let `MeowBase` resolve it).
 3. **Instantiate MeowBase**: `new MeowBase($container, $config)` or `$container->get(MeowBase::class)`. Pass `webAccess: false` for CLI scripts that should skip Request/Router/Response.
 4. **Register MeowBase** (if constructed manually): `$container->set(MeowBase::class, $meow)` so other services can resolve it.
-5. **Register route handlers**: Prefer Exact / Pattern / Prefix, or a custom `RouteHandler` that passes `$dispatch` and implements `match()`.
+5. **Register route handlers**: Prefer Exact / Pattern / Prefix with a leaf `Middleware` that returns `{controller, method, routeInfo}`, or a custom `RouteHandler` that implements `match()`.
 6. **Run the Application** (web): Call `$meow->run()` to start the request lifecycle.
 
 Config section keys for `getConfigByName()` have **no leading slash** — e.g. `'Queue'`, `'Cache'`, `'MeowBase'`.
@@ -74,7 +74,8 @@ use Paheon\MeowBase2\Cache\Cache;
 use Paheon\MeowBase2\Cache\CacheFactory;
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\HTML\Response;
-use Paheon\MeowBase2\Router\RouteHandler;
+use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
+use Paheon\MeowBase2\Router\Middleware;
 
 $container = new Container();
 $config = $container->get(Config::class);
@@ -90,14 +91,17 @@ final class HomeController extends Controller {
     }
 }
 
-final class HomeRouteHandler extends RouteHandler {
-    public function match(string $path): ?array {
-        return $path === $this->hookPath ? [] : null;
+$leaf = new class($meow) extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+        return [
+            'controller' => HomeController::class,
+            'method' => 'run',
+            'routeInfo' => [$this->routeInfo],
+        ];
     }
-}
-
-$meow->router->registerRouteHandler(new HomeRouteHandler($meow, '/', HomeController::class));
-// Or: new ExactRouteHandler($meow, '/', HomeController::class)
+};
+$meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/', $leaf));
 
 $meow->run();
 ```
@@ -182,7 +186,7 @@ if ($ok) {
 | :--- | :--- |
 | `__construct(Container $container, Config $config, array $localConfig = [], ?bool $webAccess = null)` | Initializes the framework, config, profiler, logger, and web objects. |
 | `clearAllCache(): ?bool` | Clears all cache tagged with `MEOWBASE` and `ROUTER`. |
-| `run(): void` | Executes the application routing, controller, and response lifecycle. |
+| `run(): void` | Executes the application routing, then `$controller->{$router->action}()`, then the response lifecycle. |
 | `$devMode` (bool) | Development mode flag (accessible via magic getter). |
 | `$webAccess` (bool) | Web access flag (accessible via magic getter). |
 | `$container` (Container) | The DI container instance (accessible via magic getter). |

@@ -52,6 +52,7 @@ use Paheon\MeowBase2\ProcessPool\ProcessPool;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Handler\PatternRouteHandler;
 use Paheon\MeowBase2\Router\Handler\PrefixRouteHandler;
+use Paheon\MeowBase2\Router\Middleware;
 use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\Router\RouteHandler;
 use Paheon\MeowBase2\Router\Router;
@@ -212,10 +213,40 @@ final class EventListDemoSubject {
     use EventList;
 }
 
+/** Demo Controller used by Test 23 — leaf Middleware returns this class. */
+final class DemoEcho extends Controller {
+}
+
+/** Leaf hop: returns DemoEcho + run. Used as $link on Exact / Pattern / Prefix. */
+final class DemoEchoLeaf extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+        return [
+            'controller' => DemoEcho::class,
+            'method' => 'run',
+            'routeInfo' => [$this->routeInfo],
+        ];
+    }
+}
+
+/** Terminal leaf: handle() returns ROUTE_EXP_REDIRECT. */
+final class DemoRedirectLeaf extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        return RouteException::ROUTE_EXP_REDIRECT;
+    }
+}
+
+/** Terminal leaf: handle() returns ROUTE_EXP_NOT_FOUND. */
+final class DemoNotFoundLeaf extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        return RouteException::ROUTE_EXP_NOT_FOUND;
+    }
+}
+
 /** Demo RouteHandler used by Test 23 — custom subclass: implement match() only. */
 final class DemoEchoRouteHandler extends RouteHandler {
     public function __construct(MeowBase $meow) {
-        parent::__construct($meow, '/', Controller::class);
+        parent::__construct($meow, '/', new DemoEchoLeaf($meow));
     }
 
     public function match(string $path): ?array {
@@ -5930,8 +5961,8 @@ guideSection(
     'Web',
     'router',
     'Router',
-    'Exact / Pattern / Prefix handlers, ROUTE_EXP_SKIP, first Controller wins.',
-    'Router walks registered handlers. Path matching uses request getPath(). First Controller wins; ROUTE_EXP_SKIP continues; any other int is terminal; RouteException supplies 404.',
+    'Exact / Pattern / Prefix handlers, leaf Middleware, ROUTE_EXP_SKIP.',
+    'Router walks registered hops. handle() returns SKIP / other int / success array. Router instantiates Controller; first non-SKIP wins; RouteException supplies 404.',
     static function () use ($meow): void {
     subtestRun('23.1 Construct Router with cache config', static function () use ($meow): void {
         if ($meow->router === null) {
@@ -5953,35 +5984,34 @@ guideSection(
             return;
         }
         code(
-            '$h = new ExactRouteHandler($meow, "/login", Controller::class, "GET");' . "\n"
+            '$h = new ExactRouteHandler($meow, "/login", null, "GET");' . "\n"
             . '$h->match("/login");      // []' . "\n"
             . '$h->match("/login/1");    // null' . "\n\n"
             . '$demo = demoCreateRoutedMeow("/login", "GET");' . "\n"
             . '$demo->router->registerRouteHandler(' . "\n"
-            . '    new ExactRouteHandler($demo, "/login", Controller::class, "GET")' . "\n"
+            . '    new ExactRouteHandler($demo, "/login", new DemoEchoLeaf($demo), "GET")' . "\n"
             . ');' . "\n"
             . '$controller = $demo->router->route();'
         );
-        $h = new ExactRouteHandler($meow, '/login', Controller::class, 'GET');
+        $h = new ExactRouteHandler($meow, '/login', null, 'GET');
         demoVar('match(/login)', $h->match('/login'));
         demoVar('match(/login/1)', $h->match('/login/1'));
         check($h->match('/login') === [], 'Exact hit returns empty params');
         check($h->match('/login/1') === null, 'Exact miss returns null');
-        check($h->sitemap() === ['/login' => Controller::class], 'sitemap() is hookPath => dispatch');
 
         $demo = demoCreateRoutedMeow('/login', 'GET');
         $serial = $demo->router->registerRouteHandler(
-            new ExactRouteHandler($demo, '/login', Controller::class, 'GET')
+            new ExactRouteHandler($demo, '/login', new DemoEchoLeaf($demo), 'GET')
         );
         $controller = $demo->router->route();
         demoVar('handler serial', $serial);
         demoVar('controller class', $controller::class);
-        demoVar('routeInfo method', $demo->router->routeInfo['method'] ?? null);
+        demoVar('routeInfo httpMethod', $demo->router->routeInfo[0]['httpMethod'] ?? null);
         check($serial === 0, 'first handler serial is 0');
-        check($controller instanceof Controller, 'Exact route() returns Controller');
+        check($controller instanceof DemoEcho, 'Exact route() returns DemoEcho');
         check($demo->controller === $controller, 'MeowBase::$controller set by Router');
         check($demo->model === null, 'Router does not assign $meow->model');
-        check(($demo->router->routeInfo['hookPath'] ?? null) === '/login', 'routeInfo hookPath /login');
+        check(($demo->router->routeInfo[0]['hookPath'] ?? null) === '/login', 'routeInfo hop 0 hookPath /login');
     });
 
     subtestRun('23.3 PatternRouteHandler — {id}, {id:\\d+}, {path:.*}', static function () use ($meow): void {
@@ -5990,16 +6020,16 @@ guideSection(
             return;
         }
         code(
-            '$id = new PatternRouteHandler($meow, "/users/{id}", Controller::class);' . "\n"
+            '$id = new PatternRouteHandler($meow, "/users/{id}");' . "\n"
             . '$id->match("/users/abc");     // ["id" => "abc"]' . "\n"
-            . '$digits = new PatternRouteHandler($meow, "/users/{id:\\d+}", Controller::class);' . "\n"
+            . '$digits = new PatternRouteHandler($meow, "/users/{id:\\d+}");' . "\n"
             . '$digits->match("/users/12");  // ["id" => "12"]' . "\n"
-            . '$file = new PatternRouteHandler($meow, "/files/{path:.*}", Controller::class);' . "\n"
+            . '$file = new PatternRouteHandler($meow, "/files/{path:.*}");' . "\n"
             . '$file->match("/files/a/b.txt");'
         );
-        $id = new PatternRouteHandler($meow, '/users/{id}', Controller::class);
-        $digits = new PatternRouteHandler($meow, '/users/{id:\d+}', Controller::class);
-        $file = new PatternRouteHandler($meow, '/files/{path:.*}', Controller::class);
+        $id = new PatternRouteHandler($meow, '/users/{id}');
+        $digits = new PatternRouteHandler($meow, '/users/{id:\d+}');
+        $file = new PatternRouteHandler($meow, '/files/{path:.*}');
         demoVar('{id} /users/abc', $id->match('/users/abc'));
         demoVar('{id} /users/a/b', $id->match('/users/a/b'));
         demoVar('{id:\\d+} /users/12', $digits->match('/users/12'));
@@ -6013,12 +6043,12 @@ guideSection(
 
         $demo = demoCreateRoutedMeow('/files/a/b', 'GET');
         $demo->router->registerRouteHandler(
-            new PatternRouteHandler($demo, '/files/{path:.*}', Controller::class)
+            new PatternRouteHandler($demo, '/files/{path:.*}', new DemoEchoLeaf($demo))
         );
         $got = $demo->router->route();
-        demoVar('routed params', $demo->router->routeInfo['params'] ?? null);
-        check($got instanceof Controller, 'Pattern route() returns Controller');
-        check(($demo->router->routeInfo['params'] ?? null) === ['path' => 'a/b'], 'routeInfo params from named capture');
+        demoVar('routed params', $demo->router->routeInfo[0]['params'] ?? null);
+        check($got instanceof DemoEcho, 'Pattern route() returns DemoEcho');
+        check(($demo->router->routeInfo[0]['params'] ?? null) === ['path' => 'a/b'], 'routeInfo params from named capture');
     });
 
     subtestRun('23.4 PrefixRouteHandler — /api vs /apiv2', static function () use ($meow): void {
@@ -6027,12 +6057,12 @@ guideSection(
             return;
         }
         code(
-            '$h = new PrefixRouteHandler($meow, "/api", Controller::class);' . "\n"
+            '$h = new PrefixRouteHandler($meow, "/api");' . "\n"
             . '$h->match("/api");          // ["rest" => ""]' . "\n"
             . '$h->match("/api/v1");       // ["rest" => "v1"]' . "\n"
             . '$h->match("/apiv2");        // null'
         );
-        $h = new PrefixRouteHandler($meow, '/api', Controller::class);
+        $h = new PrefixRouteHandler($meow, '/api');
         demoVar('match(/api)', $h->match('/api'));
         demoVar('match(/api/v1)', $h->match('/api/v1'));
         demoVar('match(/api/v1/users)', $h->match('/api/v1/users'));
@@ -6042,7 +6072,7 @@ guideSection(
         check($h->match('/api/v1/users') === ['rest' => 'v1/users'], 'Prefix nested rest');
         check($h->match('/apiv2') === null, 'Prefix /api does not swallow /apiv2');
 
-        $root = new PrefixRouteHandler($meow, '/', Controller::class);
+        $root = new PrefixRouteHandler($meow, '/');
         check($root->match('/') === ['rest' => ''], 'Prefix / matches root');
         check($root->match('/users/1') === ['rest' => 'users/1'], 'Prefix / is catch-all');
     });
@@ -6051,22 +6081,22 @@ guideSection(
         code(
             '$demo = demoCreateRoutedMeow("/users", "POST");' . "\n"
             . '$r = $demo->router;' . "\n"
-            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/users", Controller::class, "GET"));' . "\n"
-            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/users", Controller::class, "POST"));' . "\n"
+            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/users", new DemoEchoLeaf($demo), "GET"));' . "\n"
+            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/users", new DemoEchoLeaf($demo), "POST"));' . "\n"
             . '$controller = $r->route();  // GET handler SKIP, POST handler wins'
         );
         $demo = demoCreateRoutedMeow('/users', 'POST');
         $r = $demo->router;
-        $r->registerRouteHandler(new ExactRouteHandler($demo, '/users', Controller::class, 'GET'));
-        $r->registerRouteHandler(new ExactRouteHandler($demo, '/users', Controller::class, 'POST'));
+        $r->registerRouteHandler(new ExactRouteHandler($demo, '/users', new DemoEchoLeaf($demo), 'GET'));
+        $r->registerRouteHandler(new ExactRouteHandler($demo, '/users', new DemoEchoLeaf($demo), 'POST'));
         $got = $r->route();
-        demoVar('routeInfo method', $r->routeInfo['method'] ?? null);
-        check($got instanceof Controller, 'later POST Exact wins after GET SKIP');
-        check(($r->routeInfo['method'] ?? null) === 'POST', 'winning handler recorded POST');
+        demoVar('routeInfo httpMethod', $r->routeInfo[0]['httpMethod'] ?? null);
+        check($got instanceof DemoEcho, 'later POST Exact wins after GET SKIP');
+        check(($r->routeInfo[0]['httpMethod'] ?? null) === 'POST', 'winning handler recorded POST');
 
         $head = demoCreateRoutedMeow('/login', 'HEAD');
-        $headHandler = new ExactRouteHandler($head, '/login', Controller::class, 'GET');
-        $skip = $headHandler->handleRoute();
+        $headHandler = new ExactRouteHandler($head, '/login', null, 'GET');
+        $skip = $headHandler->handle();
         demoVar('GET handler on HEAD', $skip);
         check($skip === RouteException::ROUTE_EXP_SKIP, 'HEAD is not implied by GET (ROUTE_EXP_SKIP)');
     });
@@ -6078,22 +6108,22 @@ guideSection(
             . '}' . "\n"
             . '$demo = demoCreateRoutedMeow("/files/a/b");' . "\n"
             . '$r = $demo->router;' . "\n"
-            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/login", Controller::class));' . "\n"
-            . '$r->registerRouteHandler(new PatternRouteHandler($demo, "/files/{path:.*}", Controller::class));' . "\n"
-            . '$r->registerRouteHandler(new PrefixRouteHandler($demo, "/", RouteException::ROUTE_EXP_NOT_FOUND));' . "\n"
+            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/login", new DemoEchoLeaf($demo)));' . "\n"
+            . '$r->registerRouteHandler(new PatternRouteHandler($demo, "/files/{path:.*}", new DemoEchoLeaf($demo)));' . "\n"
+            . '$r->registerRouteHandler(new PrefixRouteHandler($demo, "/", new DemoNotFoundLeaf($demo)));' . "\n"
             . '$controller = $r->route();'
         );
         $demo = demoCreateRoutedMeow('/files/a/b');
         $r = $demo->router;
-        $r->registerRouteHandler(new ExactRouteHandler($demo, '/login', Controller::class));
-        $r->registerRouteHandler(new PatternRouteHandler($demo, '/files/{path:.*}', Controller::class));
-        $r->registerRouteHandler(new PrefixRouteHandler($demo, '/', RouteException::ROUTE_EXP_NOT_FOUND));
+        $r->registerRouteHandler(new ExactRouteHandler($demo, '/login', new DemoEchoLeaf($demo)));
+        $r->registerRouteHandler(new PatternRouteHandler($demo, '/files/{path:.*}', new DemoEchoLeaf($demo)));
+        $r->registerRouteHandler(new PrefixRouteHandler($demo, '/', new DemoNotFoundLeaf($demo)));
         $got = $r->route();
-        demoVar('winner params', $r->routeInfo['params'] ?? null);
-        demoVar('winner handler', $r->routeInfo['handler'] ?? null);
-        check($got instanceof Controller, 'Pattern wins over later Prefix');
-        check(($r->routeInfo['params'] ?? null) === ['path' => 'a/b'], 'chain captures path a/b');
-        check(str_contains((string) ($r->routeInfo['handler'] ?? ''), 'PatternRouteHandler'), 'winner is PatternRouteHandler');
+        demoVar('winner params', $r->routeInfo[0]['params'] ?? null);
+        demoVar('winner handler', $r->routeInfo[0]['handler'] ?? null);
+        check($got instanceof DemoEcho, 'Pattern wins over later Prefix');
+        check(($r->routeInfo[0]['params'] ?? null) === ['path' => 'a/b'], 'chain captures path a/b');
+        check(str_contains((string) ($r->routeInfo[0]['handler'] ?? ''), 'PatternRouteHandler'), 'winner is PatternRouteHandler');
 
         $echoDemo = demoCreateRoutedMeow('/anything');
         $echoSerial = $echoDemo->router->registerRouteHandler(new DemoEchoRouteHandler($echoDemo));
@@ -6138,9 +6168,9 @@ guideSection(
             . '$empty->route();  // RouteException::ROUTE_EXP_NOT_FOUND' . "\n\n"
             . '$demo = demoCreateRoutedMeow("/old-blog");' . "\n"
             . '$demo->router->registerRouteHandler(' . "\n"
-            . '    new ExactRouteHandler($demo, "/old-blog", RouteException::ROUTE_EXP_REDIRECT)' . "\n"
+            . '    new ExactRouteHandler($demo, "/old-blog", new DemoRedirectLeaf($demo))' . "\n"
             . ');' . "\n"
-            . '$demo->router->registerRouteHandler(new PrefixRouteHandler($demo, "/", Controller::class));' . "\n"
+            . '$demo->router->registerRouteHandler(new PrefixRouteHandler($demo, "/", new DemoEchoLeaf($demo)));' . "\n"
             . '$demo->router->route();  // REDIRECT is terminal; Prefix is not reached'
         );
         $empty = new Router($meow, ['cacheEnable' => false]);
@@ -6150,9 +6180,9 @@ guideSection(
 
         $demo = demoCreateRoutedMeow('/old-blog');
         $demo->router->registerRouteHandler(
-            new ExactRouteHandler($demo, '/old-blog', RouteException::ROUTE_EXP_REDIRECT)
+            new ExactRouteHandler($demo, '/old-blog', new DemoRedirectLeaf($demo))
         );
-        $demo->router->registerRouteHandler(new PrefixRouteHandler($demo, '/', Controller::class));
+        $demo->router->registerRouteHandler(new PrefixRouteHandler($demo, '/', new DemoEchoLeaf($demo)));
         $got = $demo->router->route();
         demoVar('expCode after REDIRECT', $demo->router->expCode);
         check($got instanceof Controller, 'non-SKIP int still yields a fallback Controller');
