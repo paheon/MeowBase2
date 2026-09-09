@@ -2,7 +2,7 @@
 
 ## Goal
 
-Change routing so a hop **matches** (RouteHandler) or **filters** (Middleware), then either forwards the **remaining path** to `$link` or returns `int` / a result array. Neither RouteHandler nor Middleware instantiates a `Controller`. Router builds the Controller from `controller` (class name); MeowBase calls `method`. Each successful hop **appends** its own entry onto the returned `routeInfo` list.
+Change routing so a hop **matches** (RouteHandler) or **filters** (Middleware), then either forwards the **remaining path** to `$link` or returns `int` / a result array. Neither RouteHandler nor Middleware instantiates a `Controller`. Router builds the Controller from `controller` (class name); MeowBase calls `method`. Each hop has its own `$this->routeInfo`. A successful return’s `routeInfo` list **includes `$this->routeInfo`** (this hop) then the child’s `routeInfo`.
 
 ## Locked decisions
 
@@ -20,13 +20,14 @@ Change routing so a hop **matches** (RouteHandler) or **filters** (Middleware), 
 [
     'controller' => ProdController::class,  // class-string, not an instance
     'method'     => 'sendHTML',
-    'routeInfo'  => [ /* hop entries, outermost first */ ],
+    'routeInfo'  => [ /* $this->routeInfo, then child hops’ $this->routeInfo */ ],
 ]
 ```
 
 - `int` remains `ROUTE_EXP_*` (`SKIP` continues; any other int is terminal).
 - Missing/non-public action → `ROUTE_EXP_ERROR`. Empty/omitted `method` → `"run"`.
 - Remainder is a **string** `$relUrl`.
+- Each hop has `$this->routeInfo`. Returned `'routeInfo'` **includes `$this->routeInfo`**: `array_merge([$this->routeInfo], $child['routeInfo'])`.
 - No built-in `DispatchMiddleware`. An app Middleware `handle()` returns the success array (or an int).
 
 ## `$link` as one hop or a list
@@ -46,7 +47,7 @@ Each element of an array `$link` must be `RouteHandlerInterface` or `MiddlewareI
 
 - `ROUTE_EXP_SKIP` → try the following sibling.
 - other `int` → return it immediately (terminal).
-- success `array` → prepend **this** hop’s `routeInfo` entry and return.
+- success `array` → prepend **`$this->routeInfo`** onto `$result['routeInfo']` and return.
 
 If every sibling SKIP (or there are no next hops): return `ROUTE_EXP_SKIP`.
 
@@ -69,11 +70,14 @@ RouteHandler::handle($relUrl)
   path = ($relUrl === "") ? request getPath() : $relUrl
   path = normalizePath(path)
   match miss or HTTP method miss → SKIP
-  hit → nextRel = remaining path
-  return firstNonSkip(next hops, nextRel), prepending this hop’s routeInfo entry on success
+  hit → write $this->routeInfo; nextRel = remaining path
+  return firstNonSkip(next hops, nextRel);
+    on success array: routeInfo = array_merge([$this->routeInfo], $result['routeInfo'])
 
 Middleware::handle($relUrl)
-  default: firstNonSkip(next hops, same $relUrl)
+  write $this->routeInfo when this hop contributes
+  default: firstNonSkip(next hops, same $relUrl);
+    on success: routeInfo = array_merge([$this->routeInfo], $result['routeInfo'])
   subclass may return success array / int instead of forwarding
 ```
 
@@ -84,17 +88,17 @@ Prefix /en
   $link = Prefix /sales
     $link = Exact /prod
       $link = App Middleware
-        returns [
+        sets $this->routeInfo; returns [
           'controller' => ProdController::class,
           'method' => 'sendHTML',
-          'routeInfo' => [ {Middleware} ],
+          'routeInfo' => [ $this->routeInfo ],
         ]
-      prepend Exact → routeInfo [ Exact, Middleware ]
-    prepend Prefix /sales
-  prepend Prefix /en
+      Exact: array_merge([$this->routeInfo], child)
+    Prefix /sales: array_merge([$this->routeInfo], child)
+  Prefix /en: array_merge([$this->routeInfo], child)
 ```
 
-Returned `routeInfo` (outermost first):
+Returned `routeInfo` is `[ $prefixEn->routeInfo, $prefixSales->routeInfo, $exact->routeInfo, $mw->routeInfo ]` (outermost first). Each element **is that hop’s `$this->routeInfo`**:
 
 ```php
 [
@@ -148,11 +152,13 @@ public function __construct(
 )
 ```
 
-- Deny-write: `meow`, `link` (store the normalized **list**).
+- Deny-write: `meow`, `link` (normalized **list**), `routeInfo`.
 - `useException = true`.
-- Default `handle()`: first non-SKIP among `$this->link` with the same `$relUrl`; if none, `ROUTE_EXP_SKIP`.
-- On success array from a child, prepend a Middleware entry `{ handler: get_class($this), relUrl: $relUrl }` then return.
-- Subclasses override `handle()` to return a success array, a non-SKIP int, or to check then call a helper that walks `$this->link`.
+- `protected array $routeInfo = []`. On a successful contribution, set `$this->routeInfo` to this hop’s entry (`handler`, `relUrl`, …).
+- Default `handle()`: first non-SKIP among `$this->link` with the same `$relUrl`; if none, `ROUTE_EXP_SKIP` (do not put this hop in the returned list).
+- On success array from a child: `$result['routeInfo'] = array_merge([$this->routeInfo], $result['routeInfo']); return $result;`
+- Leaf subclass that returns a success array without forwarding: `'routeInfo' => [$this->routeInfo]` (after writing `$this->routeInfo`).
+- Subclasses may override `handle()` to return a success array, a non-SKIP int, or to check then walk `$this->link`.
 
 No HTTP `$methods` on Middleware.
 
@@ -168,16 +174,19 @@ public function __construct(
 ```
 
 - No `$dispatch`.
+- Deny-write includes `routeInfo`. `protected array $routeInfo = []`.
+- On **hit**, set `$this->routeInfo` to this hop’s entry before walking `$link`.
 - Empty `$methods` list still throws.
 - `$methods` last: `new ExactRouteHandler($meow, '/login')`; with methods and no link: `new ExactRouteHandler($meow, '/login', null, 'GET')`.
 - Keep `normalizePath`, HTTP method check; `HEAD` is **not** implied by `GET`.
 - Path source: `$this->meow->request->getPath()` only when `$relUrl === ""`. Never `getURL()`.
+- On success from a child: `$result['routeInfo'] = array_merge([$this->routeInfo], $result['routeInfo']); return $result;`
 
 `PatternRouteHandler` constructor uses the same arity/order, forwards `$link` / `$methods`, then compiles.
 
 Exact / Pattern / Prefix `match()` is unchanged (Prefix `rest` has no leading slash).
 
-Do **not** call `setRouteInfo` from `handle()`. Only Router writes `$router->routeInfo` from a successful result.
+Hops write **`$this->routeInfo`**, not `$meow->router->routeInfo`. Only Router copies the returned list onto `$router->routeInfo` from a successful result.
 
 ## Remainder `$relUrl`
 
@@ -214,7 +223,9 @@ Required keys: `controller`, `method`, `routeInfo`.
 
 - `controller`: string class name of a `Controller` subclass (not an object).
 - `method`: string action name. `""` → `"run"`.
-- `routeInfo`: list of hop entries, **outermost first**. Each RouteHandler entry includes at least `handler`, `hookPath`, HTTP `httpMethod` (request verb; do not name this `method` — that key is the controller action on the **result**), `params`, `relUrl`, `nextRelUrl`. Each Middleware entry includes at least `handler`, `relUrl`.
+- `routeInfo`: list of hop entries, **outermost first**. Each element **is that hop’s `$this->routeInfo`** (do not build a parallel structure). Assemble with `array_merge([$this->routeInfo], $child['routeInfo'])`. A leaf uses `[$this->routeInfo]`.
+
+RouteHandler `$this->routeInfo` includes at least `handler`, `hookPath`, HTTP `httpMethod` (request verb; do not name this `method` — that key is the controller action on the **result**), `params`, `relUrl`, `nextRelUrl`. Middleware `$this->routeInfo` includes at least `handler`, `relUrl`.
 
 Invalid success array (missing keys, `controller` not a Controller class, `routeInfo` not a list) → treat as `ROUTE_EXP_ERROR` at Router.
 
@@ -261,7 +272,7 @@ Exception fallback controllers → `run()`. `Controller::run()` stays the defaul
 | `meowbase/Router/MiddlewareInterface.php` | Create |
 | `meowbase/Router/Middleware.php` | Create; `$link` list; default first-non-SKIP |
 | `meowbase/Router/RouteHandlerInterface.php` | Recreate (`handle` + `match`) |
-| `meowbase/Router/RouteHandler.php` | `$link` list, no `$dispatch`, `handle($relUrl)`, prepend `routeInfo` |
+| `meowbase/Router/RouteHandler.php` | `$link` list, `$this->routeInfo`, `handle($relUrl)`, merge `[$this->routeInfo]` |
 | `meowbase/Router/Handler/PatternRouteHandler.php` | Constructor forwards `$link`, `$methods` last |
 | `meowbase/Router/Handler/ExactRouteHandler.php` | Parent constructor only |
 | `meowbase/Router/Handler/PrefixRouteHandler.php` | Same |
@@ -279,7 +290,7 @@ PHP headers: `@author Vincent Leung <meow@paheon.com>`, `@license MIT`, `@packag
 ## Testing (required cases)
 
 - `handle("")` uses request path; nested `handle("/sales/prod")` does not use the original full path.
-- Prefix `/en` + Prefix `/sales` + Exact `/prod` + Middleware returning the success array on `/en/sales/prod`; `routeInfo` has four entries, Prefix `/en` first.
+- Prefix `/en` + Prefix `/sales` + Exact `/prod` + Middleware returning the success array on `/en/sales/prod`; returned `routeInfo` is `[ $en->routeInfo, $sales->routeInfo, $prod->routeInfo, $mw->routeInfo ]`.
 - `$link` array: Prefix `/en` with `[Exact /wrong, Exact /prod + leaf]`; `/en/prod` hits the second sibling; first sibling SKIP does not appear in `routeInfo`.
 - Hit + `$link === null` → SKIP; next top-level hop can still win.
 - Path/method miss → SKIP.
@@ -315,10 +326,11 @@ After:
 ```php
 $leaf = new class($meow) extends Middleware {
     public function handle(string $relUrl = ''): int|array {
+        $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
         return [
             'controller' => LoginController::class,
             'method' => 'run',
-            'routeInfo' => [['handler' => static::class, 'relUrl' => $relUrl]],
+            'routeInfo' => [$this->routeInfo],
         ];
     }
 };
