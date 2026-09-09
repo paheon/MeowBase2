@@ -15,13 +15,20 @@ use Paheon\MeowBase2\Cache\Cache;
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
-use Paheon\MeowBase2\Router\Handler\PatternRouteHandler;
 use Paheon\MeowBase2\Router\Handler\PrefixRouteHandler;
+use Paheon\MeowBase2\Router\Middleware;
 use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\Router\Router;
 use PHPUnit\Framework\TestCase;
+
+final class RouterTestController extends Controller {
+    public function run(): Response {
+        return $this->meow->response;
+    }
+}
 
 final class RouterTest extends TestCase {
 
@@ -52,6 +59,19 @@ final class RouterTest extends TestCase {
         return $meow;
     }
 
+    private function leaf(MeowBase $meow): Middleware {
+        return new class($meow) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+                return [
+                    'controller' => RouterTestController::class,
+                    'method' => 'run',
+                    'routeInfo' => [$this->routeInfo],
+                ];
+            }
+        };
+    }
+
     public function testSetRouteInfoWritesDenyWriteProperty(): void {
         $meow = $this->createMeow();
         $router = new Router($meow, ['cacheEnable' => false]);
@@ -71,42 +91,64 @@ final class RouterTest extends TestCase {
     public function testRouteReturnsControllerFromExactHandler(): void {
         $meow = $this->createMeow('/login', 'GET');
         $router = $meow->router;
-        $router->registerRouteHandler(new ExactRouteHandler($meow, '/login', Controller::class, 'GET'));
+        $router->registerRouteHandler(new ExactRouteHandler($meow, '/login', $this->leaf($meow), 'GET'));
         $got = $router->route();
-        self::assertInstanceOf(Controller::class, $got);
+        self::assertInstanceOf(RouterTestController::class, $got);
         self::assertSame($got, $meow->controller);
         self::assertNull($meow->model);
+        self::assertSame('run', $router->action);
+        self::assertSame('/login', $router->routeInfo[0]['hookPath']);
     }
 
     public function testSkipContinuesToLaterHandler(): void {
         $meow = $this->createMeow('/users', 'POST');
         $router = $meow->router;
-        $router->registerRouteHandler(new ExactRouteHandler($meow, '/users', Controller::class, 'GET'));
-        $router->registerRouteHandler(new ExactRouteHandler($meow, '/users', Controller::class, 'POST'));
+        $router->registerRouteHandler(new ExactRouteHandler($meow, '/users', $this->leaf($meow), 'GET'));
+        $router->registerRouteHandler(new ExactRouteHandler($meow, '/users', $this->leaf($meow), 'POST'));
         $got = $router->route();
-        self::assertInstanceOf(Controller::class, $got);
-        self::assertSame('POST', $router->routeInfo['method']);
+        self::assertInstanceOf(RouterTestController::class, $got);
+        self::assertSame('POST', $router->routeInfo[0]['httpMethod']);
     }
 
     public function testNonSkipIntIsTerminal(): void {
         $meow = $this->createMeow('/old-blog');
         $router = $meow->router;
-        $router->registerRouteHandler(new ExactRouteHandler($meow, '/old-blog', RouteException::ROUTE_EXP_REDIRECT));
-        $router->registerRouteHandler(new PrefixRouteHandler($meow, '/', Controller::class));
+        $intLeaf = new class($meow) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                return RouteException::ROUTE_EXP_REDIRECT;
+            }
+        };
+        $router->registerRouteHandler(new ExactRouteHandler($meow, '/old-blog', $intLeaf));
+        $router->registerRouteHandler(new PrefixRouteHandler($meow, '/', $this->leaf($meow)));
         $got = $router->route();
         self::assertInstanceOf(Controller::class, $got);
         self::assertSame(RouteException::ROUTE_EXP_REDIRECT, $router->expCode);
     }
 
-    public function testChainExactPatternPrefix(): void {
-        $meow = $this->createMeow('/files/a/b');
+    public function testTopLevelMiddlewareReturnsArray(): void {
+        $meow = $this->createMeow('/any');
         $router = $meow->router;
-        $router->registerRouteHandler(new ExactRouteHandler($meow, '/login', Controller::class));
-        $router->registerRouteHandler(new PatternRouteHandler($meow, '/files/{path:.*}', Controller::class));
-        $router->registerRouteHandler(new PrefixRouteHandler($meow, '/', RouteException::ROUTE_EXP_NOT_FOUND));
+        $router->registerRouteHandler($this->leaf($meow));
         $got = $router->route();
+        self::assertInstanceOf(RouterTestController::class, $got);
+    }
+
+    public function testMissingPublicActionIsError(): void {
+        $meow = $this->createMeow('/gone');
+        $bad = new class($meow) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+                return [
+                    'controller' => RouterTestController::class,
+                    'method' => 'notAPublicAction',
+                    'routeInfo' => [$this->routeInfo],
+                ];
+            }
+        };
+        $meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/gone', $bad));
+        $got = $meow->router->route();
         self::assertInstanceOf(Controller::class, $got);
-        self::assertSame(['path' => 'a/b'], $router->routeInfo['params']);
+        self::assertSame(RouteException::ROUTE_EXP_ERROR, $meow->router->expCode);
     }
 
     public function testLoadControllerFromCacheReturnsNullWhenDisabled(): void {

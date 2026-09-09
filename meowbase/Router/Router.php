@@ -2,8 +2,9 @@
 /**
  * Router.php - First-match HTTP router to a Controller
  *
- * Walks registered RouteHandler instances until one returns a Controller (early
- * exit). On miss or throw, RouteException supplies fallback controllers (404, error).
+ * Walks registered RouteHandler / Middleware hops until one returns a success
+ * array (early exit). Instantiates the Controller and sets action. On miss or
+ * throw, RouteException supplies fallback controllers (404, error).
  * Optional route cache (Config Router.cacheEnable) is checked from MeowBase::run()
  * via loadControllerFromCache() before route(). Does not execute the controller.
  *
@@ -17,7 +18,9 @@ namespace Paheon\MeowBase2\Router;
 use Paheon\MeowBase2\Cache\Cache;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\Router\MiddlewareInterface;
 use Paheon\MeowBase2\Router\RouteException;
+use Paheon\MeowBase2\Router\RouteHandlerInterface;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\SysLog\SysLog;
@@ -36,20 +39,21 @@ class Router {
     protected   array           $routeHandlerList = [];     // Route Hanlder List
     protected   ?RouteException $routeException = null;     // Route Exception Handler
     protected   array           $routeInfo = [];            // Route Information which extracted by route handler
+    protected   string          $action = 'run';            // Controller action method
     protected   bool            $cacheEnable;               // Cache Enable Flag
     protected   int             $cacheExpire;               // Cache Expire Time (in seconds)
     protected   int             $expCode = RouteException::ROUTE_EXP_SKIP; // Exception Code
 
     // Constructor //
     public function __construct(MeowBase $meow, array $config = []) {
-        $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'routeHandlerSerial', 'routeHandlerList', 'routeException', 'routeInfo', 'expCode' ]);
+        $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'routeHandlerSerial', 'routeHandlerList', 'routeException', 'routeInfo', 'action', 'expCode' ]);
         $this->meow = $meow;
         $this->cacheEnable = $config['cacheEnable'] ?? true;
         $this->cacheExpire = $config['cacheExpire'] ?? 604800;
     }
 
     // Register Route Handler //
-    public function registerRouteHandler(RouteHandler $handler):int {
+    public function registerRouteHandler(RouteHandlerInterface|MiddlewareInterface $handler): int {
         // Add handler to list //
         $this->routeHandlerList[$this->routeHandlerSerial] = $handler;
         return $this->routeHandlerSerial++;
@@ -183,13 +187,32 @@ class Router {
         // Calling route handler //
         $this->meow->controller = null;
         $this->expCode = RouteException::ROUTE_EXP_SKIP;
+        $this->action = 'run';
         try {
             foreach ($this->routeHandlerList as $handler) {
-                $result = $handler->handleRoute();
-                if ($result instanceof Controller) {
-                    $this->meow->controller = $result;
-                    $this->meow->triggerEvent('onRouteGenModel', $this->meow, ['router' => $this]);
-                    $this->meow->profiler->record('onRouteGenModel event completed', 'Router');
+                $result = $handler->handle();
+                if (is_array($result)) {
+                    $controller = $this->controllerFromResult($result);
+                    if ($controller === null) {
+                        $this->expCode = RouteException::ROUTE_EXP_ERROR;
+                        $this->meow->triggerEvent('onRouteException', $this->meow, ['router' => $this]);
+                        $this->meow->profiler->record('onRouteException event completed', 'Router');
+                        if ($this->meow->controller === null) {
+                            $this->meow->controller = $this->routeException->handleException($this->expCode);
+                            if ($this->meow->controller === null) {
+                                $this->meow->controller = $this->routeException->handleException(RouteException::ROUTE_EXP_NOT_FOUND);
+                            }
+                            $this->meow->log->sysLog(
+                                __METHOD__ . ' - Route default exception (code: ' . $this->expCode . '): ' . $this->lastError,
+                                SysLog::WARNING
+                            );
+                            $this->meow->profiler->record('Default exception handler completed', 'Router');
+                        }
+                        break;
+                    }
+                    $this->meow->controller = $controller;
+                    $this->meow->triggerEvent('onRouteGenController', $this->meow, ['router' => $this]);
+                    $this->meow->profiler->record('onRouteGenController event completed', 'Router');
                     break;
                 }
                 if (is_int($result) && $result !== RouteException::ROUTE_EXP_SKIP) {
@@ -244,6 +267,31 @@ class Router {
         $this->saveControllerToCache($this->meow->controller);
 
         return $this->meow->controller;
+    }
+
+    private function controllerFromResult(array $result): ?Controller {
+        $class = $result['controller'] ?? null;
+        $method = $result['method'] ?? 'run';
+        $info = $result['routeInfo'] ?? null;
+        if (!is_string($class) || !is_string($method) || !is_array($info)) {
+            $this->lastError = 'Router: invalid handle() success array';
+            return null;
+        }
+        if ($method === '') {
+            $method = 'run';
+        }
+        if (!class_exists($class) || !is_a($class, Controller::class, true)) {
+            $this->lastError = 'Router: not a Controller: ' . $class;
+            return null;
+        }
+        $ref = new \ReflectionClass($class);
+        if (!$ref->hasMethod($method) || !$ref->getMethod($method)->isPublic() || $ref->getMethod($method)->isStatic()) {
+            $this->lastError = 'Router: missing public action: ' . $class . '::' . $method;
+            return null;
+        }
+        $this->setRouteInfo($info);
+        $this->action = $method;
+        return new $class($this->meow);
     }
 
 }
