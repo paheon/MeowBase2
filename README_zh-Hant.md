@@ -8,13 +8,70 @@ MeowBase2 是一套輕量的 PHP 框架，同時支援 Web 與 CLI。設計模�
 
 [完整使用指南](docs/user-guide/README_zh-Hant.md)
 
+## 檔案架構
+
+Composer 把 `Paheon\MeowBase2\` 對應到 `meowbase/`。應用設定與執行期資料放在 `meowbase-data/`。本機檔案（`vendor/`、`composer.lock`、快取／日誌內容、`myconfig.php` 覆寫）不會進版本庫。
+
+```text
+.
+├── index.php              Web 入口
+├── composer.json          依賴與 PSR-4 自動載入
+├── phpunit.xml            PHPUnit 設定
+├── PathConfig.php         可選：覆寫資料目錄路徑
+├── ht.access              Apache 轉寫範本（實際 `.htaccess` 僅本機）
+├── LICENSE
+├── ChangeLog
+├── README.md
+├── README_zh-Hant.md
+├── .gitignore
+├── bin/                   CLI 入口
+│   ├── queue.php          Queue worker／dispatcher
+│   ├── queueStatus.php    Queue 狀態監控
+│   ├── PathConfig.php
+│   ├── RunAllTest.bat     Windows PHPUnit 輔助腳本
+│   └── RunAllTest.sh      Unix PHPUnit 輔助腳本
+├── meowbase/              框架原始碼
+│   ├── MeowBase.php       應用中樞
+│   ├── Config.php
+│   ├── Container.php
+│   ├── API/               JsonAPI 用戶端／伺服端輔助
+│   ├── Cache/
+│   ├── CachedDB/
+│   ├── Controller/        Controller 基底與 ExceptionController
+│   ├── CsvDB/
+│   ├── DataSource/
+│   ├── DTree/
+│   ├── HTML/              Request / Response
+│   ├── Mail/
+│   ├── ProcessPool/
+│   ├── Profiler/
+│   ├── Queue/             Envelope、worker、transport
+│   ├── Router/            Router、hop、handler、RouteException
+│   ├── SysLog/
+│   ├── Tools/
+│   ├── Trait/             PropertyCtrl、EventList、ErrorCtrl
+│   ├── UserCtrl/
+│   └── View/
+├── meowbase-data/         納入版本的設定 + 空的執行期目錄
+│   ├── .htaccess
+│   ├── config/            各元件編號 PHP 設定（`000-*.php`）
+│   ├── cache/             佔位（僅 `.gitkeep`）
+│   ├── db/
+│   ├── log/
+│   ├── spool/
+│   └── tmp/
+├── docs/user-guide/       使用指南（English 與正體中文）
+├── example/               範例腳本（`demo.php`、`sendmail.php`）
+└── tests/                 PHPUnit 測試與 fixtures
+```
+
 ---
 
 ## Core
 
 Core 是啟動層。`Container`（PHP-DI）負責建立共享或每次新建的服務，避免散落各處的單例。`Config` 掃描 `meowbase-data/config/`、合併 PHP 設定檔，並以斜線路徑存取。`MeowBase` 是中樞：載入設定、接上 SysLog 與 Profiler，Web 模式再準備 Request、Router、Response。
 
-`run()` 以事件驅動 Web 生命週期（`onBeforeRouting`、`onBeforeRunModel`、`onBeforeResponse` 等）。框架**不會**自行呼叫 `model->run()` 或 `response->send()`——這兩行目前被註解，好讓應用決定執行與輸出時機。CLI 通常設 `webAccess = false`，不必呼叫 `run()`。
+`webRun()` 以事件驅動 Web 生命週期（`onBeforeRouting`、`onAfterRouting`、`onBeforeController`、`onBeforeResponse` 等）。它會呼叫 `Router::route()`、用 `routeInfo` 實例化 Controller、執行指定 action，再 `response->send()`。CLI 通常設 `webAccess = false`，不必呼叫 `webRun()`。
 
 [使用指南](docs/user-guide/zh-Hant/Core.md)
 
@@ -68,7 +125,7 @@ DTree 是記憶體樹，用來表達選單、目錄、組織圖等層級資料�
 
 HTML 群組用 `Request` 與 `Response` 取代直接操作 `$_SERVER`、`header()`、`echo`。`Request` 把方法、主機、路徑、查詢、IP 正規成一致的 `info`。`Response` 依 HTML、JSON、檔案下載或轉址準備狀態碼、Content-Type、標頭與本文，再以 `send()` 送出。
 
-這些物件在 `webAccess` 開啟時建立。Router 依 Request 匹配；應用（或事件）必須自行呼叫 `Response::send()`，因為 `MeowBase::run()` 不會自動送出。
+這些物件在 `webAccess` 開啟時建立。Router 依 Request 匹配；`MeowBase::webRun()` 在 controller action 之後會呼叫 `Response::send()`。
 
 [使用指南](docs/user-guide/zh-Hant/HTML.md)
 
@@ -82,9 +139,9 @@ Mail 以 PHPMailer（`Mailer`）寄信、以 Webklex PHPIMAP（`MailBox`）讀 I
 
 ## Model
 
-`Model` 是 Router 解析出的應用邏輯基底類別。子類可取得 `MeowBase` 實例、以 `PropertyCtrl` 保護屬性、以 `ErrorCtrl` 統一錯誤——用固定形狀取代隨意的 controller。
+`Model` 是供 Controller 使用的應用邏輯基底類別。子類可取得 `MeowBase` 實例、以 `PropertyCtrl` 保護屬性、以 `ErrorCtrl` 統一錯誤。
 
-`MeowBase::run()` 只把匹配到的模型存到 `$meow->model`，**不會**呼叫 `run()`。請掛 `onBeforeRunModel`（或自行呼叫），讓執行時機由應用決定。預設 `run()` 只觸發 `onModelRunBegin` 與 `onModelRunEnd` 供掛鉤。
+路由解析的是 Controller，不是 Model。Controller 可自行建構並呼叫 `$model->run()`。預設 `run()` 會觸發 `onModelRunBegin` 與 `onModelRunEnd` 供掛鉤。
 
 [使用指南](docs/user-guide/zh-Hant/Model.md)
 
@@ -114,9 +171,9 @@ Queue 把傳輸、分發、處理分開，讓同一種工作形狀能在行程�
 
 ## Router
 
-Router 把 HTTP 請求轉成 `Model`：依序執行已註冊的 `RouteHandler`，第一個回傳模型者勝出（早退、先匹配先贏）。路由因此是一串小 handler，而不是一張巨大對照表。
+Router 把 HTTP 請求轉成 controller 配方 `{controller, action, routeInfo}`：依序走 hops，第一個非 SKIP 結果獲勝。`MeowBase::webRun()` 實例化 Controller 並呼叫指定 action。
 
-無匹配或 handler 丟例外時，由 `RouteException` 提供後備模型（404、錯誤）。可選路由快取，熱門且穩定的 URL 可跳過整串 handler；`MeowBase::run()` 會先查快取再 `route()`。解析出的模型由應用執行，不是 Router 自己跑。
+無人配對或 hop 回傳終端整數時，由 `RouteException::handle()` 提供後備配方（404、錯誤）。可選路由快取讓熱門且穩定的 URL 跳過 hop 巡覽；查詢與寫入都在 `route()` 內部完成。
 
 [使用指南](docs/user-guide/zh-Hant/Router.md)
 

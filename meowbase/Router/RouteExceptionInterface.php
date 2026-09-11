@@ -2,7 +2,7 @@
 /**
  * RouteExceptionInterface.php - Route exception handler contract
  *
- * handle(RouteException): ?Controller. Return a Controller for the route exception.
+ * handle() returns a success-shaped array {controller, method, routeInfo}.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -10,8 +10,6 @@
  * @package Paheon\MeowBase2\Router
  */
 namespace Paheon\MeowBase2\Router;
-
-use Paheon\MeowBase2\Controller\Controller;
 
 interface RouteExceptionInterface {
 
@@ -23,8 +21,8 @@ interface RouteExceptionInterface {
     public      const   ROUTE_EXP_ERROR           = 5;
 
     /**
-     * @return Controller|null Controller for the route exception
+     * @return array{controller: class-string, method: string, routeInfo: array}|null
      */
-    public function handleException(int $exception): ?Controller;
+    public function handle(int $exception, array $routeInfo = []): ?array;
 
 }

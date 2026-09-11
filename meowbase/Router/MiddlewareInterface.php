@@ -13,6 +13,5 @@
 namespace Paheon\MeowBase2\Router;
 
 interface MiddlewareInterface {
-
     public function handle(string $relUrl = ''): int|array;
 }

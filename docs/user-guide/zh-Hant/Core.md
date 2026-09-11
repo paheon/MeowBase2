@@ -10,42 +10,42 @@ Core 群組構成了 MeowBase2 框架的基礎。它的設計輕量、模組化�
 
 - **Container**：基於 PHP-DI，負責管理服務的實例化。它支援共享實例 (Singletons) 和瞬態綁定 (Transient bindings，每次都建立新實例)。它會自動為核心組件註冊預設的工廠 (Factories)。
 - **Config**：掃描 `meowbase-data/config/` 目錄，合併所有 PHP 設定檔，並將結果快取以提供快速存取。它提供基於路徑、類似點表示法 (使用斜線) 的方式來存取設定值。
-- **MeowBase**：應用程式的主要進入點。實例化時，它會初始化 `Config`，設定 `SysLog` 和 `Profiler`，並在非 CLI 環境中準備 HTTP 請求/回應生命週期物件 (`Request`, `Router`, `Response`)。呼叫 `run()` 會將請求路由到 `Controller`，然後執行 `$controller->{$router->action}()` 與 `response->send()`。
+- **MeowBase**：應用程式的主要進入點。實例化時，它會初始化 `Config`，設定 `SysLog` 和 `Profiler`，並在非 CLI 環境中準備 HTTP 請求/回應生命週期物件 (`Request`, `Router`, `Response`)。呼叫 `webRun()` 會路由出 controller 配方、用 `routeInfo` 實例化 `Controller`，然後執行 `$controller->{$action}()` 與 `response->send()`。
 
 您通常會在應用程式的啟動階段 (Bootstrap phase，通常在 `index.php` 或 CLI 腳本中) 與這些類別互動，以及在應用程式中需要存取設定值或核心服務時使用它們。
 
 ## 生命週期概覽 (Lifecycle)
 
-`MeowBase::run()` 的請求路徑（Web / `webAccess = true`）：
+`MeowBase::webRun()` 的請求路徑（Web / `webAccess = true`）：
 
 ```text
-MeowBase::run()
+MeowBase::webRun()
 ────────────────
 1. optional ob_start()          (MeowBase 設定：outputBuffer)
 2. triggerEvent("onBeforeRouting")
-3. Router::loadControllerFromCache()
-   OR Router::route() + saveControllerToCache()
+3. $info = Router::route()      （快取查詢在 route() 內部）
 4. triggerEvent("onAfterRouting")
 5. triggerEvent("onBeforeController")
-   $this->response = $this->controller->{$this->router->action}();
+   new $info['controller']($meow, $info['routeInfo'])
+   $this->response = $this->controller->{$info['action']}()
 6. triggerEvent("onAfterController")
 7. triggerEvent("onBeforeResponse")
-   $this->response->send();
+   $this->response->send()
 8. triggerEvent("onAfterResponse")
 9. 若有緩衝則 ob_end_flush()
 ```
 
 | 步驟 | 誰做 | 做什麼 |
 |------|------|--------|
-| 緩衝 | `MeowBase::run()` | 啟用 `outputBuffer` 時啟動輸出緩衝 |
+| 緩衝 | `MeowBase::webRun()` | 啟用 `outputBuffer` 時啟動輸出緩衝 |
 | 路由前 | 事件 `onBeforeRouting` | 應用程式掛鉤（驗證、語系等） |
-| 解析控制器 | `Router` | 快取命中，或 `route()` 後 `saveControllerToCache()` → `$meow->controller` |
+| 解析控制器 | `Router::route()` | 快取命中或 hop 巡覽 → `{controller, action, routeInfo}` |
 | 路由後 | 事件 `onAfterRouting` | 路由完成後掛鉤 |
-| 執行控制器 | `MeowBase::run()` | 呼叫 `$controller->{$router->action}()`（事件 `onBeforeController`／`onAfterController`） |
-| 送出回應 | `MeowBase::run()` | 呼叫 `$meow->response->send()`（事件 `onBeforeResponse`／`onAfterResponse`） |
-| 沖洗 | `MeowBase::run()` | 結束／沖洗輸出緩衝 |
+| 執行控制器 | `MeowBase::webRun()` | 以 `routeInfo` 實例化 Controller，呼叫 `$controller->{$action}()` |
+| 送出回應 | `MeowBase::webRun()` | 呼叫 `$meow->response->send()`（事件 `onBeforeResponse`／`onAfterResponse`） |
+| 沖洗 | `MeowBase::webRun()` | 結束／沖洗輸出緩衝 |
 
-**建構期 (Bootstrap)** 發生在 `run()` 之前：`Config::initialize()` + `loadConfig()`、`Container::invalidateServiceEntries()`、解析 `SysLog` 與 `Profiler`。若 `webAccess` 為 true（非 CLI 時預設），另建立 `Request`、`Router`、`Response`。`webAccess = false`（典型 CLI）時這些 HTTP 物件為 `null`，通常**不要**呼叫 `run()`。
+**建構期 (Bootstrap)** 發生在 `webRun()` 之前：`Config::initialize()` + `loadConfig()`、`Container::invalidateServiceEntries()`、解析 `SysLog` 與 `Profiler`。若 `webAccess` 為 true（非 CLI 時預設），另建立 `Request`、`Router`、`Response`。`webAccess = false`（典型 CLI）時這些 HTTP 物件為 `null`，通常**不要**呼叫 `webRun()`。
 
 ## 使用說明 (Usage)
 
@@ -54,7 +54,7 @@ MeowBase::run()
 3. **實例化 MeowBase**：`new MeowBase($container, $config)` 或 `$container->get(MeowBase::class)`。CLI 腳本若要略過 Request/Router/Response，傳入 `webAccess: false`。
 4. **註冊 MeowBase**（若手動建構）：`$container->set(MeowBase::class, $meow)`，方便其他服務解析。
 5. **註冊路由處理器**：優先使用 Exact／Pattern／Prefix，並搭配回傳 `{controller, method, routeInfo}` 的葉節點 `Middleware`，或自訂 `RouteHandler`（實作 `match()`）。
-6. **執行應用程式**（Web）：呼叫 `$meow->run()` 啟動請求生命週期。
+6. **執行應用程式**（Web）：呼叫 `$meow->webRun()` 啟動請求生命週期。
 
 `getConfigByName()` 的區段鍵名**沒有前導斜線** — 例如 `'Queue'`、`'Cache'`、`'MeowBase'`。
 
@@ -62,7 +62,7 @@ MeowBase::run()
 
 ### 1. 完整 `index.php` 啟動 + 路由處理器
 
-Web 進入點：建立 Container → MeowBase → 註冊路由處理器 → `run()`。
+Web 進入點：建立 Container → MeowBase → 註冊路由處理器 → `webRun()`。
 
 ```php
 require __DIR__ . '/vendor/autoload.php';
@@ -101,14 +101,14 @@ $leaf = new class($meow) extends Middleware {
         ];
     }
 };
-$meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/', $leaf));
+$meow->router->register(new ExactRouteHandler($meow, '/', $leaf));
 
-$meow->run();
+$meow->webRun();
 ```
 
 ### 2. CLI MeowBase（`webAccess = false`）
 
-沒有 Request / Router / Response。使用 Container + Config + SysLog / Profiler，不呼叫 `run()`。
+沒有 Request / Router / Response。使用 Container + Config + SysLog / Profiler，不呼叫 `webRun()`。
 
 ```php
 require __DIR__ . '/vendor/autoload.php';
@@ -127,7 +127,7 @@ $meow->log->sysLog('CLI job started', \Paheon\MeowBase2\SysLog\SysLog::DEBUG);
 $meow->profiler->record('cli.job.begin', 'App');
 
 // 在此執行背景工作（Queue worker、批次匯入等）
-// 不要呼叫 $meow->run() — 它需要 Router。
+// 不要呼叫 $meow->webRun() — 它需要 Router。
 ```
 
 ### 3. 讀取設定 + 從容器解析 SysLog
@@ -156,7 +156,7 @@ $log->sysLog('Queue driver: ' . ($queueConfig['driver'] ?? 'n/a'), SysLog::DEBUG
 
 ### 4. 部署後呼叫 `clearAllCache()`
 
-清除標記為 `MEOWBASE` 與 `ROUTER` 的快取項目（含路由控制器快取等）。
+清除標記為 `MEOWBASE2` 與 `MEOW_ROUTER` 的快取項目（含路由控制器快取等）。
 
 ```php
 use Paheon\MeowBase2\Container;
@@ -174,7 +174,7 @@ if ($ok) {
 
 ## 常用 members（精簡）
 
-- **MeowBase**: `run()`, `clearAllCache()`, `$config`, `$container`, `$log`, `$profiler`
+- **MeowBase**: `webRun()`, `clearAllCache()`, `getCache()`, `$config`, `$container`, `$log`, `$profiler`, `$action`
 - **Container**: `get()`, `singleton()`, `bind()`
 - **Config**: `getConfigByPath()`, `setConfigByPath()`, `getConfigByName()`, `$data`
 
@@ -185,8 +185,9 @@ if ($ok) {
 | Method / Property | Description |
 | :--- | :--- |
 | `__construct(Container $container, Config $config, array $localConfig = [], ?bool $webAccess = null)` | 初始化框架、設定、效能分析器、日誌記錄器和 Web 物件。 |
-| `clearAllCache(): ?bool` | 清除所有標記為 `MEOWBASE` 和 `ROUTER` 的快取。 |
-| `run(): void` | 執行應用程式的路由，然後 `$controller->{$router->action}()`，再進入回應生命週期。 |
+| `clearAllCache(): ?bool` | 清除所有標記為 `MEOWBASE2` 和 `MEOW_ROUTER` 的快取。 |
+| `webRun(): void` | 路由、以 `routeInfo` 實例化 Controller、呼叫 `$controller->{$action}()`，再 `response->send()`。 |
+| `getCache(): ?Cache` | `$cache` 仍為 null 時從容器延遲初始化。 |
 | `$devMode` (bool) | 開發模式標記 (透過魔術 Getter 存取)。 |
 | `$webAccess` (bool) | Web 存取標記 (透過魔術 Getter 存取)。 |
 | `$container` (Container) | DI 容器實例 (透過魔術 Getter 存取)。 |
@@ -197,7 +198,7 @@ if ($ok) {
 | `$request` (?Request) | HTTP 請求實例 (透過魔術 Getter 存取)。 |
 | `$router` (?Router) | 路由器實例 (透過魔術 Getter 存取)。 |
 | `$controller` (?Controller) | 已解析的控制器實例 (透過魔術 Getter 存取)。 |
-| `$model` (?Model) | 可選的模型實例 (透過魔術 Getter 存取)。 |
+| `$action` (?string) | `webRun()` 設定的 Controller action 方法名。 |
 | `$response` (?Response) | HTTP 回應實例 (透過魔術 Getter 存取)。 |
 
 #### Inherited from traits (請參閱 [`Trait.md`](Trait.md))
@@ -260,6 +261,6 @@ Core 群組依賴於 `meowbase-data/config/MeowBase/000-MeowBase.php` 檔案。
 | `debug` | bool | `true` | 啟用或停用系統的除錯模式。 |
 | `timeZone` | string | `"Asia/Hong_Kong"` | 設定應用程式的預設時區。 |
 | `sessionName` | string | `"meow"` | 定義 Session Cookie 的名稱。 |
-| `outputBuffer` | bool | `true` | 控制 `MeowBase->run()` 是否使用輸出緩衝 (`ob_start()`)。 |
+| `outputBuffer` | bool | `true` | 控制 `MeowBase->webRun()` 是否使用輸出緩衝 (`ob_start()`)。 |
 | `htmlHeaderFlush` | bool | `true` | 決定是否在設定標頭後清除 (Flush) 輸出緩衝。 |
 | `htmlHeaders` | array | `[...]` | 定義要與回應一起傳送的預設 HTTP 標頭 (例如 `Connection`, `X-Powered-By`, `X-Frame-Options`)。 |

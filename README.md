@@ -8,13 +8,71 @@ The design avoids hidden globals and deep inheritance. Services are composed, co
 
 [Full user guide](docs/user-guide/README.md)
 
+## Repository layout
+
+Composer maps `Paheon\MeowBase2\` to `meowbase/`. Application config and runtime data live under `meowbase-data/`. Local-only files (`vendor/`, `composer.lock`, cache/log contents, `myconfig.php` overrides) are not committed.
+
+```text
+.
+├── index.php              Web front controller
+├── composer.json          Dependencies and PSR-4 autoload
+├── phpunit.xml            PHPUnit configuration
+├── PathConfig.php         Optional override for the data-directory path
+├── ht.access              Apache rewrite sample (live `.htaccess` is local-only)
+├── LICENSE
+├── ChangeLog
+├── README.md              Readme file (This file)
+├── README_zh-Hant.md      Readme file (Chinese version)
+├── .gitignore
+├── bin/                   CLI entry points
+│   ├── .htaccess          use .htacces to Prevent web access
+│   ├── queue.php          Queue worker / dispatcher
+│   ├── queueStatus.php    Queue status monitor
+│   ├── PathConfig.php
+│   ├── RunAllTest.bat     Run all PHPUnit tests (Windows version)
+│   └── RunAllTest.sh      Run all PHPUnit tests (Linux version)
+├── meowbase/              Framework source
+│   ├── MeowBase.php       Application hub
+│   ├── Config.php
+│   ├── Container.php
+│   ├── API/               JsonAPI client/server helper
+│   ├── Cache/             
+│   ├── CachedDB/          
+│   ├── Controller/        Controller base + ExceptionController
+│   ├── CsvDB/
+│   ├── DataSource/
+│   ├── DTree/
+│   ├── HTML/              Request / Response
+│   ├── Mail/
+│   ├── ProcessPool/
+│   ├── Profiler/
+│   ├── Queue/             Envelopes, workers, transports
+│   ├── Router/            Router, hops, handlers, RouteException
+│   ├── SysLog/
+│   ├── Tools/
+│   ├── Trait/             PropertyCtrl, EventList, ErrorCtrl
+│   ├── UserCtrl/
+│   └── View/
+├── meowbase-data/         Versioned config + empty runtime dirs
+│   ├── .htaccess          use .htacces to Prevent web access
+│   ├── config/            Config file configs (`000-*.php` per component for default configuration)
+│   ├── cache/             Placeholders (`.gitkeep` only)
+│   ├── db/                File based DB storage
+│   ├── log/               Log files
+│   ├── spool/             Spools
+│   └── tmp/               Temp. folder
+├── docs/user-guide/       User guides (English and 正體中文)
+├── example/               Sample programs (`demo.php`, `sendmail.php`)
+└── tests/                 PHPUnit tests and fixtures
+```
+
 ---
 
 ## Core
 
 Core is the bootstrap layer. `Container` (PHP-DI) creates shared or transient services instead of singletons scattered across the codebase. `Config` scans `meowbase-data/config/`, merges PHP files, and exposes values with slash-path access. `MeowBase` is the hub: it loads config, attaches SysLog and Profiler, and in web mode prepares Request, Router, and Response.
 
-`run()` drives the web lifecycle with events (`onBeforeRouting`, `onBeforeRunModel`, `onBeforeResponse`, …). The framework does **not** call `model->run()` or `response->send()` by itself — those lines are commented out so the app can decide when to execute and send. CLI scripts typically set `webAccess = false` and skip `run()`.
+`webRun()` drives the web lifecycle with events (`onBeforeRouting`, `onAfterRouting`, `onBeforeController`, `onBeforeResponse`, …). It calls `Router::route()`, instantiates the Controller with `routeInfo`, runs the named action, and `response->send()`. CLI scripts typically set `webAccess = false` and skip `webRun()`.
 
 [User guide](docs/user-guide/en/Core.md)
 
@@ -68,7 +126,7 @@ Serialization can include an HMAC so trees stored in sessions or cookies cannot 
 
 The HTML group replaces raw `$_SERVER`, `header()`, and `echo` with `Request` and `Response`. `Request` normalizes method, host, path, query, and IP into a consistent `info` array. `Response` prepares status, content type, headers, and body for HTML, JSON, file download, or redirect, then `send()` delivers it.
 
-These objects are created when `webAccess` is on. Router matches against Request; application code (or an event) should call `Response::send()` because `MeowBase::run()` does not send automatically.
+These objects are created when `webAccess` is on. Router matches against Request; `MeowBase::webRun()` calls `Response::send()` after the controller action.
 
 [User guide](docs/user-guide/en/HTML.md)
 
@@ -82,9 +140,9 @@ Synchronous send is SMTP / Sendmail / mail(). With `async`, `Mailer` queues `mai
 
 ## Model
 
-`Model` is the base class for application logic resolved by the Router. Subclasses get the `MeowBase` instance, `PropertyCtrl` for safe properties, and `ErrorCtrl` for consistent errors — a standard shape instead of ad-hoc controllers.
+`Model` is the base class for application logic used from Controllers. Subclasses get the `MeowBase` instance, `PropertyCtrl` for safe properties, and `ErrorCtrl` for consistent errors.
 
-`MeowBase::run()` stores the matched model on `$meow->model` but does **not** call `run()`. Wire `onBeforeRunModel` (or call it yourself) so execution stays an application decision. The default `run()` only fires `onModelRunBegin` and `onModelRunEnd` for hooks.
+Routing resolves a Controller, not a Model. Controllers may construct and call `$model->run()`. The default `run()` fires `onModelRunBegin` and `onModelRunEnd` for hooks.
 
 [User guide](docs/user-guide/en/Model.md)
 
@@ -114,9 +172,9 @@ Queue splits transport, dispatch, and processing so the same job shape works in-
 
 ## Router
 
-Router turns an HTTP request into a `Model` by walking registered `RouteHandler`s until the first one returns a model (early-exit, first match wins). That keeps routing a chain of small handlers instead of one giant table.
+Router turns an HTTP request into a controller recipe `{controller, action, routeInfo}` by walking registered hops until the first non-SKIP result. `MeowBase::webRun()` instantiates the Controller and calls the named action.
 
-If nothing matches or a handler throws, `RouteException` supplies fallback models (404, error). Optional route cache skips the chain for hot, stable URLs; `MeowBase::run()` checks the cache before `route()`. The resolved model is then run by the application, not by the router itself.
+If nothing matches or a handler returns a terminal int, `RouteException::handle()` supplies a fallback recipe (404, error). Optional route cache skips the hop chain for hot, stable URLs; lookup and save happen inside `route()`.
 
 [User guide](docs/user-guide/en/Router.md)
 

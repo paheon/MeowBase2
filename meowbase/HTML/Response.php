@@ -4,8 +4,8 @@
  *
  * Sets status, content type, headers, and body for HTML, JSON, file download, or
  * redirect, then send() delivers them. Created by MeowBase in web mode.
- * MeowBase::run() does not call send() - application code or onBeforeResponse
- * must. Uses PropertyCtrl and ErrorCtrl.
+ * MeowBase::webRun() calls send() after the controller action. Uses PropertyCtrl
+ * and ErrorCtrl.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -191,7 +191,7 @@ class Response {
         $lastError = "";
 
         // Trigger Send Begin Event //
-        $this->meow->triggerEvent("onResponseSendBegin", $this);
+        $this->meow->triggerEvent("onResponseSendBegin", $this->meow, [ 'response' => $this ]);
 
         // Prepare content and header //
         if ($header) {
@@ -235,7 +235,7 @@ class Response {
         }
 
         // Trigger Send After Prepare Event //
-        $this->meow->triggerEvent("onResponseSendAfterPrepare", $this);
+        $this->meow->triggerEvent("onResponseSendAfterPrepare", $this->meow, [ 'response' => $this ]);
 
         // Set header //
         foreach ($this->header as $key => $value) {

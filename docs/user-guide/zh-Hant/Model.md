@@ -22,13 +22,14 @@ Model 在 Web 請求路徑中的位置（Router 解析 Controllers；Models 為�
 HTTP request
     │
     ▼
-MeowBase::run()
+MeowBase::webRun()
     │  onBeforeRouting
     ▼
-Router::loadControllerFromCache() / route()
-    │  回傳 Controller
+Router::route()
+    │  回傳 {controller, action, routeInfo}
     ▼
-Controller::run()  ──►  （可選）new YourModel($meow)->run()
+MeowBase 實例化 Controller 並呼叫指定 action
+    │  ──►  （可選）new YourModel($meow)->run()
                             │
                             ├─ onModelRunBegin
                             ├─ 子類別業務邏輯
@@ -39,7 +40,7 @@ Controller::run()  ──►  （可選）new YourModel($meow)->run()
 | 步驟 | 誰做 | 做什麼 |
 |------|------|--------|
 | 解析 | `Router` / `RouteHandler` | 比對路徑；回傳 `Controller`（見 [Router](Router.md)） |
-| 存放 | `MeowBase::run()` | 指派給 `$meow->controller`（可選快取：`loadControllerFromCache`） |
+| 存放 | `MeowBase::webRun()` | 依 `route()` 配方實例化 Controller（`routeInfo` + 指定 action） |
 | Model | 應用程式／Controller | 需要時建構並呼叫 `$model->run()` |
 | 開始／結束 | `Model::run()` | 觸發 `onModelRunBegin` / `onModelRunEnd`（請用 `parent::run()` 保留） |
 
@@ -72,6 +73,7 @@ use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\Model\Model;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
+use Paheon\MeowBase2\Router\Middleware;
 
 final class PageModel extends Model {
     public function run(): void {
@@ -89,9 +91,19 @@ final class PageController extends Controller {
     }
 }
 
-$meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/page', PageController::class));
+$leaf = new class($meow) extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+        return [
+            'controller' => PageController::class,
+            'method' => 'run',
+            'routeInfo' => [$this->routeInfo],
+        ];
+    }
+};
+$meow->router->register(new ExactRouteHandler($meow, '/page', $leaf));
 
-$meow->run();
+$meow->webRun();
 ```
 
 ### 2. 透過 Response 回傳 JSON 的 Model

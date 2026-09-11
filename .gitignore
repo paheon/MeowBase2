@@ -4,12 +4,13 @@ info.php
 .phpunit.result.cache
 renumber_demo_subtests.py
 backup/
+!bin/.htaccess
 meowbase-data/*
 !meowbase-data/.htaccess
 !meowbase-data/cache/
-meowbase-data/cache/**
-!meowbase-data/cache/**/
-!meowbase-data/cache/**/.gitkeep
+meowbase-data/cache/*
+!meowbase-data/cache/*/
+!meowbase-data/cache/*/.gitkeep
 meowbase-data/cache/config/MeowBase.conf
 !meowbase-data/config
 !meowbase-data/config/*

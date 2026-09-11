@@ -3,11 +3,11 @@
  * index.php - MeowBase2 web front controller
  *
  * Browser entry point for a MeowBase2 application. It loads Composer autoload,
- * constructs the PHP-DI Container, resolves MeowBase, assigns Cache, creates
- * RouteHandlers via the container, registers them on Router, and calls run()
- * so routing resolves a Controller, controller->run() executes, and
- * response->send() delivers output (events: onBefore/After Routing, Controller,
- * Response). CLI scripts should not use this file.
+ * constructs the PHP-DI Container, resolves MeowBase, assigns Cache, registers
+ * RouteHandlers on Router, and calls webRun() so routing returns a controller
+ * recipe, MeowBase instantiates the Controller with routeInfo, the named action
+ * executes, and response->send() delivers output (events: onBefore/After Routing,
+ * Controller, Response). CLI scripts should not use this file.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -22,6 +22,7 @@ use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Handler\PatternRouteHandler;
 use Paheon\MeowBase2\Router\Handler\PrefixRouteHandler;
+use Paheon\MeowBase2\Router\Middleware;
 
 $prgStartTime = microtime(true);
 
@@ -38,38 +39,25 @@ $meow->profiler->record("CacheFactory start registration", "CacheFactory");
 CacheFactory::registerContainerBindings($container);
 $meow->cache = $container->get(Cache::class);
 $meow->profiler->record("CacheFactory get cache object", "CacheFactory");
-//$cachedDB = CachedDBFactory::createFromConfig($container->get(Config::class));
 
-// Create all RouteHandlers via the container (MeowBase is autowired) and register them //
-$routeHandlers = [
-    $container->make(ExactRouteHandler::class, [
-        'hookPath' => '/',
-        'dispatch' => Controller::class,
-        'methods' => 'GET',
-    ]),
-    $container->make(ExactRouteHandler::class, [
-        'hookPath' => '/login',
-        'dispatch' => Controller::class,
-        'methods' => 'GET',
-    ]),
-    $container->make(PatternRouteHandler::class, [
-        'hookPath' => '/users/{id:\d+}',
-        'dispatch' => Controller::class,
-        'methods' => 'GET',
-    ]),
-    $container->make(PrefixRouteHandler::class, [
-        'hookPath' => '/api',
-        'dispatch' => Controller::class,
-        'methods' => '*',
-    ]),
-];
-foreach ($routeHandlers as $handler) {
-    $meow->router->registerRouteHandler($handler);
-}
+$leaf = new class($meow) extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+        return [
+            'controller' => Controller::class,
+            'method' => 'run',
+            'routeInfo' => [$this->routeInfo],
+        ];
+    }
+};
+
+$meow->router->register(new ExactRouteHandler($meow, '/', $leaf, 'GET'));
+$meow->router->register(new ExactRouteHandler($meow, '/login', $leaf, 'GET'));
+$meow->router->register(new PatternRouteHandler($meow, '/users/{id:\d+}', $leaf, 'GET'));
+$meow->router->register(new PrefixRouteHandler($meow, '/api', $leaf, '*'));
 
 // Run MeowBase //
-$meow->run();
+$meow->webRun();
 echo "index.php: MeowBase created\n";
-//var_dump($meowbase->config->data);
 echo "<br><br>\n";
 echo $meow->profiler->report();

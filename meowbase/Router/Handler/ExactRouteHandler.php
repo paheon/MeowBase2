@@ -12,7 +12,6 @@ namespace Paheon\MeowBase2\Router\Handler;
 use Paheon\MeowBase2\Router\RouteHandler;
 
 class ExactRouteHandler extends RouteHandler {
-
     public function match(string $path): ?array {
         return $path === $this->hookPath ? [] : null;
     }

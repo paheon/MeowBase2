@@ -1,12 +1,12 @@
 <?php
 /**
- * Router.php - First-match HTTP router to a Controller
+ * Router.php - First-match HTTP router to a Controller recipe
  *
  * Walks registered RouteHandler / Middleware hops until one returns a success
- * array (early exit). Instantiates the Controller and sets action. On miss or
- * throw, RouteException supplies fallback controllers (404, error).
- * Optional route cache (Config Router.cacheEnable) is checked from MeowBase::run()
- * via loadControllerFromCache() before route(). Does not execute the controller.
+ * array (early exit). Returns {controller (class-string), action, routeInfo}.
+ * MeowBase::webRun() instantiates the Controller. On miss or invalid result,
+ * RouteException::handle() supplies a fallback recipe. Optional route cache
+ * (Config Router.cacheEnable) is checked inside route().
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -20,6 +20,7 @@ use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\Router\MiddlewareInterface;
 use Paheon\MeowBase2\Router\RouteException;
+use Paheon\MeowBase2\Router\RouteExceptionInterface;
 use Paheon\MeowBase2\Router\RouteHandlerInterface;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
@@ -30,7 +31,7 @@ class Router {
     use PropertyCtrl;
     use ErrorCtrl;
 
-    const       CACHE_TAG = "ROUTER";
+    const       CACHE_TAG = "MEOW_ROUTER";
 
     protected   MeowBase        $meow;                      // MeowBase Object
 
@@ -39,37 +40,37 @@ class Router {
     protected   array           $routeHandlerList = [];     // Route Hanlder List
     protected   ?RouteException $routeException = null;     // Route Exception Handler
     protected   array           $routeInfo = [];            // Route Information which extracted by route handler
-    protected   string          $action = 'run';            // Controller action method
+    protected   ?Controller     $controller = null;         // Reserved; MeowBase instantiates
+    protected   string          $action = '';               // Controller action method
     protected   bool            $cacheEnable;               // Cache Enable Flag
     protected   int             $cacheExpire;               // Cache Expire Time (in seconds)
     protected   int             $expCode = RouteException::ROUTE_EXP_SKIP; // Exception Code
 
     // Constructor //
     public function __construct(MeowBase $meow, array $config = []) {
-        $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'routeHandlerSerial', 'routeHandlerList', 'routeException', 'routeInfo', 'action', 'expCode' ]);
+        $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'routeHandlerSerial', 'routeHandlerList', 'routeException', 'routeInfo', 'controller','action', 'expCode' ]);
         $this->meow = $meow;
         $this->cacheEnable = $config['cacheEnable'] ?? true;
         $this->cacheExpire = $config['cacheExpire'] ?? 604800;
     }
 
     // Register Route Handler //
-    public function registerRouteHandler(RouteHandlerInterface|MiddlewareInterface $handler): int {
+    public function register(RouteHandlerInterface|MiddlewareInterface $handler): int {
         // Add handler to list //
         $this->routeHandlerList[$this->routeHandlerSerial] = $handler;
         return $this->routeHandlerSerial++;
     }
 
-    public function setRouteInfo(array $info): void {
-        $this->routeInfo = $info;
-    }
-
     // Clear router cache //
     public function clearCache() : ?bool {
-        return $this->cache->delItemByTag([ self::CACHE_TAG ]);
+        if ($this->meow->cache === null) {
+            $this->meow->cache = $this->meow->container->get(Cache::class);
+        }
+        return $this->meow->cache->delItemByTag([ self::CACHE_TAG ]);
     }
 
-    // Get Controller from cache //
-    public function loadControllerFromCache() : ?Controller {
+    // Get Controller recipe from cache //
+    public function loadControllerFromCache() : ?array {
         $lastError = "";
 
         // Check cache enable //
@@ -84,47 +85,40 @@ class Router {
             $this->meow->cache = $this->meow->container->get(Cache::class);
         }
 
-        // Cache hit? //
-        $controller = null;
         $cacheKey = $this->meow->request->getURL();
         if ($this->meow->cache->isHit($cacheKey)) {
             $this->meow->log->sysLog(__METHOD__." - Router cache hit!", SysLog::DEBUG);
             $cacheData = $this->meow->cache->get();
             if (is_array($cacheData)) {
-                $modelClass = $cacheData['modelClass'] ?? null;
-                $this->routeInfo = $cacheData['routeInfo'] ?? [];
-                $this->action = $cacheData['action'] ?? 'run';
-                if (class_exists($modelClass)) {
-
-                    // Create controller //
-                    $controller = new $modelClass($this->meow);
-                    if (!$controller instanceof Controller) {
-                        $lastError = "Cannot create controller from class '$modelClass'!";
-                        $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
-                        $this->meow->throwException($lastError, 2);
-                        return null;
-                    } 
-
-                } else {
-                    $lastError = "Controller class '$modelClass' not found!";
-                    $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
-                    $this->meow->throwException($lastError, 1);
+                $class = $cacheData['controller'] ?? $cacheData['modelClass'] ?? null;
+                $method = $cacheData['method'] ?? $cacheData['action'] ?? 'run';
+                $routeInfo = $cacheData['routeInfo'] ?? [];
+                if (is_string($class) && is_string($method) && is_array($routeInfo)) {
+                    return [
+                        'controller' => $class,
+                        'method' => $method,
+                        'routeInfo' => $routeInfo,
+                    ];
                 }
-            } else {
                 $lastError = "Invalid cache data detected!";
                 $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
                 $this->meow->throwException($lastError, 3);
+                return null;
             }
-        } else {
-            $lastError = "Router cache miss!";
-            $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::DEBUG);
+            $lastError = "Invalid cache data detected!";
+            $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
+            $this->meow->throwException($lastError, 3);
+            return null;
         }
-        return $controller;
+
+        $lastError = "Router cache miss!";
+        $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::DEBUG);
+        return null;
     }
 
-    // Save controller to cache
-    public function saveControllerToCache(Controller|String $controller) : ?bool {
-        
+    // Save controller recipe to cache
+    public function saveControllerToCache(array $result) : ?bool {
+
         if (!$this->cacheEnable) {
             $lastError = "Router cache disabled!";
             $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::DEBUG);
@@ -136,32 +130,27 @@ class Router {
             $this->meow->cache = $this->meow->container->get(Cache::class);
         }
 
-        // Get controller class name //
-        if ($controller instanceof Controller) {
-            // controller is class
-            $className = get_class($controller);
-        } else if ($controller) {
-            // controller is string 
-            $className = $controller;
-        } else {
+        $className = $result['controller'] ?? null;
+        $method = $result['method'] ?? $this->action;
+        $routeInfo = $result['routeInfo'] ?? $this->routeInfo;
+        if (!is_string($className) || $className === '' || !is_string($method) || !is_array($routeInfo)) {
             $lastError = "Invalid controller detected!";
             $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
             $this->meow->throwException($lastError, 4);
             return null;
         }
 
-        // Prepare dataset saved in cache //
         $data = [
-            "modelClass" => $className,
-            "routeInfo" => $this->routeInfo,
-            "action" => $this->action,
+            "controller" => $className,
+            "method" => $method,
+            "routeInfo" => $routeInfo,
+            "action" => $method,
         ];
 
-        // Prepare cache //
         $this->meow->cache->set($data);
+        $this->meow->cache->tag(self::CACHE_TAG);
         $this->meow->cache->expiresAfter($this->cacheExpire);
 
-        // Save data to cache //
         if (!$this->meow->cache->save()) {
             $lastError = "Failed to save data to cache!";
             $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
@@ -171,7 +160,10 @@ class Router {
         return true;
     }
 
-    public function route() : Controller {
+    /**
+     * @return array{controller: class-string, action: string, routeInfo: array}|null
+     */
+    public function route() : ?array {
         $this->lastError = "";
 
         // onRouteBegin Event //
@@ -180,123 +172,130 @@ class Router {
         // Load route exception handler //
         if (is_null($this->routeException)) {
             $this->routeException = new RouteException($this->meow);
+            if (!$this->routeException instanceof RouteException) {
+                $this->lastError = "Cannot create the default route exception handler!";
+                $this->meow->log->sysLog(__METHOD__ . ' - ' . $this->lastError, SysLog::WARNING);
+                $this->meow->throwException($this->lastError, 6);
+                return null;
+            }
         }
         $this->meow->profiler->record("Exception handler ready", "Router");
 
-        $this->meow->triggerEvent("onRouteExceptionReady", $this->meow, [ "router" => $this ]);
-        $this->meow->profiler->record("onRouteExceptionReady event completed", "Router");
+        // Trigger onRouteExceptionReady event //
+        if ($this->meow->triggerEvent("onRouteExceptionReady", $this->meow, [ "router" => $this ])) {
+            $this->meow->profiler->record("onRouteExceptionReady event completed", "Router");
+        }
 
-        // Calling route handler //
+        // Initialize router //
         $this->meow->controller = null;
-        $this->expCode = RouteException::ROUTE_EXP_SKIP;
-        $this->action = 'run';
-        try {
+        $this->controller = null;
+        $this->action = '';
+        $this->expCode = RouteExceptionInterface::ROUTE_EXP_SKIP;
+
+        // Load controller from cache //
+        $result = $this->loadControllerFromCache();
+        if ($result) {
+
+            // Handle cache hit //
+            if ($this->meow->triggerEvent("onRouteCacheHit", $this->meow, [ "router" => $this ])) {
+                $this->meow->profiler->record("onRouteCacheHit completed", "Router");
+            }
+
+        } else {
+
+            // Call route handler //
             foreach ($this->routeHandlerList as $handler) {
                 $result = $handler->handle();
+                if (is_int($result) && $result === RouteExceptionInterface::ROUTE_EXP_SKIP) {
+                    continue;
+                }
                 if (is_array($result)) {
-                    $controller = $this->controllerFromResult($result);
-                    if ($controller === null) {
-                        $this->expCode = RouteException::ROUTE_EXP_ERROR;
-                        $this->meow->triggerEvent('onRouteException', $this->meow, ['router' => $this]);
-                        $this->meow->profiler->record('onRouteException event completed', 'Router');
-                        if ($this->meow->controller === null) {
-                            $this->meow->controller = $this->routeException->handleException($this->expCode);
-                            $this->meow->log->sysLog(
-                                __METHOD__ . ' - Route default exception (code: ' . $this->expCode . '): ' . $this->lastError,
-                                SysLog::WARNING
-                            );
-                            $this->meow->profiler->record('Default exception handler completed', 'Router');
-                        }
-                        break;
-                    }
-                    $this->meow->controller = $controller;
-                    $this->meow->triggerEvent('onRouteGenController', $this->meow, ['router' => $this]);
-                    $this->meow->profiler->record('onRouteGenController event completed', 'Router');
-                    break;
+                    $this->saveControllerToCache($result);
                 }
-                if (is_int($result) && $result !== RouteException::ROUTE_EXP_SKIP) {
-                    $this->expCode = $result;
-                    $this->meow->triggerEvent('onRouteException', $this->meow, ['router' => $this]);
-                    $this->meow->profiler->record('onRouteException event completed', 'Router');
-                    if ($this->meow->controller === null) {
-                        $this->meow->controller = $this->routeException->handleException($this->expCode);
-                        $this->meow->log->sysLog(
-                            __METHOD__ . ' - Route default exception (code: ' . $this->expCode . '): ' . $this->lastError,
-                            SysLog::WARNING
-                        );
-                        $this->meow->profiler->record('Default exception handler completed', 'Router');
-                    }
-                    break;
-                }
+                break;
             }
-        } catch (\Throwable $exp) {
-            $this->action = 'run';
-            $this->expCode = $exp->getCode();
-            $this->lastError = $exp->getMessage();
-            $this->meow->triggerEvent('onRouteException', $this->meow, ['router' => $this]);
-            $this->meow->profiler->record('onRouteException event completed', 'Router');
-            if (is_null($this->meow->controller)) {
-                $this->meow->controller = $this->routeException->handleException($this->expCode);
-                $this->meow->log->sysLog(
-                    __METHOD__ . ' - Route default exception (code: ' . $this->expCode . '): ' . $this->lastError,
-                    SysLog::WARNING
-                );
-                $this->meow->profiler->record('Default exception handler completed', 'Router');
+        }
+        $this->meow->profiler->record("Routing completed", "Router");
+        if ($this->meow->triggerEvent('onRouteComplete', $this->meow, ['router' => $this])) {
+            $this->meow->profiler->record("onRouteComplete event completed", "Router");
+        }
+
+        $class = null;
+
+        // Object Controller from result //
+        if (is_array($result)) {
+
+            // Get controller from result //
+            $class = $this->getControllerFromResult($result);
+            if ($class === null) {
+
+                // Set error exception code and get exception controller //
+                $this->meow->log->sysLog(__METHOD__ . ' - Cannot extract controller from routing result: ' . $this->lastError, SysLog::WARNING);
+                $result = RouteExceptionInterface::ROUTE_EXP_ERROR;
             }
         }
 
-        if (!$this->meow->controller) {
-            $this->expCode = RouteException::ROUTE_EXP_NOT_FOUND;
-            $this->meow->triggerEvent('onRouteNotFound', $this->meow, ['router' => $this]);
-            $this->meow->profiler->record('onRouteNotFound event completed', 'Router');
-            if (!$this->meow->controller) {
-                $this->meow->controller = $this->routeException->handleException(RouteException::ROUTE_EXP_NOT_FOUND);
-                $this->meow->log->sysLog(
-                    __METHOD__ . ' - Route not found exception (code: ' . $this->expCode . '): ' . $this->lastError,
-                    SysLog::WARNING
-                );
-                $this->meow->profiler->record('Not found exception handler completed', 'Router');
+        if ($result === null || (is_int($result) && $result === RouteExceptionInterface::ROUTE_EXP_SKIP)) {
+            $result = RouteExceptionInterface::ROUTE_EXP_NOT_FOUND;
+        }
+
+        // Handle exception code //
+        if (is_int($result)) {
+            $this->expCode = $result;
+            $expResult = $this->routeException->handle($this->expCode, is_array($this->routeInfo) ? $this->routeInfo : []);
+            $class = is_array($expResult) ? $this->getControllerFromResult($expResult) : null;
+            if ($class === null) {
+                $this->lastError = "Cannot extract controller from exception handler: " . $this->lastError;
+                $this->meow->log->sysLog(__METHOD__ . ' - ' . $this->lastError, SysLog::ERROR);
+                $this->meow->throwException($this->lastError, 7);
+                return null;
             }
         }
 
-        // onRouteEnd Event //
-        $this->meow->triggerEvent("onRouteEnd", $this->meow, [ "router" => $this ]);
-        $this->meow->profiler->record("onRouteEnd event completed", "Router");
-
-        // Save model to cache //
-        $this->saveControllerToCache($this->meow->controller);
-
-        return $this->meow->controller;
+        $routeResult = [
+            "controller" => $class,
+            "action" => $this->action,
+            "routeInfo" => $this->routeInfo,
+        ];
+        $this->meow->profiler->record("Controller preparation completed", "Router");
+        if ($this->meow->triggerEvent('onRouteResultReady', $this->meow, ['router' => $this])) {
+            $this->meow->profiler->record("onRouteResultReady event completed", "Router");
+        }
+        return $routeResult;
     }
 
-    private function controllerFromResult(array $result): ?Controller {
+    /**
+     * @return class-string|null
+     */
+    private function getControllerFromResult(array $result): ?string {
+        $this->lastError = "";
         $class = $result['controller'] ?? null;
-        $method = $result['method'] ?? 'run';
+        $method = $result['method'] ?? null;
         $info = $result['routeInfo'] ?? null;
         if (!is_string($class) || !is_string($method) || !is_array($info)) {
-            $this->lastError = 'Router: invalid handle() success array';
+            $this->lastError = 'Invalid handle() success array';
             return null;
         }
         if ($method === '') {
             $method = 'run';
         }
         if (!class_exists($class) || !is_a($class, Controller::class, true)) {
-            $this->lastError = 'Router: not a Controller: ' . $class;
+            $this->lastError = "Class '$class' is not a Controller!";
             return null;
         }
         $ref = new \ReflectionClass($class);
         if (!$ref->isInstantiable()) {
-            $this->lastError = 'Router: not a Controller: ' . $class;
+            $this->lastError = "Class '$class' is not a Controller!";
             return null;
         }
         if (!$ref->hasMethod($method) || !$ref->getMethod($method)->isPublic() || $ref->getMethod($method)->isStatic()) {
-            $this->lastError = 'Router: missing public action: ' . $class . '::' . $method;
+            $this->lastError = 'Missing public action method: ' . $class . '::' . $method;
             return null;
         }
-        $controller = new $class($this->meow);
-        $this->setRouteInfo($info);
+
         $this->action = $method;
-        return $controller;
+        $this->routeInfo = $info;
+        return $class;
     }
 
 }

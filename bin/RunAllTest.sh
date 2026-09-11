@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Project root is the parent of this script's directory (bin/).
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
+cd "$SCRIPT_DIR/.."
 
 if [[ ! -f "vendor/bin/phpunit" ]]; then
     echo "[ERROR] PHPUnit not found at vendor/bin/phpunit"

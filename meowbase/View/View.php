@@ -3,22 +3,21 @@
  * Model.php - Base class for Router-resolved application models
  *
  * Subclasses receive MeowBase, PropertyCtrl, and ErrorCtrl. Default run() only
- * fires onModelRunBegin / onModelRunEnd. MeowBase::run() stores the matched model
- * on $meow->model but does not call run() - wire onBeforeRunModel or invoke it
- * yourself.
+ * fires onModelRunBegin / onModelRunEnd. Controllers (not Router) construct and
+ * run Models when needed.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
- * @package Paheon\MeowBase2\Model
+ * @package Paheon\MeowBase2\View
  */
-namespace Paheon\MeowBase2\Model;
+namespace Paheon\MeowBase2\View;
 
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
 
-class Model {
+class View {
     use PropertyCtrl;
     use ErrorCtrl;
 
@@ -29,9 +28,9 @@ class Model {
         $this->meow = $meow;
     }
 
-    public function run():void {
-        $this->meow->triggerEvent("onModelRunBegin");
+    public function render():void {
+        $this->meow->triggerEvent("onViewRenderBegin");
 
-        $this->meow->triggerEvent("onModelRunEnd");
+        $this->meow->triggerEvent("onViewRenderEnd");
     }
 }

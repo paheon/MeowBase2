@@ -100,7 +100,7 @@ $host->unregisterEvent('demo.event', $id);
 
 ### 3. 類似 `onBeforeController` 的 EventList（MeowBase）
 
-`MeowBase::run()` 會觸發 `onBeforeController`，然後自行呼叫 `$controller->run()`。可用來掛副作用：
+`MeowBase::webRun()` 會觸發 `onBeforeController`，然後呼叫路由指定的 controller action。可用來掛副作用：
 
 ```php
 use Paheon\MeowBase2\MeowBase;
@@ -112,7 +112,7 @@ $meow->registerEvent('onBeforeController', static function (array $payload): voi
     // 可選：在 controller->run() 前做驗證／記錄
 });
 
-$meow->run();
+$meow->webRun();
 ```
 
 ### 4. ErrorCtrl：throwException 與靜默 `$lastError`

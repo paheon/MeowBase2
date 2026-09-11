@@ -19,32 +19,19 @@ use Paheon\MeowBase2\Trait\PropertyCtrl;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\EventList;
 
-class Controller {
+abstract class Controller implements ControllerInterface {
 
     use PropertyCtrl;
     use ErrorCtrl;
-    use EventList;
 
     protected   MeowBase        $meow;                      // MeowBase Object
-    protected   array           $models = [];              // Models
+    protected   array           $routeInfo = [];           // Hop list from Router::route()
     protected   array           $views = [];               // Views
 
-    public function __construct(MeowBase $meow) {
-        $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'models', 'views' ]);
+    public function __construct(MeowBase $meow, array $routeInfo = []) {
+        $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'routeInfo', 'models', 'views' ]);
         $this->meow = $meow;
-    }
-
-    public function registerModel(array|Model $model): void {
-        if (is_array($model)) {
-            foreach ($model as $m) {
-                $this->registerModel($m);
-            }
-        } else {
-            if (in_array($model, $this->models)) {
-                return;
-            }
-            $this->models[] = $model;
-        }    
+        $this->routeInfo = $routeInfo;
     }
 
     public function registerView(array|View $view): void {
@@ -60,13 +47,5 @@ class Controller {
         }
     }
 
-    public function run(): Response {
-        foreach ($this->models as $model) {
-            $model->prepare();
-        }
-        foreach ($this->views as $view) {
-            $view->prepare();
-        }
-        return $this->meow->response;
-    }
+    public abstract function run(): ?Response;
 }

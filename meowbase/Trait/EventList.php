@@ -31,12 +31,12 @@ trait EventList {
      * @param array<string, mixed> $args
      * @return array<int, mixed>
      */
-    public function triggerEvent(string $event, mixed $caller = null, array $args = []): array {
-        $result = [];
+    public function triggerEvent(string $event, mixed $caller = null, array $args = []): ?array {
         if (!isset($this->eventList[$event])) {
-            return $result;
+            return null;
         }
 
+        $result = [];
         foreach ($this->eventList[$event] as $handlerID => $callback) {
             $payload = ['event' => $event, 'caller' => $caller, 'handlerID' => $handlerID] + $args;
             $result[$handlerID] = call_user_func_array($callback, [$payload]);

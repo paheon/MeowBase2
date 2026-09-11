@@ -100,7 +100,7 @@ $host->unregisterEvent('demo.event', $id);
 
 ### 3. EventList like `onBeforeController` (MeowBase)
 
-`MeowBase::run()` triggers `onBeforeController`, then calls `$controller->run()` itself. Hook for side effects:
+`MeowBase::webRun()` triggers `onBeforeController`, then calls the named controller action. Hook for side effects:
 
 ```php
 use Paheon\MeowBase2\MeowBase;
@@ -109,10 +109,10 @@ use Paheon\MeowBase2\MeowBase;
 $meow->registerEvent('onBeforeController', static function (array $payload): void {
     /** @var MeowBase $host */
     $host = $payload['caller']; // EventList always passes [event, caller, handlerID] + args
-    // optional: auth / logging before controller->run()
+    // optional: auth / logging before the named controller action
 });
 
-$meow->run();
+$meow->webRun();
 ```
 
 ### 4. ErrorCtrl: throwException vs silent `$lastError`

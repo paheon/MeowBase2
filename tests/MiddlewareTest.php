@@ -51,18 +51,30 @@ final class MiddlewareTest extends TestCase {
     }
 
     public function testNullLinkReturnsSkip(): void {
-        $mw = new class($this->createMeow()) extends Middleware {};
+        $mw = new class($this->createMeow()) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                return $this->walkLink($relUrl);
+            }
+        };
         self::assertSame(RouteException::ROUTE_EXP_SKIP, $mw->handle());
     }
 
     public function testConstructRejectsInvalidLinkArrayElement(): void {
         $this->expectException(\Exception::class);
-        new class($this->createMeow(), [new \stdClass()]) extends Middleware {};
+        new class($this->createMeow(), [new \stdClass()]) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                return $this->walkLink($relUrl);
+            }
+        };
     }
 
     public function testFirstNonSkipSiblingWinsAndPrependsRouteInfo(): void {
         $meow = $this->createMeow();
-        $skip = new class($meow) extends Middleware {};
+        $skip = new class($meow) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                return $this->walkLink($relUrl);
+            }
+        };
         $leaf = new class($meow) extends Middleware {
             public function handle(string $relUrl = ''): int|array {
                 $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
@@ -73,7 +85,12 @@ final class MiddlewareTest extends TestCase {
                 ];
             }
         };
-        $outer = new class($meow, [$skip, $leaf]) extends Middleware {};
+        $outer = new class($meow, [$skip, $leaf]) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+                return $this->walkLink($relUrl);
+            }
+        };
         $result = $outer->handle('/kept');
         self::assertIsArray($result);
         self::assertSame(MiddlewareTestController::class, $result['controller']);

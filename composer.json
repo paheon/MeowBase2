@@ -18,7 +18,8 @@
     },
     "autoload": {
         "psr-4": {
-            "Paheon\\MeowBase2\\": "meowbase/"
+            "Paheon\\MeowBase2\\": "meowbase/",
+            "Paheon\\MeowBase2\\App\\": "meowbase-app/"
         }
     },
     "suggest": {

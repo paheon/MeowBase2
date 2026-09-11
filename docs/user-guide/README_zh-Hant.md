@@ -10,7 +10,7 @@
 
 | 群組          | 正體中文                              | English                 | 摘要                                                                         |
 | ----------- | --------------------------------- | ----------------------- | -------------------------------------------------------------------------- |
-| Core        | [zh-Hant](zh-Hant/Core.md)        | [en](en/Core.md)        | 生命週期：啟動 + `MeowBase::run()` 事件；Container、Config                            |
+| Core        | [zh-Hant](zh-Hant/Core.md)        | [en](en/Core.md)        | 生命週期：啟動 + `MeowBase::webRun()` 事件；Container、Config                            |
 | API         | [zh-Hant](zh-Hant/API.md)         | [en](en/API.md)         | JsonAPI 請求／回應生命週期                                                          |
 | Cache       | [zh-Hant](zh-Hant/Cache.md)       | [en](en/Cache.md)       | findItem → set/tag/save；CacheFactory                                       |
 | CachedDB    | [zh-Hant](zh-Hant/CachedDB.md)    | [en](en/CachedDB.md)    | Cache-aside 資料庫；CSV/SQL + factory                                          |
@@ -19,7 +19,7 @@
 | DTree       | [zh-Hant](zh-Hant/DTree.md)       | [en](en/DTree.md)       | 建樹 → 路徑 → iterator                                                         |
 | HTML        | [zh-Hant](zh-Hant/HTML.md)        | [en](en/HTML.md)        | Request / Response；以事件串接 `send()`                                          |
 | Mail        | [zh-Hant](zh-Hant/Mail.md)        | [en](en/Mail.md)        | Mailer 寄送／非同步；MailBox IMAP                                                 |
-| Model       | [zh-Hant](zh-Hant/Model.md)       | [en](en/Model.md)       | 可選 Model；由 `MeowBase::run()` 執行 Controller                                  |
+| Model       | [zh-Hant](zh-Hant/Model.md)       | [en](en/Model.md)       | 可選 Model；由 `MeowBase::webRun()` 執行 Controller                                  |
 | ProcessPool | [zh-Hant](zh-Hant/ProcessPool.md) | [en](en/ProcessPool.md) | start/tick/stop；EXIT_HAD_WORK / IDLE                                       |
 | Profiler    | [zh-Hant](zh-Hant/Profiler.md)    | [en](en/Profiler.md)    | record → report；記憶體／檔案驅動                                                   |
 | Queue       | [zh-Hant](zh-Hant/Queue.md)       | [en](en/Queue.md)       | Transport + Dispatcher/Receiver/Worker；`bin/queue.php` |

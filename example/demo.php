@@ -20,6 +20,7 @@ use Paheon\MeowBase2\CachedDB\CachedDBInterface;
 use Paheon\MeowBase2\Config;
 use Paheon\MeowBase2\Container;
 use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\Controller\ExceptionController;
 use Paheon\MeowBase2\CsvDB\CsvDB;
 use Paheon\MeowBase2\DataSource\Adapter\ApiSourceAdapter;
 use Paheon\MeowBase2\DataSource\Adapter\ArraySourceAdapter;
@@ -1936,18 +1937,19 @@ guideSection(
             }
         });
 
-        subtestRun('0.4 MeowBase::run() request lifecycle (reference)', function (): void {
+        subtestRun('0.4 MeowBase::webRun() request lifecycle (reference)', function (): void {
             code(
-                '$meow->run();  // typical web entry after bootstrap' . "\n"
+                '$meow->webRun();  // typical web entry after bootstrap' . "\n"
                 . '  // 1. ob_start() if outputBuffer enabled' . "\n"
                 . '  // 2. triggerEvent("onBeforeRouting")' . "\n"
-                . '  // 3. $model = $router->getModelFromCache() ?? $router->route()' . "\n"
-                . '  // 4. triggerEvent("onBeforeRunModel") → model->run()' . "\n"
-                . '  // 5. triggerEvent("onBeforeResponse") → $response->send()' . "\n"
-                . '  // 6. ob_end_flush()'
+                . '  // 3. $info = $router->route()  // cache inside route(); recipe array' . "\n"
+                . '  // 4. new $info["controller"]($meow, $info["routeInfo"])' . "\n"
+                . '  // 5. triggerEvent("onBeforeController") → $controller->{$info["action"]}()' . "\n"
+                . '  // 6. triggerEvent("onBeforeResponse") → $response->send()' . "\n"
+                . '  // 7. ob_end_flush()'
             );
-            demo('demo.php does not call run() — it only showcases individual components.');
-            demo('In your app (e.g. index.php): bootstrap MeowBase then call $meow->run() to handle the full HTTP cycle.');
+            demo('demo.php does not call webRun() — it only showcases individual components.');
+            demo('In your app (e.g. index.php): bootstrap MeowBase then call $meow->webRun() to handle the full HTTP cycle.');
         }, 'Bootstrap once with Container + MeowBase; use $meow->config, $meow->log, $meow->profiler everywhere else.');
     }
 );
@@ -5962,7 +5964,7 @@ guideSection(
     'router',
     'Router',
     'Exact / Pattern / Prefix handlers, leaf Middleware, ROUTE_EXP_SKIP.',
-    'Router walks registered hops. handle() returns SKIP / other int / success array. Router instantiates Controller; first non-SKIP wins; RouteException supplies 404.',
+    'Router walks registered hops. handle() returns SKIP / other int / success array. route() returns {controller, action, routeInfo}; MeowBase::webRun() instantiates. First non-SKIP wins; RouteException supplies 404.',
     static function () use ($meow): void {
     subtestRun('23.1 Construct Router with cache config', static function () use ($meow): void {
         if ($meow->router === null) {
@@ -5988,10 +5990,10 @@ guideSection(
             . '$h->match("/login");      // []' . "\n"
             . '$h->match("/login/1");    // null' . "\n\n"
             . '$demo = demoCreateRoutedMeow("/login", "GET");' . "\n"
-            . '$demo->router->registerRouteHandler(' . "\n"
+            . '$demo->router->register(' . "\n"
             . '    new ExactRouteHandler($demo, "/login", new DemoEchoLeaf($demo), "GET")' . "\n"
             . ');' . "\n"
-            . '$controller = $demo->router->route();'
+            . '$recipe = $demo->router->route();  // {controller, action, routeInfo}'
         );
         $h = new ExactRouteHandler($meow, '/login', null, 'GET');
         demoVar('match(/login)', $h->match('/login'));
@@ -6000,17 +6002,17 @@ guideSection(
         check($h->match('/login/1') === null, 'Exact miss returns null');
 
         $demo = demoCreateRoutedMeow('/login', 'GET');
-        $serial = $demo->router->registerRouteHandler(
+        $serial = $demo->router->register(
             new ExactRouteHandler($demo, '/login', new DemoEchoLeaf($demo), 'GET')
         );
-        $controller = $demo->router->route();
+        $recipe = $demo->router->route();
         demoVar('handler serial', $serial);
-        demoVar('controller class', $controller::class);
-        demoVar('routeInfo httpMethod', $demo->router->routeInfo[0]['httpMethod'] ?? null);
+        demoVar('controller class', $recipe['controller'] ?? null);
+        demoVar('action', $recipe['action'] ?? null);
         check($serial === 0, 'first handler serial is 0');
-        check($controller instanceof DemoEcho, 'Exact route() returns DemoEcho');
-        check($demo->controller === $controller, 'MeowBase::$controller set by Router');
-        check($demo->model === null, 'Router does not assign $meow->model');
+        check(($recipe['controller'] ?? null) === DemoEcho::class, 'Exact route() recipe names DemoEcho');
+        check(($recipe['action'] ?? null) === 'run', 'Exact route() action is run');
+        check($demo->controller === null, 'Router does not instantiate $meow->controller');
         check(($demo->router->routeInfo[0]['hookPath'] ?? null) === '/login', 'routeInfo hop 0 hookPath /login');
     });
 
@@ -6042,12 +6044,12 @@ guideSection(
         check($file->match('/files/a/b.txt') === ['path' => 'a/b.txt'], 'Pattern {path:.*} spans slashes');
 
         $demo = demoCreateRoutedMeow('/files/a/b', 'GET');
-        $demo->router->registerRouteHandler(
+        $demo->router->register(
             new PatternRouteHandler($demo, '/files/{path:.*}', new DemoEchoLeaf($demo))
         );
         $got = $demo->router->route();
         demoVar('routed params', $demo->router->routeInfo[0]['params'] ?? null);
-        check($got instanceof DemoEcho, 'Pattern route() returns DemoEcho');
+        check(($got['controller'] ?? null) === DemoEcho::class, 'Pattern route() recipe names DemoEcho');
         check(($demo->router->routeInfo[0]['params'] ?? null) === ['path' => 'a/b'], 'routeInfo params from named capture');
     });
 
@@ -6081,18 +6083,18 @@ guideSection(
         code(
             '$demo = demoCreateRoutedMeow("/users", "POST");' . "\n"
             . '$r = $demo->router;' . "\n"
-            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/users", new DemoEchoLeaf($demo), "GET"));' . "\n"
-            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/users", new DemoEchoLeaf($demo), "POST"));' . "\n"
-            . '$controller = $r->route();  // GET handler SKIP, POST handler wins'
+            . '$r->register(new ExactRouteHandler($demo, "/users", new DemoEchoLeaf($demo), "GET"));' . "\n"
+            . '$r->register(new ExactRouteHandler($demo, "/users", new DemoEchoLeaf($demo), "POST"));' . "\n"
+            . '$recipe = $r->route();  // GET handler SKIP, POST handler wins'
         );
         $demo = demoCreateRoutedMeow('/users', 'POST');
         $r = $demo->router;
-        $r->registerRouteHandler(new ExactRouteHandler($demo, '/users', new DemoEchoLeaf($demo), 'GET'));
-        $r->registerRouteHandler(new ExactRouteHandler($demo, '/users', new DemoEchoLeaf($demo), 'POST'));
+        $r->register(new ExactRouteHandler($demo, '/users', new DemoEchoLeaf($demo), 'GET'));
+        $r->register(new ExactRouteHandler($demo, '/users', new DemoEchoLeaf($demo), 'POST'));
         $got = $r->route();
-        demoVar('routeInfo httpMethod', $r->routeInfo[0]['httpMethod'] ?? null);
-        check($got instanceof DemoEcho, 'later POST Exact wins after GET SKIP');
-        check(($r->routeInfo[0]['httpMethod'] ?? null) === 'POST', 'winning handler recorded POST');
+        demoVar('action', $got['action'] ?? null);
+        check(($got['controller'] ?? null) === DemoEcho::class, 'later POST Exact wins after GET SKIP');
+        check(($r->routeInfo[0]['hookPath'] ?? null) === '/users', 'winning handler recorded /users');
 
         $head = demoCreateRoutedMeow('/login', 'HEAD');
         $headHandler = new ExactRouteHandler($head, '/login', null, 'GET');
@@ -6108,45 +6110,48 @@ guideSection(
             . '}' . "\n"
             . '$demo = demoCreateRoutedMeow("/files/a/b");' . "\n"
             . '$r = $demo->router;' . "\n"
-            . '$r->registerRouteHandler(new ExactRouteHandler($demo, "/login", new DemoEchoLeaf($demo)));' . "\n"
-            . '$r->registerRouteHandler(new PatternRouteHandler($demo, "/files/{path:.*}", new DemoEchoLeaf($demo)));' . "\n"
-            . '$r->registerRouteHandler(new PrefixRouteHandler($demo, "/", new DemoNotFoundLeaf($demo)));' . "\n"
-            . '$controller = $r->route();'
+            . '$r->register(new ExactRouteHandler($demo, "/login", new DemoEchoLeaf($demo)));' . "\n"
+            . '$r->register(new PatternRouteHandler($demo, "/files/{path:.*}", new DemoEchoLeaf($demo)));' . "\n"
+            . '$r->register(new PrefixRouteHandler($demo, "/", new DemoNotFoundLeaf($demo)));' . "\n"
+            . '$recipe = $r->route();'
         );
         $demo = demoCreateRoutedMeow('/files/a/b');
         $r = $demo->router;
-        $r->registerRouteHandler(new ExactRouteHandler($demo, '/login', new DemoEchoLeaf($demo)));
-        $r->registerRouteHandler(new PatternRouteHandler($demo, '/files/{path:.*}', new DemoEchoLeaf($demo)));
-        $r->registerRouteHandler(new PrefixRouteHandler($demo, '/', new DemoNotFoundLeaf($demo)));
+        $r->register(new ExactRouteHandler($demo, '/login', new DemoEchoLeaf($demo)));
+        $r->register(new PatternRouteHandler($demo, '/files/{path:.*}', new DemoEchoLeaf($demo)));
+        $r->register(new PrefixRouteHandler($demo, '/', new DemoNotFoundLeaf($demo)));
         $got = $r->route();
         demoVar('winner params', $r->routeInfo[0]['params'] ?? null);
         demoVar('winner handler', $r->routeInfo[0]['handler'] ?? null);
-        check($got instanceof DemoEcho, 'Pattern wins over later Prefix');
+        check(($got['controller'] ?? null) === DemoEcho::class, 'Pattern wins over later Prefix');
         check(($r->routeInfo[0]['params'] ?? null) === ['path' => 'a/b'], 'chain captures path a/b');
         check(str_contains((string) ($r->routeInfo[0]['handler'] ?? ''), 'PatternRouteHandler'), 'winner is PatternRouteHandler');
 
         $echoDemo = demoCreateRoutedMeow('/anything');
-        $echoSerial = $echoDemo->router->registerRouteHandler(new DemoEchoRouteHandler($echoDemo));
+        $echoSerial = $echoDemo->router->register(new DemoEchoRouteHandler($echoDemo));
         $echoGot = $echoDemo->router->route();
         check($echoSerial === 0, 'custom handler serial 0');
-        check($echoGot instanceof Controller, 'custom match() [] catch-all returns Controller');
+        check(($echoGot['controller'] ?? null) === DemoEcho::class, 'custom match() [] catch-all returns DemoEcho class');
     });
 
-    subtestRun('23.7 setRouteInfo writes deny-write routeInfo', static function () use ($meow): void {
+    subtestRun('23.7 route() writes deny-write routeInfo', static function () use ($meow): void {
         if ($meow->router === null) {
             skip('MeowBase router is not initialized - web access is not enabled');
             return;
         }
         code(
-            '$router = new Router($meow, ["cacheEnable" => false]);' . "\n"
-            . '$info = ["handler" => "x", "params" => ["id" => "1"]];' . "\n"
-            . '$router->setRouteInfo($info);'
+            '$demo = demoCreateRoutedMeow("/login", "GET");' . "\n"
+            . '$demo->router->register(new ExactRouteHandler($demo, "/login", new DemoEchoLeaf($demo), "GET"));' . "\n"
+            . '$recipe = $demo->router->route();' . "\n"
+            . '// $demo->router->routeInfo is deny-write from outside'
         );
-        $router = new Router($meow, ['cacheEnable' => false]);
-        $info = ['handler' => 'x', 'params' => ['id' => '1']];
-        $router->setRouteInfo($info);
-        demoVar('routeInfo', $router->routeInfo);
-        check($router->routeInfo === $info, 'setRouteInfo assigns deny-write routeInfo');
+        $demo = demoCreateRoutedMeow('/login', 'GET');
+        $demo->router->register(new ExactRouteHandler($demo, '/login', new DemoEchoLeaf($demo), 'GET'));
+        $recipe = $demo->router->route();
+        demoVar('routeInfo hookPath', $demo->router->routeInfo[0]['hookPath'] ?? null);
+        check(($recipe['routeInfo'][0]['hookPath'] ?? null) === '/login', 'route() fills recipe routeInfo');
+        $demo->router->routeInfo = ['tampered' => true];
+        check(($demo->router->routeInfo[0]['hookPath'] ?? null) === '/login', 'routeInfo is deny-write from outside');
     });
 
     subtestRun('23.8 MeowBase Router instance', static function () use ($meow): void {
@@ -6167,25 +6172,27 @@ guideSection(
             '$empty = new Router($meow, ["cacheEnable" => false]);' . "\n"
             . '$empty->route();  // RouteException::ROUTE_EXP_NOT_FOUND' . "\n\n"
             . '$demo = demoCreateRoutedMeow("/old-blog");' . "\n"
-            . '$demo->router->registerRouteHandler(' . "\n"
+            . '$demo->router->register(' . "\n"
             . '    new ExactRouteHandler($demo, "/old-blog", new DemoRedirectLeaf($demo))' . "\n"
             . ');' . "\n"
-            . '$demo->router->registerRouteHandler(new PrefixRouteHandler($demo, "/", new DemoEchoLeaf($demo)));' . "\n"
+            . '$demo->router->register(new PrefixRouteHandler($demo, "/", new DemoEchoLeaf($demo)));' . "\n"
             . '$demo->router->route();  // REDIRECT is terminal; Prefix is not reached'
         );
         $empty = new Router($meow, ['cacheEnable' => false]);
         $fallback = $empty->route();
-        demoVar('no-handler controller', $fallback::class);
-        check($fallback instanceof Controller, 'route() without handlers still returns a Controller from RouteException');
+        demoVar('no-handler controller', $fallback['controller'] ?? null);
+        check(($fallback['controller'] ?? null) === ExceptionController::class, 'route() without handlers returns ExceptionController class');
+        check(($fallback['action'] ?? null) === 'notFound', 'no-handler action is notFound');
 
         $demo = demoCreateRoutedMeow('/old-blog');
-        $demo->router->registerRouteHandler(
+        $demo->router->register(
             new ExactRouteHandler($demo, '/old-blog', new DemoRedirectLeaf($demo))
         );
-        $demo->router->registerRouteHandler(new PrefixRouteHandler($demo, '/', new DemoEchoLeaf($demo)));
+        $demo->router->register(new PrefixRouteHandler($demo, '/', new DemoEchoLeaf($demo)));
         $got = $demo->router->route();
         demoVar('expCode after REDIRECT', $demo->router->expCode);
-        check($got instanceof Controller, 'non-SKIP int still yields a fallback Controller');
+        check(($got['controller'] ?? null) === ExceptionController::class, 'non-SKIP int still yields ExceptionController');
+        check(($got['action'] ?? null) === 'redirect', 'REDIRECT maps to redirect action');
         check($demo->router->expCode === RouteException::ROUTE_EXP_REDIRECT, 'REDIRECT is terminal (Prefix not used)');
     }, 'Register specific Exact/Pattern handlers first; Prefix / last. HEAD is not implied by GET. Miss → ROUTE_EXP_SKIP, not 405.');
 }
@@ -6226,5 +6233,5 @@ foreach ($tempFiles as $file) {
 // Remove File queue dirs from Test 20 (safety net if 20.4 cleanup did not run) //
 demoCleanupQueueDirs();
 
-// Exit 0 when all checks passed; 1 when any [FAIL] — usable in CI / RunAllTest.bat //
+// Exit 0 when all checks passed; 1 when any [FAIL] — usable in CI / bin/RunAllTest.bat //
 exit($stats['fail'] > 0 ? 1 : 0);

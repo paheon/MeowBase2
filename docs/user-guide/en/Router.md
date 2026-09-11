@@ -3,59 +3,58 @@
 [正體中文](../zh-Hant/Router.md)
 
 ## Design Philosophy
-MeowBase2's Router subsystem converts HTTP requests into application Controllers by iterating through registered hops (RouteHandler and/or Middleware) until one returns a success array. It follows an early-exit pattern: the first non-SKIP result wins. Router instantiates the Controller from the `controller` class name; MeowBase later calls `$controller->{$router->action}()`. If no hop resolves the route, a dedicated Exception Handler kicks in to provide default behavior (e.g., 404 Not Found).
+MeowBase2's Router subsystem converts HTTP requests into a controller **recipe** `{controller, action, routeInfo}` by iterating registered hops until one returns a success array. The first non-SKIP result wins. `MeowBase::webRun()` instantiates the Controller with `routeInfo` and calls the named action. If no hop resolves the route, `RouteException::handle()` supplies a fallback recipe (e.g. 404 `notFound`).
 
 ## How it works & when to use
 Use `Router` to map URL paths to Controllers in your web application. Typically used in conjunction with the [HTML](HTML.md) components (`Request` and `Response`), the `Router` is automatically instantiated by `MeowBase` if `webAccess` is enabled during bootstrap.
 
-1. Hops (`RouteHandler` or `Middleware`) are registered via `registerRouteHandler`. Prefer the built-in Exact / Pattern / Prefix handlers under `Paheon\MeowBase2\Router\Handler`, with a leaf `Middleware` that returns the success array.
-2. When `route()` is called, it iterates through all registered hops and calls `handle()` (default `$relUrl` is `""`).
-3. The first hop to return a success array wins, terminating the search. Router does `new $class($meow)` and sets `$router->action`.
-4. The resolved `Controller` is stored on `$meow->controller` and used by the application.
-5. If an exception occurs, or no hop matches, `RouteException` provides fallback controllers based on codes like `ROUTE_EXP_NOT_FOUND` or `ROUTE_EXP_ERROR`.
+1. Hops (`RouteHandler` or `Middleware`) are registered via `register`. Prefer the built-in Exact / Pattern / Prefix handlers under `Paheon\MeowBase2\Router\Handler`, with a leaf `Middleware` that returns the success array.
+2. When `route()` is called, it looks up the route cache (if enabled), then iterates registered hops and calls `handle()` (default `$relUrl` is `""`).
+3. The first hop to return a success array wins. `route()` returns `{controller (class-string), action, routeInfo}` — it does **not** instantiate the Controller.
+4. `MeowBase::webRun()` does `new $class($meow, $routeInfo)` and `$controller->{$action}()`.
+5. If an exception occurs, or no hop matches, `RouteException::handle()` provides a fallback recipe (`ExceptionController` + `notFound` / `error` / …).
 
 Path matching uses `$meow->request->getPath()` (not the full URL) when `$relUrl === ""`. Nested hops receive a remainder `$relUrl` and do **not** re-read the original request path. Miss or wrong HTTP method → `ROUTE_EXP_SKIP` (try the next hop). There is no 405 in v1. `HEAD` is **not** implied by `GET`.
 
-The router also features built-in caching (`cacheEnable`, `cacheExpire`) to bypass the hop iteration for heavily accessed, unchanging routes. `MeowBase::run()` checks the cache before calling `route()`.
+The router also features built-in caching (`cacheEnable`, `cacheExpire`) to bypass the hop iteration for heavily accessed, unchanging routes. Cache lookup and save happen **inside** `Router::route()`.
 
 ## Lifecycle
 
-Early-exit chain: first success array wins; `ROUTE_EXP_SKIP` continues; any other non-SKIP int → `onRouteException` → `handleException`.
+Early-exit chain: first success array wins; `ROUTE_EXP_SKIP` continues; any other non-SKIP int → `RouteException::handle(code)`.
 
 ```text
-MeowBase::run() / app entry
+MeowBase::webRun() / app entry
 ───────────────────────────
-1. loadControllerFromCache()    (if cacheEnable)
-   → hit?  use cached Controller, skip hops
-   → miss? continue
-
-2. route()
+1. route()
    → ensure RouteException ready (onRouteExceptionReady)
-   → foreach registered hop (RouteHandler or Middleware):
-        handle()
-          · return success array    → new $class($meow); set action + routeInfo;
-                                      onRouteGenController; stop loop
-          · return ROUTE_EXP_SKIP   → try next hop
-          · return other int        → onRouteException → RouteException::handleException(code)
-          · throw Exception         → onRouteException → RouteException::handleException(code)
-   → if still no Controller         → onRouteNotFound → handleException(ROUTE_EXP_NOT_FOUND)
-   → onRouteEnd
-   → saveControllerToCache(controller)
+   → loadControllerFromCache() if cacheEnable
+     · hit?  onRouteCacheHit; skip hops
+     · miss? foreach registered hop:
+          handle()
+            · return success array    → saveControllerToCache; stop loop
+            · return ROUTE_EXP_SKIP   → try next hop
+            · return other int        → stop; handle(code)
+   → onRouteComplete
+   → validate recipe (missing/non-public action → ROUTE_EXP_ERROR)
+   → if SKIP / no result            → handle(ROUTE_EXP_NOT_FOUND)
+   → onRouteResultReady
+   → return {controller, action, routeInfo}
 
-3. App uses Controller ($meow->controller)
-   MeowBase calls $controller->{$router->action}()
+2. MeowBase::webRun()
+   new $info['controller']($meow, $info['routeInfo'])
+   $controller->{$info['action']}()
 ```
 
 | Step | Who | What |
 |------|-----|------|
 | Cache lookup | `Router::loadControllerFromCache` | Key = `request->getURL()`; skipped when `cacheEnable` is false |
-| Register | `registerRouteHandler` | Append a `RouteHandler` or `Middleware` (order matters) |
+| Register | `register` | Append a `RouteHandler` or `Middleware` (order matters) |
 | Match | each `handle()` | RouteHandler: normalize path, `match()`, check methods, write `$this->routeInfo`, walk `$link` with remainder `$relUrl`. Middleware: filter or return a result |
-| Win | first success array | Early-exit; Router instantiates Controller; later hops are not called |
+| Win | first success array | Early-exit; `route()` returns a class-string recipe; later hops are not called |
 | Skip | `ROUTE_EXP_SKIP` (`0`) | Continue to the next hop (path miss, method miss, or hit with no next hop) |
-| Special | other `ROUTE_EXP_*` int | Stop; `onRouteException` then `handleException` if still no controller |
-| Fallback | `RouteException` | 404 / error / redirect / prohibited / unknown → default `Controller` |
-| Cache store | `saveControllerToCache` | Persist resolved controller class + `routeInfo` when cache enabled |
+| Special | other `ROUTE_EXP_*` int | Stop; `RouteException::handle(code)` |
+| Fallback | `RouteException` | 404 / error / redirect / prohibited / unknown → `ExceptionController` action |
+| Cache store | `saveControllerToCache` | Persist `{controller, method, routeInfo}` when cache enabled |
 
 ## Usage
 
@@ -79,10 +78,10 @@ $leaf = new class($meow) extends Middleware {
     }
 };
 
-$router->registerRouteHandler(new ExactRouteHandler($meow, '/login', $leaf, 'GET'));
-$router->registerRouteHandler(new PatternRouteHandler($meow, '/users/{id:\d+}', $leaf, 'GET'));
-$router->registerRouteHandler(new PrefixRouteHandler($meow, '/api', $leaf));
-$controller = $meow->router->route();
+$router->register(new ExactRouteHandler($meow, '/login', $leaf, 'GET'));
+$router->register(new PatternRouteHandler($meow, '/users/{id:\d+}', $leaf, 'GET'));
+$router->register(new PrefixRouteHandler($meow, '/api', $leaf));
+$recipe = $meow->router->route();
 ```
 
 ### Built-in handlers
@@ -97,6 +96,57 @@ Constructor for all: `(MeowBase $meow, string $hookPath, RouteHandlerInterface|M
 
 - `$link`: one next hop, an ordered list of alternatives (first non-SKIP wins), or `null` / `[]` (this hop is last). Hit + no next hops → `ROUTE_EXP_SKIP` (Router tries the next **top-level** hop).
 - `$methods`: `'*'`, a single method string (e.g. `'GET'`), or a list (e.g. `['GET', 'POST']`). `HEAD` is not implied by `GET` — list both if needed. With methods and no link: `new ExactRouteHandler($meow, '/login', null, 'GET')`.
+
+### `match(string $path): ?array`
+
+Subclasses implement **path matching only**. `handle()` already normalized `$path` and (for RouteHandler) checked HTTP methods. Middleware has no `match()`.
+
+The return type is unified; the **keys** are not.
+
+| Return | Meaning |
+| --- | --- |
+| `null` | Miss → `handle()` returns `ROUTE_EXP_SKIP` |
+| `array` | Hit → stored as `routeInfo['params']`; then remainder / `$link` walk |
+
+That array is **path params** (`string => string`) only — not the hop’s full `routeInfo` (`handler`, `hookPath`, `httpMethod`, …). Those fields are written later in `handle()`.
+
+Built-in hit shapes:
+
+| Class | Hit return | Example |
+| --- | --- | --- |
+| `ExactRouteHandler` | `[]` (no keys) | `/users` → `[]`; `/users/1` → `null` |
+| `PrefixRouteHandler` | always `'rest'` (**no** leading `/`) | `/api` → `['rest' => '']`; `/api/v1/users` → `['rest' => 'v1/users']`; `/apiv2` → `null` |
+| `PatternRouteHandler` | named captures from `{name}` / `{name:regex}` | `/users/{id}` + `/users/abc` → `['id' => 'abc']`; `/files/{path:.*}` + `/files/a/b.txt` → `['path' => 'a/b.txt']` |
+
+`rest` is the **only reserved key**. `remainingPath()` uses it to compute the next hop’s `$relUrl`: empty rest → `""`; otherwise `'/' . rest`. Exact and Pattern have no `rest`, so leftover is always `""`.
+
+How `handle()` uses `match()`:
+
+```text
+handle($relUrl)
+  method miss → ROUTE_EXP_SKIP
+  path = ($relUrl === "") ? request getPath() : $relUrl
+  path = normalizePath(path)
+  params = match(path)          // null | assoc array of string params
+  params === null → ROUTE_EXP_SKIP
+  nextRel = remainingPath(params)   // only looks at params['rest']
+  write $this->routeInfo (includes params as-is)
+  walk $link with the same nextRel (first non-SKIP)
+```
+
+A custom `match()` may return any assoc array of string params. Include `rest` only if this hop peels a prefix and should forward a remainder. Do not return a Controller, a success `{controller, method, routeInfo}` array, or a `ROUTE_EXP_*` int from `match()` — those belong on `handle()`.
+
+```php
+final class LocaleRouteHandler extends RouteHandler {
+    public function match(string $path): ?array {
+        // /en/sales → ['lang' => 'en', 'rest' => 'sales']
+        if (preg_match('#^/(en|zh)(?:/(.*))?$#', $path, $m) !== 1) {
+            return null;
+        }
+        return ['lang' => $m[1], 'rest' => $m[2] ?? ''];
+    }
+}
+```
 
 ### Remainder `$relUrl`
 
@@ -131,9 +181,23 @@ new PrefixRouteHandler($meow, '/en', [
 
 Request `/en/sales/prod` → remaining `/sales/prod` → Prefix `/sales` wins; Prefix `/blog` is not called.
 
-### Success array
+### `handle()` return values
 
-`handle()` returns `int` (`ROUTE_EXP_*`) or:
+`RouteHandler::handle()` and `Middleware::handle()` share the same result type: `int|array`. They must **not** return a `Controller` instance. `MeowBase::webRun()` is the place that does `new $class($meow, $routeInfo)`.
+
+#### `int` — `ROUTE_EXP_*`
+
+`ROUTE_EXP_SKIP` (`0`) continues (next sibling, then next top-level hop). Any other int is **terminal** for `Router::route()` (`RouteException::handle`).
+
+SKIP cases:
+
+- Path miss (`match()` returned `null`) or HTTP method miss.
+- Hit (or Middleware default) with no next hops, or every next hop SKIP.
+- A child returns SKIP and no later sibling succeeds.
+
+#### Success `array`
+
+Required keys: `controller`, `method`, `routeInfo`.
 
 ```php
 [
@@ -143,11 +207,17 @@ Request `/en/sales/prod` → remaining `/sales/prod` → Prefix `/sales` wins; P
 ]
 ```
 
-`$router->routeInfo` is that accumulated list (outermost first). Each hop entry **is** that hop’s `$this->routeInfo`. RouteHandler entries include `handler`, `hookPath`, `httpMethod` (request verb — not `method`; `method` on the **result** is the controller action), `params`, `relUrl`, `nextRelUrl`. Middleware entries include at least `handler`, `relUrl`.
+- `controller`: string class name of a `Controller` subclass.
+- `method`: action name. Empty → `"run"`.
+- `routeInfo`: list of hop entries, **outermost first**. Assemble with `array_merge([$this->routeInfo], $child['routeInfo'])`. A leaf uses `[$this->routeInfo]` after writing `$this->routeInfo`.
+
+`$router->routeInfo` is that accumulated list. Each element **is** that hop’s `$this->routeInfo`. RouteHandler entries include `handler`, `hookPath`, `params` (the `match()` array), `relUrl`, `nextRelUrl`. Middleware entries include at least `handler`, `relUrl`. The hop result’s `method` is the controller action; do not confuse it with the HTTP verb.
+
+Invalid success array (missing keys, `controller` not a Controller class, `routeInfo` not a list) or a missing/non-public action → `ROUTE_EXP_ERROR` at Router.
 
 ### Custom subclass
 
-Extend `RouteHandler`, implement `match(string $path): ?array` (return named params or `null`). Constructor is `(MeowBase, hookPath, $link = null, methods='*')`. You may override `handle()`; `match()` stays abstract. A leaf Middleware returns the success array — RouteHandler does not instantiate a Controller.
+Extend `RouteHandler`, implement `match(string $path): ?array` as above (`null` or a params array). Constructor is `(MeowBase, hookPath, $link = null, methods='*')`. You may override `handle()`; `match()` stays abstract. A leaf Middleware returns the success array — RouteHandler does not instantiate a Controller.
 
 ```php
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
@@ -171,7 +241,7 @@ $leaf = new class($meow) extends Middleware {
     }
 };
 
-$meow->router->registerRouteHandler(new HomeRouteHandler($meow, '/', $leaf));
+$meow->router->register(new HomeRouteHandler($meow, '/', $leaf));
 // Or: new ExactRouteHandler($meow, '/', $leaf)
 ```
 
@@ -187,8 +257,8 @@ use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Handler\PrefixRouteHandler;
 
 $router = new Router($meow, ['cacheEnable' => false]);
-$router->registerRouteHandler(new ExactRouteHandler($meow, '/', $leaf, 'GET'));
-$router->registerRouteHandler(new PrefixRouteHandler($meow, '/api', $leaf));
+$router->register(new ExactRouteHandler($meow, '/', $leaf, 'GET'));
+$router->register(new PrefixRouteHandler($meow, '/api', $leaf));
 // Prefix /api does not match /apiv2
 // No handler matches → route() → RouteException::ROUTE_EXP_NOT_FOUND → Controller
 $controller = $router->route();
@@ -202,8 +272,8 @@ Only the hop whose `match()` succeeds and whose methods allow the request should
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Handler\PatternRouteHandler;
 
-$router->registerRouteHandler(new PatternRouteHandler($meow, '/users/{id:\d+}', $leaf, 'GET'));
-$router->registerRouteHandler(new ExactRouteHandler($meow, '/', $leaf));
+$router->register(new PatternRouteHandler($meow, '/users/{id:\d+}', $leaf, 'GET'));
+$router->register(new ExactRouteHandler($meow, '/', $leaf));
 // GET /users/42 → Pattern wins; routeInfo[0]['params']['id'] === '42'
 // GET /other → both SKIP → 404 fallback
 // HEAD /users/42 with methods 'GET' only → SKIP (HEAD not implied by GET)
@@ -211,7 +281,7 @@ $router->registerRouteHandler(new ExactRouteHandler($meow, '/', $leaf));
 
 ### 3. Enable cache and show cache-hit path
 
-`MeowBase::run()` looks up the cache before iterating hops. With `cacheEnable`, a hit skips `route()`.
+Cache lookup and save happen **inside** `Router::route()`. With `cacheEnable`, a hit skips hop iteration.
 
 ```php
 use Paheon\MeowBase2\Router\Router;
@@ -224,16 +294,13 @@ $router = new Router($meow, [
     'cacheEnable' => true,
     'cacheExpire' => 3600,
 ]);
-$router->registerRouteHandler(new ExactRouteHandler($meow, '/', $leaf));
+$router->register(new ExactRouteHandler($meow, '/', $leaf));
 
-// First request (same pattern as MeowBase::run):
-$controller = $router->loadControllerFromCache(); // miss → null
-if ($controller === null) {
-    $controller = $router->route(); // hops run; saveControllerToCache at end
-}
+// First request: miss → hops run → saveControllerToCache
+$recipe = $router->route();
 
-// Later request with same request URL (cache key = getURL()):
-$cached = $router->loadControllerFromCache(); // hit → Controller; skip hop iteration
+// Later request with the same URL (cache key = getURL()):
+$recipe = $router->route(); // onRouteCacheHit; hops skipped
 ```
 
 Disable cache for volatile routes or while debugging:
@@ -245,49 +312,38 @@ $router = new Router($meow, ['cacheEnable' => false]);
 
 ### 4. Custom `RouteException` / fallback behavior
 
-`RouteException` maps codes to method names or callables. Defaults return a plain `Controller`. Override via the constructor map, or set `$meow->controller` in an `onRouteNotFound` / `onRouteException` listener before the default handler runs.
+`RouteException::handle()` returns a success-shaped array `{controller, method, routeInfo}`. Defaults use `ExceptionController` actions `notFound`, `redirect`, `prohibited`, `error`, `unknown`. Override the controller class or the code→action map in the constructor.
 
 ```php
 use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Middleware;
-use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\Controller\ExceptionController;
 
-// A) Custom map — callables receive the RouteException instance
-$ex = new RouteException($meow, [
-    RouteException::ROUTE_EXP_NOT_FOUND => static function (RouteException $e): Controller {
-        return new Controller($e->meow); // your 404 Controller subclass
-    },
-    RouteException::ROUTE_EXP_ERROR => 'error', // keep built-in method name
+$ex = new RouteException($meow, ExceptionController::class, [
+    RouteException::ROUTE_EXP_ERROR => 'error',
 ]);
-$notFound = $ex->handleException(RouteException::ROUTE_EXP_NOT_FOUND);
+$notFound = $ex->handle(RouteException::ROUTE_EXP_NOT_FOUND);
+// ['controller' => ExceptionController::class, 'method' => 'notFound', 'routeInfo' => []]
 
-// B) Leaf Middleware returns a terminal special int (or throws) → onRouteException → handleException
 $deny = new class($meow) extends Middleware {
     public function handle(string $relUrl = ''): int|array {
         return RouteException::ROUTE_EXP_PROHITBITED;
     }
 };
-$router->registerRouteHandler(
+$router->register(
     new ExactRouteHandler($meow, '/api/secure', $deny, 'GET')
 );
-
-// C) App-level override via event (MeowBase EventList)
-$meow->registerEvent('onRouteNotFound', static function (array $args): void {
-    /** @var MeowBase $m */
-    $m = $args['caller'];
-    $m->controller = new Controller($m); // skips default notFound() when already set
-});
 ```
 
-Default codes: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `ROUTE_EXP_REDIRECT`, `ROUTE_EXP_PROHITBITED`, `ROUTE_EXP_ERROR`. Methods: `notFound()`, `redirect()`, `prohibited()`, `error()`, `unknown()`.
+Default codes: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `ROUTE_EXP_REDIRECT`, `ROUTE_EXP_PROHITBITED`, `ROUTE_EXP_ERROR`. Actions on `ExceptionController`: `notFound()`, `redirect()`, `prohibited()`, `error()`, `unknown()`.
 
 ## Common members (concise)
 
-- `route()`: Iterates hops; on a success array, instantiates the Controller and sets `action`.
-- `registerRouteHandler()`: Adds a RouteHandler or Middleware to the list.
-- `handle()`: On a hop — match/filter and return `ROUTE_EXP_*` or a success array (`controller`, `method`, `routeInfo`).
-- `match()`: Abstract on `RouteHandler`; implement in subclasses / custom handlers.
+- `route()`: Iterates hops (and cache); returns `{controller, action, routeInfo}` without instantiating.
+- `register()`: Adds a RouteHandler or Middleware to the list.
+- `handle()`: On a hop — match/filter and return `ROUTE_EXP_*` or a success array (`controller`, `method`, `routeInfo`). Never a `Controller` instance.
+- `match()`: Abstract on `RouteHandler`; `null` = miss, `array` = path params. Prefix uses reserved key `rest`.
 
 ## Public API Reference
 
@@ -297,17 +353,16 @@ Default codes: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `RO
 
 *Inherited from `ErrorCtrl`: public `throwException(string $message = "", int $code = 0, ?\Throwable $previous = null): void` and `$exceptionClass`. Protected `$lastError` may be readable via PropertyCtrl `__get` when applicable.*
 
-*Constants available: `CACHE_TAG = "ROUTER"`*
+*Constants available: `CACHE_TAG = "MEOW_ROUTER"`*
 
 | Method / Property | Signature | Description |
 |---|---|---|
 | `__construct` | `__construct(MeowBase $meow, array $config = [])` | Initializes the router and cache settings. |
-| `registerRouteHandler`| `registerRouteHandler(RouteHandlerInterface\|MiddlewareInterface $handler): int` | Registers a hop and returns its serial number. |
-| `setRouteInfo` | `setRouteInfo(array $info): void` | Writes `routeInfo` (the accumulated hop list on success). |
-| `clearCache` | `clearCache(): ?bool` | Clears the router cache. **Source Warning:** This method is likely broken/miswired in the source code as it attempts to call `$this->cache` instead of `$this->meow->cache`. |
-| `loadControllerFromCache` | `loadControllerFromCache(): ?Controller` | Retrieves the controller for the current request from cache if available. The cache key is generated via `$this->meow->request->getURL()`. |
-| `saveControllerToCache` | `saveControllerToCache(Controller\|String $controller): ?bool` | Saves the resolved controller into cache. This is called automatically at the end of `route()`. |
-| `route` | `route(): Controller` | Executes the routing process. **Side Effects:** Triggers MeowBase events (`onRouteExceptionReady`, `onRouteGenController`, `onRouteException`, `onRouteNotFound`, `onRouteEnd`); calls `saveControllerToCache` at the end. |
+| `register`| `register(RouteHandlerInterface\|MiddlewareInterface $handler): int` | Registers a hop and returns its serial number. |
+| `clearCache` | `clearCache(): ?bool` | Clears items tagged `MEOW_ROUTER`. |
+| `loadControllerFromCache` | `loadControllerFromCache(): ?array` | Recipe `{controller, method, routeInfo}` for the current URL, or null. Key = `request->getURL()`. |
+| `saveControllerToCache` | `saveControllerToCache(array $result): ?bool` | Saves a success-shaped array. Called from `route()` on a hop win. |
+| `route` | `route(): ?array` | `{controller, action, routeInfo}`. Events: `onRouteExceptionReady`, `onRouteCacheHit`, `onRouteComplete`, `onRouteResultReady`. |
 
 *(Read-only properties via `PropertyCtrl`: `$meow`, `$routeHandlerSerial`, `$routeHandlerList`, `$routeException`, `$routeInfo`, `$action`, `$expCode`, `$cacheEnable`, `$cacheExpire`)*
 
@@ -320,9 +375,9 @@ Default codes: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `RO
 | Method / Property | Signature | Description |
 |---|---|---|
 | `__construct` | `__construct(MeowBase $meow, string $hookPath, RouteHandlerInterface\|MiddlewareInterface\|array\|null $link = null, string\|array $methods = '*')` | Bound route: path, next hop(s), and allowed methods. `$methods` last. |
-| `__tostring` | `__tostring(): string` | Returns the `$hookPath`. |
-| `match` | `abstract match(string $path): ?array` | Return named params on hit, or `null` on miss. |
-| `handle` | `handle(string $relUrl = ''): int\|array` | Normalize path (`""` = request `getPath()`), match, check method, write `$this->routeInfo`, walk `$link` with remainder. Path/method miss or hit with no next hop → `ROUTE_EXP_SKIP`. |
+| `__tostring` | `__tostring(): string` | Returns `[methods]:hookPath`. |
+| `match` | `abstract match(string $path): ?array` | Path only. `null` = miss; `array` = path params (`string => string`). Exact `[]`; Prefix `['rest' => …]` (no leading `/`); Pattern named captures. Reserved key `rest` drives remainder. |
+| `handle` | `handle(string $relUrl = ''): int\|array` | Normalize path (`""` = request `getPath()`), `match()`, check method, write `$this->routeInfo`, walk `$link` with remainder. Returns `ROUTE_EXP_*` or `{controller, method, routeInfo}`. Path/method miss or hit with no next hop → `ROUTE_EXP_SKIP`. Never a `Controller` instance. |
 
 *(Read-only properties via `PropertyCtrl`: `$meow`, `$hookPath`, `$URL`, `$link`, `$methods`, `$routeInfo`)*
 
@@ -330,7 +385,7 @@ Default codes: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `RO
 
 *Uses [PropertyCtrl](Trait.md) and [ErrorCtrl](Trait.md).* No HTTP `$methods`. Constructor: `__construct(MeowBase $meow, RouteHandlerInterface|MiddlewareInterface|array|null $link = null)`.
 
-Default `handle()` walks `$link` with the same `$relUrl` (first non-SKIP). A leaf subclass returns a success array (`'routeInfo' => [$this->routeInfo]` after writing `$this->routeInfo`) or a terminal int. Default with no next hops → `ROUTE_EXP_SKIP` (this hop is not added to the returned list).
+`handle()` is abstract. Subclasses typically return a success array (`'routeInfo' => [$this->routeInfo]` after writing `$this->routeInfo`), a terminal int, or `walkLink($relUrl)` (SKIP continues; other ints are terminal; success prepends `$this->routeInfo`). Empty `$link` → `ROUTE_EXP_SKIP`.
 
 *(Read-only properties via `PropertyCtrl`: `$meow`, `$link`, `$routeInfo`)*
 
@@ -338,9 +393,9 @@ Default `handle()` walks `$link` with the same `$relUrl` (first non-SKIP). A lea
 
 | Class | `match()` behavior |
 |---|---|
-| `ExactRouteHandler` | `$path === $hookPath` → `[]` |
-| `PatternRouteHandler` | Compiled `{name}` / `{name:regex}` pattern; named captures |
-| `PrefixRouteHandler` | Prefix match with boundary (`/api` ≠ `/apiv2`); `['rest' => …]` |
+| `ExactRouteHandler` | `$path === $hookPath` → `[]`; else `null` |
+| `PatternRouteHandler` | Compiled `{name}` / `{name:regex}`; named captures only (e.g. `['id' => '42']`); else `null` |
+| `PrefixRouteHandler` | Prefix with boundary (`/api` ≠ `/apiv2`); `['rest' => '']` or `['rest' => 'v1/users']` (no leading `/`); else `null` |
 
 ### `Paheon\MeowBase2\Router\RouteException`
 
@@ -348,13 +403,8 @@ Default `handle()` walks `$link` with the same `$relUrl` (first non-SKIP). A lea
 
 | Method / Property | Signature | Description |
 |---|---|---|
-| `__construct` | `__construct(MeowBase $meow, array $exceptionList = [])` | Initializes custom fallback handlers for exception codes. |
-| `handleException` | `handleException(int $exception): ?Controller` | Returns a default `Controller` based on the specified exception code. |
-| `notFound` | `notFound(): ?Controller` | Handler for `ROUTE_EXP_NOT_FOUND`. |
-| `redirect` | `redirect(): ?Controller` | Handler for `ROUTE_EXP_REDIRECT`. |
-| `prohibited` | `prohibited(): ?Controller` | Handler for `ROUTE_EXP_PROHITBITED`. |
-| `error` | `error(): ?Controller` | Handler for `ROUTE_EXP_ERROR`. |
-| `unknown` | `unknown(): ?Controller` | Handler for `ROUTE_EXP_UNKNOWN`. |
+| `__construct` | `__construct(MeowBase $meow, string $controllerClass = ExceptionController::class, array $exceptionList = [])` | Fallback controller class and code→action map. |
+| `handle` | `handle(int $exception, array $routeInfo = []): ?array` | Returns `{controller, method, routeInfo}` for the code. |
 
 *(Read-only properties via `PropertyCtrl`: `$meow`, `$exceptionList`, `$currentExceptionCode`)*
 

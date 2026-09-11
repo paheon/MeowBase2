@@ -18,7 +18,7 @@ These objects are tightly integrated with the [Router](Router.md), which uses `R
 
 ## Lifecycle
 
-HTTP objects are created in the constructor when `webAccess` is true; delivery happens later in `MeowBase::run()`.
+HTTP objects are created in the constructor when `webAccess` is true; delivery happens later in `MeowBase::webRun()`.
 
 ```text
 Bootstrap (webAccess = true)
@@ -27,11 +27,11 @@ Bootstrap (webAccess = true)
 2. Router   ← new Router($meow, config)
 3. Response ← new Response($meow)              // default TYPE_HTML
 
-MeowBase::run()
+MeowBase::webRun()
 ───────────────
-4. onBeforeRouting → loadControllerFromCache / route → Controller
+4. onBeforeRouting → Router::route() → {controller, action, routeInfo}
 5. onAfterRouting
-6. onBeforeController → controller->run()
+6. onBeforeController → new $controller($meow, $routeInfo) → $controller->{$action}()
       └─ set response->content / headers / statusCode
 7. onAfterController
 8. onBeforeResponse → response->send()
@@ -44,7 +44,7 @@ MeowBase::run()
 | Create Response | `MeowBase` ctor | Default headers from `MeowBase` config; `contentType` from output type |
 | Read input | Controller / RouteHandler | `info['Method']`, `getPath()`, `getURL()`, `getQuery()` |
 | Build output | `Controller::run()` | Set `content`, `statusCode`, `header`, or return typed `Response` |
-| Send | `MeowBase::run()` | Calls `response->send()` after `onBeforeResponse` |
+| Send | `MeowBase::webRun()` | Calls `response->send()` after `onBeforeResponse` |
 | After | `onAfterResponse` | Metrics / cleanup |
 
 CLI with `webAccess = false`: `$meow->request` and `$meow->response` stay `null`. For tests, pass `webAccess: true` or `new Request()` / `new Response($meow, …)` standalone.
@@ -139,13 +139,14 @@ $response->send();
 
 > **Note:** `TYPE_JSON` outputs content as-is (pre-encoded string). `TYPE_JSON_ENCODE` encodes arrays/objects for you.
 
-### 4. Controller sets HTML; `MeowBase::run()` sends
+### 4. Controller sets HTML; `MeowBase::webRun()` sends
 
 ```php
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
+use Paheon\MeowBase2\Router\Middleware;
 
 final class HomeController extends Controller {
     public function run(): Response {
@@ -154,11 +155,21 @@ final class HomeController extends Controller {
     }
 }
 
-$meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/', HomeController::class));
+$leaf = new class($meow) extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+        return [
+            'controller' => HomeController::class,
+            'method' => 'run',
+            'routeInfo' => [$this->routeInfo],
+        ];
+    }
+};
+$meow->router->register(new ExactRouteHandler($meow, '/', $leaf));
 $meow->registerEvent('onBeforeResponse', static function (MeowBase $meow): void {
     // optional: adjust headers before MeowBase calls response->send()
 });
-$meow->run();
+$meow->webRun();
 ```
 
 ### 5. Redirect and file type (current `TYPE_FILE` caveat)

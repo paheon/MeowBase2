@@ -4,11 +4,12 @@
  *
  * Central object after Container resolution. Constructor loads Config, attaches
  * SysLog and Profiler, and (when webAccess is true) creates Request, Router, and
- * Response. CLI defaults webAccess to false. run() starts output buffering, fires
- * onBeforeRouting, resolves a Controller (route cache then Router::route()), then
- * fires onAfterRouting, runs the named controller action, and response->send() (with
- * onBefore/After Controller and Response events when registered). Uses PropertyCtrl,
- * ErrorCtrl, and EventList. clearAllCache() drops MeowBase and Router cache tags.
+ * Response. CLI defaults webAccess to false. webRun() starts output buffering, fires
+ * onBeforeRouting, calls Router::route() (cache is inside route()), then fires
+ * onAfterRouting, instantiates the Controller with routeInfo, runs the named action,
+ * and response->send() (with onBefore/After Controller and Response events when
+ * registered). Uses PropertyCtrl, ErrorCtrl, and EventList. clearAllCache() drops
+ * MeowBase and Router cache tags.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -24,7 +25,6 @@ use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\EventList;
 use Paheon\MeowBase2\SysLog\SysLog;
 use Paheon\MeowBase2\Router\Router;
-use Paheon\MeowBase2\Model\Model;
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\HTML\Request;
 use Paheon\MeowBase2\HTML\Response;
@@ -33,7 +33,7 @@ use Paheon\MeowBase2\Cache\Cache;
 class MeowBase {
 
     // Constants //
-    const     CACHE_TAG = "MEOWBASE";
+    const     CACHE_TAG = "MEOWBASE2";
 
     // traits //
     use PropertyCtrl;
@@ -55,7 +55,7 @@ class MeowBase {
     protected   ?Request		    $request = null;	         // Request Object
     protected   ?Router             $router = null;              // Router Object
     protected   ?Controller         $controller = null;          // Controller Object
-    protected   ?Model              $model = null;               // Model Object
+    protected   ?string             $action = null;              // Controller action method name
     protected   ?Response           $response = null;            // Response Object
     //protected   ?RouteException     $routeException = null;     // Route Exception Handler Object
     //protected   HTML                $HTML;                      // HTML Object
@@ -68,7 +68,7 @@ class MeowBase {
     public function __construct(Container $container, Config $config, array $localConfig = [], ?bool $webAccess = null) {
         $startTime = microtime(true);
 
-        // model stays writable — Router assigns the resolved Model during route()
+        // controller / action stay writable — webRun() assigns them after route()
         $this->denyWrite = array_merge($this->denyWrite, [ 'container', 'config', 'profiler', 'log', 'request', 'router', 'response', 'webAccess' ]);
         $this->webAccess = $webAccess ?? (PHP_SAPI != 'cli');
 
@@ -110,6 +110,22 @@ class MeowBase {
         //$this->log->sysLog(__METHOD__." - MeowBase constructor completed", SysLog::DEBUG);
     }
 
+    // Get cache //
+    public function getCache() : ?Cache {
+        if ($this->cache === null) {
+            $this->cache = $this->container->get(Cache::class);
+        }
+        return $this->cache;
+    }
+
+    // Register cache object //
+    public function registerCache(?Cache $cache=null) : ?Cache {
+        if ($cache === null) {
+            $this->cache = $this->container->get(Cache::class);
+        }
+        return $this->cache;
+    }
+
     // Clear all cache //
     public function clearAllCache() : ?bool {
         $tags = [ self::CACHE_TAG, Router::CACHE_TAG ];
@@ -121,45 +137,52 @@ class MeowBase {
     }
 
     // Run ! // 
-    public function run() {
-        $lastError = null;
+    public function webRun() {
+        $this->lastError = "";
 
         // Output buffer control //
         $this->profiler->record("Meow Run Begin", "MeowRun");
-        $enableOutputBuffer = $this->configTree['meow']['outputBuffer'] ?? true;
+        $enableOutputBuffer = $this->config->data['MeowBase']['outputBuffer'] ?? true;
         if ($enableOutputBuffer) {
             ob_start();
         }
         $this->profiler->record("Enable output buffer", "MeowRun");
 
         // Routing //
-        if ($this->hasEvent("onBeforeRouting")) {
-            $this->triggerEvent("onBeforeRouting", $this);
+        if ($this->triggerEvent("onBeforeRouting", $this)) {
             $this->profiler->record("onBeforeRouting event completed", "MeowRun");
         }
-        $this->controller = $this->router->loadControllerFromCache();
-        if (!$this->controller) {
-            $this->controller = $this->router->route();
-            $this->router->saveControllerToCache($this->controller);
-            $this->profiler->record("Routing completed", "MeowRun");
+        $this->profiler->record("Routing begin", "MeowRun");
+        $controllerInfo = $this->router->route();
+        if (!$controllerInfo) {
+            // Error occured, stop the run //
+            $this->log->sysLog(__METHOD__ . ' - Error occured: system terminate!', SysLog::ERROR);
+            $this->profiler->record("Error occured, stop the run", "MeowRun");
+            return;
         }
-        if ($this->hasEvent("onAfterRouting")) {
-            $this->triggerEvent("onAfterRouting", $this);
+        $this->profiler->record("Routing completed", "MeowRun");
+        if ($this->triggerEvent("onAfterRouting", $this)) {
             $this->profiler->record("onAfterRouting event completed", "MeowRun");
         }
 
         // Run Controller //
-        if ($this->hasEvent("onBeforeController")) {
-            $this->triggerEvent("onBeforeController", $this);
+        if ($this->triggerEvent("onBeforeController", $this)) {
             $this->profiler->record("onBeforeController event completed", "MeowRun");
         }
-        if ($this->controller) {
-            $action = $this->router->action ?? 'run';
-            $this->response = $this->controller->$action();
-            $this->profiler->record("Run controller completed", "MeowRun");
+        $this->profiler->record("Controller preparation Begin", "MeowRun");
+        $controller = $controllerInfo['controller'] ?? null;
+        $action = $controllerInfo['action'] ?? '';
+        $routeInfo = $controllerInfo['routeInfo'] ?? [];
+        $this->action = is_string($action) ? $action : '';
+        if (is_string($controller) && class_exists($controller)) {
+            $this->controller = new $controller($this, is_array($routeInfo) ? $routeInfo : []);
+            if ($this->action !== '' && method_exists($this->controller, $this->action)) {
+                $this->profiler->record("Controller running begin", "MeowRun");
+                $this->response = $this->controller->{$this->action}();
+            }
         }
-        if ($this->hasEvent("onAfterController")) {
-            $this->triggerEvent("onAfterController", $this);
+        $this->profiler->record("Controller running completed", "MeowRun");
+        if ($this->triggerEvent("onAfterController", $this)) {
             $this->profiler->record("onAfterController event completed", "MeowRun");
         }
 

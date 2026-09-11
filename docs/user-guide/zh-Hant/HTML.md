@@ -18,7 +18,7 @@
 
 ## 生命週期概覽 (Lifecycle)
 
-當 `webAccess` 為 true 時，HTTP 物件在建構期建立；實際送出則在 `MeowBase::run()` 完成。
+當 `webAccess` 為 true 時，HTTP 物件在建構期建立；實際送出則在 `MeowBase::webRun()` 完成。
 
 ```text
 Bootstrap (webAccess = true)
@@ -27,11 +27,11 @@ Bootstrap (webAccess = true)
 2. Router   ← new Router($meow, config)
 3. Response ← new Response($meow)              // 預設 TYPE_HTML
 
-MeowBase::run()
+MeowBase::webRun()
 ───────────────
-4. onBeforeRouting → loadControllerFromCache / route → Controller
+4. onBeforeRouting → Router::route() → {controller, action, routeInfo}
 5. onAfterRouting
-6. onBeforeController → controller->run()
+6. onBeforeController → new $controller($meow, $routeInfo) → $controller->{$action}()
       └─ 設定 response->content / headers / statusCode
 7. onAfterController
 8. onBeforeResponse → response->send()
@@ -44,7 +44,7 @@ MeowBase::run()
 | 建立 Response | `MeowBase` 建構子 | 從 `MeowBase` 設定載入預設標頭；依輸出類型設 `contentType` |
 | 讀取輸入 | Controller / RouteHandler | `info['Method']`、`getPath()`、`getURL()`、`getQuery()` |
 | 組裝輸出 | `Controller::run()` | 設定 `content`、`statusCode`、`header`，或回傳 typed `Response` |
-| 送出 | `MeowBase::run()` | 在 `onBeforeResponse` 之後呼叫 `response->send()` |
+| 送出 | `MeowBase::webRun()` | 在 `onBeforeResponse` 之後呼叫 `response->send()` |
 | 之後 | `onAfterResponse` | 計量 / 清理 |
 
 CLI 且 `webAccess = false` 時：`$meow->request` 與 `$meow->response` 為 `null`。測試可傳 `webAccess: true`，或獨立使用 `new Request()` / `new Response($meow, …)`。
@@ -139,13 +139,14 @@ $response->send();
 
 > **備註：** `TYPE_JSON` 原樣輸出內容（適合已編碼字串）；`TYPE_JSON_ENCODE` 會代你編碼陣列/物件。
 
-### 4. Controller 設定 HTML；由 `MeowBase::run()` 送出
+### 4. Controller 設定 HTML；由 `MeowBase::webRun()` 送出
 
 ```php
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
+use Paheon\MeowBase2\Router\Middleware;
 
 final class HomeController extends Controller {
     public function run(): Response {
@@ -154,11 +155,21 @@ final class HomeController extends Controller {
     }
 }
 
-$meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/', HomeController::class));
+$leaf = new class($meow) extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+        return [
+            'controller' => HomeController::class,
+            'method' => 'run',
+            'routeInfo' => [$this->routeInfo],
+        ];
+    }
+};
+$meow->router->register(new ExactRouteHandler($meow, '/', $leaf));
 $meow->registerEvent('onBeforeResponse', static function (MeowBase $meow): void {
     // 可選：在 MeowBase 呼叫 response->send() 前調整標頭
 });
-$meow->run();
+$meow->webRun();
 ```
 
 ### 5. 重定向與檔案類型（目前 `TYPE_FILE` 注意事項）

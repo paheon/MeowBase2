@@ -22,13 +22,14 @@ How a Model fits into the web request path (Router resolves Controllers; Models 
 HTTP request
     │
     ▼
-MeowBase::run()
+MeowBase::webRun()
     │  onBeforeRouting
     ▼
-Router::loadControllerFromCache() / route()
-    │  returns Controller
+Router::route()
+    │  returns {controller, action, routeInfo}
     ▼
-Controller::run()  ──►  (optional) new YourModel($meow)->run()
+MeowBase instantiates Controller and calls the named action
+    │  ──►  (optional) new YourModel($meow)->run()
                             │
                             ├─ onModelRunBegin
                             ├─ subclass business logic
@@ -39,7 +40,7 @@ Controller::run()  ──►  (optional) new YourModel($meow)->run()
 | Step | Who | What |
 |------|-----|------|
 | Resolve | `Router` / `RouteHandler` | Match path; return a `Controller` (see [Router](Router.md)) |
-| Store | `MeowBase::run()` | Assign to `$meow->controller` (cache optional via `loadControllerFromCache`) |
+| Store | `MeowBase::webRun()` | Instantiates Controller from the `route()` recipe (`routeInfo` + named action) |
 | Model | App / Controller | Construct and call `$model->run()` when needed |
 | Begin/end | `Model::run()` | Fire `onModelRunBegin` / `onModelRunEnd` (keep via `parent::run()`) |
 
@@ -72,6 +73,7 @@ use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\Model\Model;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
+use Paheon\MeowBase2\Router\Middleware;
 
 final class PageModel extends Model {
     public function run(): void {
@@ -89,9 +91,19 @@ final class PageController extends Controller {
     }
 }
 
-$meow->router->registerRouteHandler(new ExactRouteHandler($meow, '/page', PageController::class));
+$leaf = new class($meow) extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+        return [
+            'controller' => PageController::class,
+            'method' => 'run',
+            'routeInfo' => [$this->routeInfo],
+        ];
+    }
+};
+$meow->router->register(new ExactRouteHandler($meow, '/page', $leaf));
 
-$meow->run();
+$meow->webRun();
 ```
 
 ### 2. Model that returns JSON via Response

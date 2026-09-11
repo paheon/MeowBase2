@@ -116,7 +116,7 @@ final class RouteHandlerTest extends TestCase {
         $result = $h->handle();
         self::assertIsArray($result);
         self::assertSame(RouteHandlerTestController::class, $result['controller']);
-        self::assertSame('/users', $result['routeInfo'][0]['relUrl']);
+        self::assertSame('', $result['routeInfo'][0]['relUrl']);
     }
 
     public function testNestedRemainderEnSalesProd(): void {

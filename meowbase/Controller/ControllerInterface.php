@@ -10,14 +10,12 @@
  */
 namespace Paheon\MeowBase2\Controller;
 
+use Paheon\MeowBase2\HTML\Response;
+
 interface ControllerInterface {
 
-    public function run(): Response;
+    const CACHE_TAG = 'meow_controller';
 
-    public function registerModel(array|Model $model): void;
-
-    public function registerView(array|View $view): void;
-
-    public function registerEvent(string $event, callable $callback): void;
+    public function run(): ?Response;
 
 }

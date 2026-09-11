@@ -2,8 +2,8 @@
 /**
  * MeowBaseTest.php - PHPUnit tests for MeowBase
  *
- * Covers CLI vs webAccess construction and that run() resolves a Controller,
- * invokes controller->run(), and reaches the response stage without fataling.
+ * Covers CLI vs webAccess construction and that webRun() resolves a Controller,
+ * invokes the named action, and reaches the response stage without fataling.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -24,7 +24,7 @@ use Paheon\MeowBase2\Router\Middleware;
 use Paheon\MeowBase2\Router\Router;
 use PHPUnit\Framework\TestCase;
 
-/** Controller for MeowBase::run() test — returns existing Response. */
+/** Controller for MeowBase::webRun() test — returns existing Response. */
 final class MeowBaseRunTestController extends Controller {
     public function run(): Response {
         return $this->meow->response;
@@ -93,10 +93,10 @@ final class MeowBaseTest extends TestCase {
         self::assertInstanceOf(Request::class, $meow->request);
         self::assertInstanceOf(Router::class, $meow->router);
         self::assertInstanceOf(Response::class, $meow->response);
-        self::assertNull($meow->model);
+        self::assertNull($meow->controller);
     }
 
-    public function testRunResolvesControllerAndSendsResponse(): void {
+    public function testWebRunResolvesControllerAndSendsResponse(): void {
         $_SERVER['REQUEST_SCHEME'] = 'http';
         $_SERVER['HTTP_HOST'] = 'localhost';
         $_SERVER['SERVER_PORT'] = '80';
@@ -107,11 +107,10 @@ final class MeowBaseTest extends TestCase {
 
         $container = new Container();
         $meow = new MeowBase($container, $container->get(Config::class), [], true);
-        // loadControllerFromCache / saveControllerToCache need a Cache instance.
         $meow->cache = $meow->container->get(Cache::class);
         $meow->router->cacheEnable = false;
 
-        $meow->router->registerRouteHandler(
+        $meow->router->register(
             new ExactRouteHandler($meow, '/run-ok', $this->runTestLeaf($meow), 'GET')
         );
 
@@ -121,8 +120,6 @@ final class MeowBaseTest extends TestCase {
                 && $payload['caller']->response instanceof Response;
         });
 
-        // Avoid Response::send() closing PHPUnit output buffers; still run the
-        // full routing + controller path (send is guarded by if ($this->response)).
         $meow->registerEvent('onBeforeResponse', static function (array $payload): void {
             $ref = new ReflectionProperty($payload['caller'], 'response');
             $ref->setAccessible(true);
@@ -131,16 +128,17 @@ final class MeowBaseTest extends TestCase {
 
         $level = ob_get_level();
         ob_start();
-        $meow->run();
+        $meow->webRun();
         while (ob_get_level() > $level) {
             ob_end_clean();
         }
 
         self::assertTrue($sawController);
         self::assertInstanceOf(MeowBaseRunTestController::class, $meow->controller);
+        self::assertSame('run', $meow->action);
     }
 
-    public function testRunLazyInitsCacheWhenNullAndEnabled(): void {
+    public function testWebRunLazyInitsCacheWhenNullAndEnabled(): void {
         $_SERVER['REQUEST_SCHEME'] = 'http';
         $_SERVER['HTTP_HOST'] = 'localhost';
         $_SERVER['SERVER_PORT'] = '80';
@@ -151,10 +149,12 @@ final class MeowBaseTest extends TestCase {
 
         $container = new Container();
         $meow = new MeowBase($container, $container->get(Config::class), [], true);
-        self::assertNull($meow->cache);
+        $cacheProp = new ReflectionProperty(MeowBase::class, 'cache');
+        $cacheProp->setAccessible(true);
+        self::assertNull($cacheProp->getValue($meow));
         self::assertTrue($meow->router->cacheEnable);
 
-        $meow->router->registerRouteHandler(
+        $meow->router->register(
             new ExactRouteHandler($meow, '/run-cache-null', $this->runTestLeaf($meow), 'GET')
         );
 
@@ -166,16 +166,16 @@ final class MeowBaseTest extends TestCase {
 
         $level = ob_get_level();
         ob_start();
-        $meow->run();
+        $meow->webRun();
         while (ob_get_level() > $level) {
             ob_end_clean();
         }
 
-        self::assertInstanceOf(Cache::class, $meow->cache);
+        self::assertInstanceOf(Cache::class, $cacheProp->getValue($meow));
         self::assertInstanceOf(MeowBaseRunTestController::class, $meow->controller);
     }
 
-    public function testRunCallsNamedActionNotRun(): void {
+    public function testWebRunCallsNamedActionNotRun(): void {
         $_SERVER['REQUEST_SCHEME'] = 'http';
         $_SERVER['HTTP_HOST'] = 'localhost';
         $_SERVER['SERVER_PORT'] = '80';
@@ -189,7 +189,7 @@ final class MeowBaseTest extends TestCase {
         $meow->cache = $meow->container->get(Cache::class);
         $meow->router->cacheEnable = false;
 
-        $meow->router->registerRouteHandler(
+        $meow->router->register(
             new ExactRouteHandler($meow, '/run-action', $this->sendHtmlLeaf($meow), 'GET')
         );
 
@@ -201,16 +201,17 @@ final class MeowBaseTest extends TestCase {
 
         $level = ob_get_level();
         ob_start();
-        $meow->run();
+        $meow->webRun();
         while (ob_get_level() > $level) {
             ob_end_clean();
         }
 
         self::assertInstanceOf(MeowBaseActionTestController::class, $meow->controller);
         self::assertTrue($meow->controller->sent);
+        self::assertSame('sendHTML', $meow->action);
     }
 
-    public function testRunNamedActionPersistsThroughCacheHit(): void {
+    public function testWebRunNamedActionPersistsThroughCacheHit(): void {
         $_SERVER['REQUEST_SCHEME'] = 'http';
         $_SERVER['HTTP_HOST'] = 'localhost';
         $_SERVER['SERVER_PORT'] = '80';
@@ -225,7 +226,7 @@ final class MeowBaseTest extends TestCase {
         $meow->cache->delItem($meow->request->getURL());
         self::assertTrue($meow->router->cacheEnable);
 
-        $meow->router->registerRouteHandler(
+        $meow->router->register(
             new ExactRouteHandler($meow, '/run-action-cache', $this->sendHtmlLeaf($meow), 'GET')
         );
 
@@ -238,13 +239,14 @@ final class MeowBaseTest extends TestCase {
 
         $level = ob_get_level();
         ob_start();
-        $meow->run();
+        $meow->webRun();
         while (ob_get_level() > $level) {
             ob_end_clean();
         }
 
         self::assertTrue($meow->controller->sent);
         self::assertSame('sendHTML', $meow->router->action);
+        self::assertSame('sendHTML', $meow->action);
 
         $container2 = new Container();
         $meow2 = new MeowBase($container2, $container2->get(Config::class), [], true);
@@ -253,13 +255,14 @@ final class MeowBaseTest extends TestCase {
         $meow2->registerEvent('onBeforeResponse', $nullResponse);
 
         ob_start();
-        $meow2->run();
+        $meow2->webRun();
         while (ob_get_level() > $level) {
             ob_end_clean();
         }
 
         self::assertInstanceOf(MeowBaseActionTestController::class, $meow2->controller);
         self::assertSame('sendHTML', $meow2->router->action);
+        self::assertSame('sendHTML', $meow2->action);
         self::assertTrue($meow2->controller->sent);
     }
 }

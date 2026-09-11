@@ -1,7 +1,8 @@
 @echo off
 setlocal
 
-cd /d "%~dp0"
+REM Project root is the parent of this script's directory (bin\).
+cd /d "%~dp0.."
 
 if not exist "vendor\bin\phpunit" (
     echo [ERROR] PHPUnit not found at vendor\bin\phpunit
