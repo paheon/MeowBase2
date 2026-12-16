@@ -22,7 +22,7 @@ For concurrent environments or typical web requests, instead of mutating in-memo
 
 ## Lifecycle
 
-Two write styles: **in-memory** (`load` / `setRow` / `save`) vs **queued** (`queue*` / `runQueue`) for concurrent-safe batch updates. Files commonly live under `MEOWBASE_DATA_PATH . '/db/'` (e.g. `meowbase-data/db/…csv`).
+Two write styles: **in-memory** (`load` / `setRow` / `save`) vs **queued** (`queue*` / `runQueue`) for concurrent-safe batch updates. Files commonly live under `MEOWBASE_DATA_PATH . '/db/'` (e.g. `meow-data/db/…csv`).
 
 ```text
 new CsvDB($path, $header)
@@ -64,7 +64,7 @@ $csv = new CsvDB($csvFile, $header);
 
 ## Examples
 
-### 1. Create under `meowbase-data/db`, setRow, save
+### 1. Create under `meow-data/db`, setRow, save
 
 ```php
 use Paheon\MeowBase2\CsvDB\CsvDB;

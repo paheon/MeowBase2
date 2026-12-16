@@ -4,7 +4,7 @@
  *
  * Default CacheFactory settings: enable, lifeTime, adapter, siteID, and
  * adapterList for files, array, memcached, and redis. The files adapter stores
- * items under meowbase-data/cache/data. Array is per-request (optional LRU via
+ * items under meow-data/cache/data. Array is per-request (optional LRU via
  * maxItems). Memcached/Redis DSNs follow Symfony Cache adapters. siteID is applied
  * as a tag so environments do not share entries. Missing extensions throw; there
  * is no silent fallback.

@@ -2,7 +2,7 @@
 
 [正體中文](README_zh-Hant.md)
 
-MeowBase2 is a lightweight PHP framework for web and CLI. It is modular and explicit about dependencies: a PHP-DI container owns object lifetimes, `MeowBase` bootstraps Config, SysLog, Profiler, and (for web) Request / Router / Response, and application data lives under `meowbase-data/`.
+MeowBase2 is a lightweight PHP framework for web and CLI. It is modular and explicit about dependencies: a PHP-DI container owns object lifetimes, `MeowBase` bootstraps Config, SysLog, Profiler, and (for web) Request / Router / Response, and application data lives under `meow-data/`.
 
 The design avoids hidden globals and deep inheritance. Services are composed, configured from PHP files, and hooked through events so applications stay in control of when models run and responses are sent.
 
@@ -10,7 +10,7 @@ The design avoids hidden globals and deep inheritance. Services are composed, co
 
 ## Repository layout
 
-Composer maps `Paheon\MeowBase2\` to `meowbase/`. Application config and runtime data live under `meowbase-data/`. Local-only files (`vendor/`, `composer.lock`, cache/log contents, `myconfig.php` overrides) are not committed.
+Composer maps `Paheon\MeowBase2\` to `meowbase/` and `Paheon\MeowBase2\App\` to `meow-app/`. Application config and runtime data live under `meow-data/`. Local-only files (`vendor/`, `composer.lock`, cache/log contents, `myconfig.php` overrides) are not committed.
 
 ```text
 .
@@ -53,7 +53,8 @@ Composer maps `Paheon\MeowBase2\` to `meowbase/`. Application config and runtime
 │   ├── Trait/             PropertyCtrl, EventList, ErrorCtrl
 │   ├── UserCtrl/
 │   └── View/
-├── meowbase-data/         Versioned config + empty runtime dirs
+├── meow-app/              Application assets (`Paheon\MeowBase2\App\`, exception pages)
+├── meow-data/             Versioned config + empty runtime dirs
 │   ├── .htaccess          use .htacces to Prevent web access
 │   ├── config/            Config file configs (`000-*.php` per component for default configuration)
 │   ├── cache/             Placeholders (`.gitkeep` only)
@@ -70,7 +71,7 @@ Composer maps `Paheon\MeowBase2\` to `meowbase/`. Application config and runtime
 
 ## Core
 
-Core is the bootstrap layer. `Container` (PHP-DI) creates shared or transient services instead of singletons scattered across the codebase. `Config` scans `meowbase-data/config/`, merges PHP files, and exposes values with slash-path access. `MeowBase` is the hub: it loads config, attaches SysLog and Profiler, and in web mode prepares Request, Router, and Response.
+Core is the bootstrap layer. `Container` (PHP-DI) creates shared or transient services instead of singletons scattered across the codebase. `Config` scans `meow-data/config/`, merges PHP files, and exposes values with slash-path access. `MeowBase` is the hub: it loads config, attaches SysLog and Profiler, and in web mode prepares Request, Router, and Response.
 
 `webRun()` drives the web lifecycle with events (`onBeforeRouting`, `onAfterRouting`, `onBeforeController`, `onBeforeResponse`, …). It calls `Router::route()`, instantiates the Controller with `routeInfo`, runs the named action, and `response->send()`. CLI scripts typically set `webAccess = false` and skip `webRun()`.
 

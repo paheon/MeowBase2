@@ -9,7 +9,7 @@ Core 群組構成了 MeowBase2 框架的基礎。它的設計輕量、模組化�
 ## 運作原理及應用場景 (How it works & when to use)
 
 - **Container**：基於 PHP-DI，負責管理服務的實例化。它支援共享實例 (Singletons) 和瞬態綁定 (Transient bindings，每次都建立新實例)。它會自動為核心組件註冊預設的工廠 (Factories)。
-- **Config**：掃描 `meowbase-data/config/` 目錄，合併所有 PHP 設定檔，並將結果快取以提供快速存取。它提供基於路徑、類似點表示法 (使用斜線) 的方式來存取設定值。
+- **Config**：掃描 `meow-data/config/` 目錄，合併所有 PHP 設定檔，並將結果快取以提供快速存取。它提供基於路徑、類似點表示法 (使用斜線) 的方式來存取設定值。
 - **MeowBase**：應用程式的主要進入點。實例化時，它會初始化 `Config`，設定 `SysLog` 和 `Profiler`，並在非 CLI 環境中準備 HTTP 請求/回應生命週期物件 (`Request`, `Router`, `Response`)。呼叫 `webRun()` 會路由出 controller 配方、用 `routeInfo` 實例化 `Controller`，然後執行 `$controller->{$action}()` 與 `response->send()`。
 
 您通常會在應用程式的啟動階段 (Bootstrap phase，通常在 `index.php` 或 CLI 腳本中) 與這些類別互動，以及在應用程式中需要存取設定值或核心服務時使用它們。
@@ -229,13 +229,14 @@ if ($ok) {
 | Method / Property | Description |
 | :--- | :--- |
 | `__construct()` | 初始化設定物件並設定寫入保護。 |
-| `initialize(?string $configName = null, ?string $meowDataPath = null): void` | 設定用於載入設定的路徑和常數。 |
+| `initialize(?string $configName = null, ?string $meowDocRoot = null, ?string $meowDataPath = null, ?string $meowAppPath = null): void` | 設定用於載入設定的路徑和常數。 |
 | `loadConfig(): array|null` | 載入並合併所有設定檔，如果可用則使用快取。 |
 | `getConfigByName(string $name): array` | 透過名稱取得頂層設定陣列。 |
 | `getConfigByPath(string $path): mixed` | 使用斜線分隔的路徑取得設定值 (例如 `MeowBase/debug`)。 |
 | `setConfigByPath(string $path, mixed $value): bool` | 使用斜線分隔的路徑設定設定值。 |
 | `$data` (array) | 包含完整載入設定陣列的公開屬性。 |
-| `$meowDataPath` (string) | `meowbase-data` 目錄的路徑 (透過魔術 Getter 存取)。 |
+| `$meowDataPath` (string) | `meow-data` 目錄的路徑 (透過魔術 Getter 存取)。 |
+| `$meowAppPath` (string) | `meow-app` 目錄的路徑 (透過魔術 Getter 存取)。 |
 | `$configPath` (string) | 設定目錄的路徑 (透過魔術 Getter 存取)。 |
 | `$configName` (string) | 設定環境的名稱 (透過魔術 Getter 存取)。 |
 | `$configFileName` (string) | 快取設定檔的路徑 (透過魔術 Getter 存取)。 |
@@ -250,9 +251,9 @@ if ($ok) {
 
 ## Config Reference
 
-Core 群組依賴於 `meowbase-data/config/MeowBase/000-MeowBase.php` 檔案。
+Core 群組依賴於 `meow-data/config/MeowBase/000-MeowBase.php` 檔案。
 
-當呼叫 `Config->loadConfig()` 時，它會掃描 `meowbase-data/config/`，將每個子目錄中的所有 PHP 檔案合併為一個陣列，並將結果快取在 `meowbase-data/cache/config/` 中。
+當呼叫 `Config->loadConfig()` 時，它會掃描 `meow-data/config/`，將每個子目錄中的所有 PHP 檔案合併為一個陣列，並將結果快取在 `meow-data/cache/config/` 中。
 
 ### `000-MeowBase.php`
 

@@ -25,6 +25,10 @@ class RedisQueueStore implements QueueKeyStoreInterface {
 
     use ErrorCtrl;
 
+    public const ERR_SET_FAILED = 1;
+    public const ERR_LOCK_TIMEOUT = 2;
+    public const ERR_JSON_ENCODE = 3;
+
     private \Redis|\RedisArray|\RedisCluster|Relay|RelayCluster|PredisClientInterface $client;
 
     public function __construct(\Redis|\RedisArray|\RedisCluster|Relay|RelayCluster|PredisClientInterface $client) {
@@ -57,7 +61,7 @@ class RedisQueueStore implements QueueKeyStoreInterface {
         $stored = $this->encodeStoredValue($value);
         if ($this->client->set($key, $stored) === false) {
             $this->lastError = 'Redis set failed for key: ' . $key;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_SET_FAILED);
         }
     }
 
@@ -108,7 +112,7 @@ class RedisQueueStore implements QueueKeyStoreInterface {
 
         if (!$acquired) {
             $this->lastError = 'Redis lock timeout: ' . $lockKey;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_LOCK_TIMEOUT);
         }
 
         try {
@@ -133,7 +137,7 @@ class RedisQueueStore implements QueueKeyStoreInterface {
                 return json_encode($value, JSON_THROW_ON_ERROR);
             } catch (JsonException $e) {
                 $this->lastError = 'Redis JSON encode failed: ' . $e->getMessage();
-                $this->throwException($this->lastError, 0, $e);
+                $this->throwException($this->lastError, self::ERR_JSON_ENCODE, $e);
             }
         }
 

@@ -176,7 +176,7 @@ Worker (other terminal, same driver as this script):
   php bin/queue.php --type=file
   php bin/queue.php --type=socket --broker   (required first when driver is socket)
 
-Set SMTP in meowbase-data/config/Mail (000-Mail.php or myconfig.php / smtpconfig.php).
+Set SMTP in meow-data/config/Mail (000-Mail.php or myconfig.php / smtpconfig.php).
 
 TXT);
 }
@@ -346,7 +346,7 @@ textarea{min-height:8rem} .row-check{display:flex;align-items:center;gap:.5rem;m
 <h1>Queue mail.send envelope</h1>
 <p>This page builds a <code>mail.send</code> payload and dispatches it to the Queue. It does not connect to SMTP.</p>
 <p class="hint">Flow: form/CLI → <code>QueueDispatcher::fireAndForget()</code> → Queue → <code>bin/queue.php</code> → <code>MailSendHandler</code> → <code>Mailer::sendFromPayload()</code> → SMTP.</p>
-<p class="hint">Producer and worker must share the same Queue driver. Set SMTP under <code>meowbase-data/config/Mail</code>.</p>
+<p class="hint">Producer and worker must share the same Queue driver. Set SMTP under <code>meow-data/config/Mail</code>.</p>
 {$status}
 <form method="post" action="">
 <label for="to">To</label>

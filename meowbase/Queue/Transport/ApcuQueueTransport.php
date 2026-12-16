@@ -22,6 +22,8 @@ class ApcuQueueTransport extends AbstractKeyedQueueTransport {
 
     use ErrorCtrl;
 
+    public const ERR_EXTENSION = 1;
+
     /** @param array{prefix?: string} $config */
     public function __construct(array $config = []) {
         $this->exceptionClass = RuntimeException::class;
@@ -29,7 +31,7 @@ class ApcuQueueTransport extends AbstractKeyedQueueTransport {
         if (!extension_loaded('apcu') || !ini_get('apc.enabled')) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'APCu extension (ext-apcu) with apc.enabled is required for shm queue driver';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_EXTENSION);
         }
         $prefix = (string)($config['prefix'] ?? 'meowbase:queue');
         parent::__construct(new ApcuQueueStore(), $prefix);

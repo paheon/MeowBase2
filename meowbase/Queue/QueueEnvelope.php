@@ -28,6 +28,17 @@ class QueueEnvelope implements JsonSerializable {
     use PropertyCtrl;
     use ErrorCtrl;
 
+
+    public const ERR_INVALID_UUID = 1;
+    public const ERR_JSON_ENCODE = 2;
+    public const ERR_MISSING_ID = 3;
+    public const ERR_MISSING_TYPE = 4;
+    public const ERR_MISSING_SERVICE = 5;
+    public const ERR_DATA_NOT_ARRAY = 6;
+    public const ERR_STAMPS_NOT_ARRAY = 7;
+    public const ERR_JSON_NOT_ARRAY = 8;
+    public const ERR_INVALID_UNSERIALIZE = 9;
+
     protected string $id = '';
     protected string $type = '';
     protected string $service = '';
@@ -56,7 +67,7 @@ class QueueEnvelope implements JsonSerializable {
         $this->useException = true;
         if (!$this->validateId($id)) {
             $this->lastError = 'Queue envelope id must be an RFC 4122 UUID';
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_INVALID_UUID);
         } else {
             $this->isValid = true;
         }
@@ -123,29 +134,29 @@ class QueueEnvelope implements JsonSerializable {
     public function fromArray(array $payload): ?self {
         if (!isset($payload['id']) || !is_string($payload['id'])) {
             $this->lastError = 'Queue envelope payload must include a string "id"';
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_MISSING_ID);
             return null;
         }
         if (!isset($payload['type']) || !is_string($payload['type'])) {
             $this->lastError = 'Queue envelope payload must include a string "type"';
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_MISSING_TYPE);
             return null;
         }
         if (!isset($payload['service']) || !is_string($payload['service'])) {
             $this->lastError = 'Queue envelope payload must include a string "service"';
-            $this->throwException($this->lastError, 5);
+            $this->throwException($this->lastError, self::ERR_MISSING_SERVICE);
             return null;
         }
         $data = $payload['data'] ?? [];
         if (!is_array($data)) {
             $this->lastError = 'Queue envelope payload "data" must be an array';
-            $this->throwException($this->lastError, 6);
+            $this->throwException($this->lastError, self::ERR_DATA_NOT_ARRAY);
             return null;
         }
         $stamps = $payload['stamps'] ?? [];
         if (!is_array($stamps)) {
             $this->lastError = 'Queue envelope payload "stamps" must be an array';
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_STAMPS_NOT_ARRAY);
             return null;
         }
         return new self($payload['id'], $payload['type'], $payload['service'], $data, $stamps);
@@ -160,7 +171,7 @@ class QueueEnvelope implements JsonSerializable {
         $json = json_encode($this->toArray(), $flags);
         if ($json === false) {
             $this->lastError = 'Queue envelope cannot be encoded to JSON: ' . json_last_error_msg();
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_JSON_ENCODE);
             return false;
         }
         return $json;
@@ -170,7 +181,7 @@ class QueueEnvelope implements JsonSerializable {
         $payload = json_decode($json, true);
         if (!is_array($payload)) {
             $this->lastError = 'Queue envelope JSON must decode to an array';
-            $this->throwException($this->lastError, 8);
+            $this->throwException($this->lastError, self::ERR_JSON_NOT_ARRAY);
             return null;
         }
         return $this->fromArray($payload);
@@ -197,7 +208,7 @@ class QueueEnvelope implements JsonSerializable {
         ]);
         if ($env === null) {
             $this->lastError = 'Invalid QueueEnvelope payload for unserialize';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_UNSERIALIZE);
         }
         $this->denyWrite = array_merge($this->denyWrite, ['id', 'type', 'service', 'stamps', 'isValid']);
         $this->id = $env->id;

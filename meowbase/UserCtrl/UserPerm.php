@@ -19,6 +19,13 @@ class UserPerm {
 
     use UserCtrlTrait;
 
+    public const ERR_INSERT_USER = 1;
+    public const ERR_UPDATE_USER = 2;
+    public const ERR_REMOVE_USER = 3;
+    public const ERR_INSERT_GROUP = 4;
+    public const ERR_UPDATE_GROUP = 5;
+    public const ERR_REMOVE_GROUP = 6;
+
     protected string $configName = '';
     protected array $userPermSchema = [
         'userID'     => ['source' => 'user_id', 'type' => 'int'],
@@ -113,7 +120,7 @@ class UserPerm {
                 $this->lastError = 'Failed to update user permission';
                 $this->appendDataSourceError($this->userPerms);
                 $this->appendDbError($this->userPerms);
-                $this->throwException($this->lastError, 2);
+                $this->throwException($this->lastError, self::ERR_UPDATE_USER);
                 return false;
             }
         } else {
@@ -127,7 +134,7 @@ class UserPerm {
                 $this->lastError = 'Failed to insert user permission';
                 $this->appendDataSourceError($this->userPerms);
                 $this->appendDbError($this->userPerms);
-                $this->throwException($this->lastError, 1);
+                $this->throwException($this->lastError, self::ERR_INSERT_USER);
                 return false;
             }
         }
@@ -147,7 +154,7 @@ class UserPerm {
             $this->lastError = 'Failed to remove user permission';
             $this->appendDataSourceError($this->userPerms);
             $this->appendDbError($this->userPerms);
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_REMOVE_USER);
             return false;
         }
 
@@ -185,7 +192,7 @@ class UserPerm {
                 $this->lastError = 'Failed to update group permission';
                 $this->appendDataSourceError($this->groupPerms);
                 $this->appendDbError($this->groupPerms);
-                $this->throwException($this->lastError, 5);
+                $this->throwException($this->lastError, self::ERR_UPDATE_GROUP);
                 return false;
             }
         } else {
@@ -199,7 +206,7 @@ class UserPerm {
                 $this->lastError = 'Failed to insert group permission';
                 $this->appendDataSourceError($this->groupPerms);
                 $this->appendDbError($this->groupPerms);
-                $this->throwException($this->lastError, 4);
+                $this->throwException($this->lastError, self::ERR_INSERT_GROUP);
                 return false;
             }
         }
@@ -219,7 +226,7 @@ class UserPerm {
             $this->lastError = 'Failed to remove group permission';
             $this->appendDataSourceError($this->groupPerms);
             $this->appendDbError($this->groupPerms);
-            $this->throwException($this->lastError, 6);
+            $this->throwException($this->lastError, self::ERR_REMOVE_GROUP);
             return false;
         }
 

@@ -32,6 +32,8 @@ class QueueCliRunner {
 
     use ErrorCtrl;
 
+    public const ERR_CLI = 1;
+
     /**
      * @param array<string, mixed> $options
      * @param array<string, mixed> $queueConfig
@@ -56,7 +58,7 @@ class QueueCliRunner {
         if ($candidate === '') {
             $runner->lastError = 'Queue CLI requires --type=file|shm|apcu|memcached|redis|socket|memory or Config Queue.driver';
             fwrite(STDERR, $runner->lastError . PHP_EOL);
-            $runner->throwException($runner->lastError, 1);
+            $runner->throwException($runner->lastError, self::ERR_CLI);
             exit(1);
         }
 
@@ -118,7 +120,7 @@ class QueueCliRunner {
                 $runner->exceptionClass = InvalidArgumentException::class;
                 $runner->useException = true;
                 $runner->lastError = 'Queue CLI --broker is only valid with --type=socket';
-                $runner->throwException($runner->lastError, 1);
+                $runner->throwException($runner->lastError, self::ERR_CLI);
                 $log->sysLog(__METHOD__." - ".$runner->lastError, SysLog::ERROR);
                 fwrite(STDERR, $runner->lastError . PHP_EOL);
                 exit(1);

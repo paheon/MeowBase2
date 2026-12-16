@@ -19,6 +19,8 @@ use Paheon\MeowBase2\Router\RouteHandlerInterface;
 
 class PatternRouteHandler extends RouteHandler {
 
+    public const ERR_INVALID_PATTERN = 1;
+
     protected string $compiled = '';
 
     public function __construct(
@@ -105,6 +107,6 @@ class PatternRouteHandler extends RouteHandler {
     private function failPattern(string $hookPath): void {
         $this->lastError = 'PatternRouteHandler: invalid pattern: ' . $hookPath;
         $this->exceptionClass = \RuntimeException::class;
-        $this->throwException($this->lastError);
+        $this->throwException($this->lastError, self::ERR_INVALID_PATTERN);
     }
 }

@@ -2,7 +2,7 @@
 /**
  * 000-SysLog.php - SysLog configuration (merged into Config::$data['Log'] / SysLog)
  *
- * SysLogFactory settings: log path under meowbase-data/log, PSR-3 threshold
+ * SysLogFactory settings: log path under meow-data/log, PSR-3 threshold
  * (level), enable, lineBreak, fullStack, backTrace, and extra KLogger option.
  * Standard log methods omit traces; sysLog / sysLogContext / log may prepend or
  * append backtrace data according to these flags.

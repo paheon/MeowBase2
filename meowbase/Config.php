@@ -1,9 +1,10 @@
 <?php
 /**
- * Config.php - Scan, merge, and expose meowbase-data configuration
+ * Config.php - Scan, merge, and expose meow-data configuration
  *
- * Reads PathConfig.php, defines MEOWBASE_DATA_PATH / MEOWBASE_CONFIG_PATH, and
- * merges numbered PHP files from meowbase-data/config/* into $data (slash-path
+ * Reads PathConfig.php, defines MEOWBASE_DATA_PATH / MEOWBASE_APP_PATH /
+ * MEOWBASE_CONFIG_PATH, and merges numbered PHP files from meow-data/config/*
+ * into $data (slash-path
  * access via PropertyCtrl). Optional compiled cache under cache/config.
  * loadConfig($checkUpdate) rebuilds that cache when $checkUpdate is true and a
  * source PHP file is newer than MeowBase.conf; otherwise an existing cache is
@@ -26,7 +27,8 @@ class Config {
 
     // Constants //
     const DEF_DOC_ROOT     = "./";
-    const DEF_DATA_PATH    = "./meowbase-data";
+    const DEF_DATA_PATH    = "./meow-data";
+    const DEF_APP_PATH     = "./meow-app";
     const PATH_CONFIG_FILE = "./PathConfig.php";
     const CONFIG_DIR       = "/config";
     const CACHE_DIR        = "/cache/config";
@@ -36,6 +38,7 @@ class Config {
     // Properties //
 	protected string  $meowDocRoot;
 	protected string  $meowDataPath;
+    protected string  $meowAppPath;
     protected string  $configPath;
     protected string  $configName;
     protected string  $configFileName;
@@ -45,18 +48,18 @@ class Config {
     // Constructor //
 	public function __construct() {
         // Set deny write //
-        $this->denyWrite = array_merge($this->denyWrite, [ 'meowDataPath', 'configPath', 'configName', 'configFileName', 'initialized' ]);
+        $this->denyWrite = array_merge($this->denyWrite, [ 'meowDataPath', 'meowAppPath', 'configPath', 'configName', 'configFileName', 'initialized' ]);
     }
 
 
     // Initialize config //
-    public function initialize(?string $configName = null, ?string $meowDocRoot = null, ?string $meowDataPath = null):void {
+    public function initialize(?string $configName = null, ?string $meowDocRoot = null, ?string $meowDataPath = null, ?string $meowAppPath = null):void {
         // Clear previous data //
         $this->data = [];
  
-        // Load configdir.php for meowbase data path if not provided //
+        // Load PathConfig.php for doc/data/app paths if not provided //
         if (file_exists(self::PATH_CONFIG_FILE)) {
-            if (is_null($meowDocRoot) || is_null($meowDataPath)) {
+            if (is_null($meowDocRoot) || is_null($meowDataPath) || is_null($meowAppPath)) {
                 $dirConfig = @include(self::PATH_CONFIG_FILE);
                 if (is_array($dirConfig)) {
                     if (is_null($meowDocRoot) && isset($dirConfig["meowDocRoot"])) {
@@ -64,13 +67,17 @@ class Config {
                     }
                     if (is_null($meowDataPath) && isset($dirConfig["meowDataPath"])) {
                         $meowDataPath = $dirConfig["meowDataPath"];
-                    }    
+                    }
+                    if (is_null($meowAppPath) && isset($dirConfig["meowAppPath"])) {
+                        $meowAppPath = $dirConfig["meowAppPath"];
+                    }
                 }
             }
         }
 
         if (is_null($meowDataPath)) $meowDataPath = self::DEF_DATA_PATH;
         if (is_null($meowDocRoot)) $meowDocRoot = self::DEF_DOC_ROOT;
+        if (is_null($meowAppPath)) $meowAppPath = self::DEF_APP_PATH;
 
         // Exit if data directory not found //
         if (!is_dir($meowDocRoot)) {
@@ -87,11 +94,15 @@ class Config {
         // Set properties //
         $this->meowDataPath = $meowDataPath;
         $this->meowDocRoot = $meowDocRoot;
+        $this->meowAppPath = rtrim($meowAppPath, "/\\");
         $this->configPath = $meowDataPath.self::CONFIG_DIR;
         $this->configName = $configName ?? self::DEF_CONFIG_NAME;
         $this->configFileName = $meowDataPath.self::CACHE_DIR."/".$this->configName.self::CONFIG_FILE_EXT;
         if (!defined('MEOWBASE_DATA_PATH')) {
             define('MEOWBASE_DATA_PATH', $this->meowDataPath);
+        }
+        if (!defined('MEOWBASE_APP_PATH')) {
+            define('MEOWBASE_APP_PATH', $this->meowAppPath);
         }
         if (!defined('MEOWBASE_CONFIG_PATH')) {
             define('MEOWBASE_CONFIG_PATH', $this->configPath);

@@ -28,12 +28,12 @@ PSR-3 / sysLog() → 設定路徑下的每日 KLogger 檔案
 
 | 步驟 | 誰做 | 做什麼 |
 |------|------|--------|
-| 載入設定 | `Config::loadConfig()` | 將 `meowbase-data/config/SysLog/*.php` 合併進 `$config->data['SysLog']` |
+| 載入設定 | `Config::loadConfig()` | 將 `meow-data/config/SysLog/*.php` 合併進 `$config->data['SysLog']` |
 | 工廠 | `SysLogFactory` | 從 **`Log`** 區段建立 `SysLog`（`path`、`level`、`enable`、backtrace 選項） |
 | 暴露 | `MeowBase` | 應用程式其餘部分使用 `$meow->log` |
 | 寫入 | `SysLog`／KLogger | PSR-3 方法或 `sysLog()`／`sysLogContext()` 寫入日誌目錄 |
 
-**設定鍵注意（目前仍成立）：** 預設檔在 `meowbase-data/config/SysLog/000-SysLog.php`，因此 `Config` 會存成 **`SysLog`**。但 `SysLogFactory::createFromConfig()` 呼叫的是 `$config->getConfigByName("Log")`。若設定只放在 `SysLog`，工廠會拿到空陣列並改用預設值（`MEOWBASE_DATA_PATH.'/log'`、`DEBUG` 等）。請在解析前把資料別名／複製到 `$config->data['Log']`，或讓兩邊鍵名一致。
+**設定鍵注意（目前仍成立）：** 預設檔在 `meow-data/config/SysLog/000-SysLog.php`，因此 `Config` 會存成 **`SysLog`**。但 `SysLogFactory::createFromConfig()` 呼叫的是 `$config->getConfigByName("Log")`。若設定只放在 `SysLog`，工廠會拿到空陣列並改用預設值（`MEOWBASE_DATA_PATH.'/log'`、`DEBUG` 等）。請在解析前把資料別名／複製到 `$config->data['Log']`，或讓兩邊鍵名一致。
 
 ## 使用說明 (Usage)
 
@@ -77,7 +77,7 @@ $meow->log->sysLogContext('Order processing', ['order_id' => 456], SysLog::DEBUG
 $meow->log->backTrace = false;
 $meow->log->fullStack = false;
 
-// 或在 meowbase-data/config/SysLog/000-SysLog.php（並修正 Log 鍵對應後）：
+// 或在 meow-data/config/SysLog/000-SysLog.php（並修正 Log 鍵對應後）：
 // "backTrace" => false,
 // "fullStack" => false,
 
@@ -159,7 +159,7 @@ $log = SysLogFactory::createFromConfig($config);
 
 SysLog 模組依賴 `Log` 設定陣列。
 
-**重要的設定鍵值差異 (Wiring Discrepancy)：** 預設的設定檔位於 `meowbase-data/config/SysLog/000-SysLog.php`，`Config::loadConfig()` 會根據資料夾名稱自動將其載入至 `$config->data['SysLog']` 中。然而，`SysLogFactory::createFromConfig()` 卻是尋找 `Log` 這個設定鍵值（`$config->getConfigByName('Log')`）。使用者在設定日誌時必須注意這個差異。
+**重要的設定鍵值差異 (Wiring Discrepancy)：** 預設的設定檔位於 `meow-data/config/SysLog/000-SysLog.php`，`Config::loadConfig()` 會根據資料夾名稱自動將其載入至 `$config->data['SysLog']` 中。然而，`SysLogFactory::createFromConfig()` 卻是尋找 `Log` 這個設定鍵值（`$config->getConfigByName('Log')`）。使用者在設定日誌時必須注意這個差異。
 
 ### `000-SysLog.php`
 

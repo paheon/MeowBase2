@@ -21,6 +21,8 @@ class InMemoryQueueKeyStore implements QueueKeyStoreInterface {
 
     use ErrorCtrl;
 
+    public const ERR_LOCK_HELD = 1;
+
     /** @var array<string, mixed> */
     private array $data = [];
 
@@ -100,7 +102,7 @@ class InMemoryQueueKeyStore implements QueueKeyStoreInterface {
     public function withLock(string $lockKey, callable $callback, int $ttlSec = 3): mixed {
         if (isset($this->locks[$lockKey])) {
             $this->lastError = 'Lock already held: ' . $lockKey;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_LOCK_HELD);
         }
         $this->locks[$lockKey] = true;
         try {

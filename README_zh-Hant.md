@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-MeowBase2 是一套輕量的 PHP 框架，同時支援 Web 與 CLI。設計模組化、依賴關係明確：以 PHP-DI 容器管理物件生命週期，`MeowBase` 負責啟動 Config、SysLog、Profiler，並在 Web 環境準備 Request / Router / Response；應用資料放在 `meowbase-data/`。
+MeowBase2 是一套輕量的 PHP 框架，同時支援 Web 與 CLI。設計模組化、依賴關係明確：以 PHP-DI 容器管理物件生命週期，`MeowBase` 負責啟動 Config、SysLog、Profiler，並在 Web 環境準備 Request / Router / Response；應用資料放在 `meow-data/`。
 
 框架刻意避開隱藏的全域狀態與深層繼承。服務以組合方式注入、設定來自 PHP 檔，生命週期則透過事件串接，讓應用自行決定何時執行 Model、何時送出 Response。
 
@@ -10,7 +10,7 @@ MeowBase2 是一套輕量的 PHP 框架，同時支援 Web 與 CLI。設計模�
 
 ## 檔案架構
 
-Composer 把 `Paheon\MeowBase2\` 對應到 `meowbase/`。應用設定與執行期資料放在 `meowbase-data/`。本機檔案（`vendor/`、`composer.lock`、快取／日誌內容、`myconfig.php` 覆寫）不會進版本庫。
+Composer 把 `Paheon\MeowBase2\` 對應到 `meowbase/`，把 `Paheon\MeowBase2\App\` 對應到 `meow-app/`。應用設定與執行期資料放在 `meow-data/`。本機檔案（`vendor/`、`composer.lock`、快取／日誌內容、`myconfig.php` 覆寫）不會進版本庫。
 
 ```text
 .
@@ -52,7 +52,8 @@ Composer 把 `Paheon\MeowBase2\` 對應到 `meowbase/`。應用設定與執行�
 │   ├── Trait/             PropertyCtrl、EventList、ErrorCtrl
 │   ├── UserCtrl/
 │   └── View/
-├── meowbase-data/         納入版本的設定 + 空的執行期目錄
+├── meow-app/              應用資產（`Paheon\MeowBase2\App\`、例外頁面）
+├── meow-data/             納入版本的設定 + 空的執行期目錄
 │   ├── .htaccess
 │   ├── config/            各元件編號 PHP 設定（`000-*.php`）
 │   ├── cache/             佔位（僅 `.gitkeep`）
@@ -69,7 +70,7 @@ Composer 把 `Paheon\MeowBase2\` 對應到 `meowbase/`。應用設定與執行�
 
 ## Core
 
-Core 是啟動層。`Container`（PHP-DI）負責建立共享或每次新建的服務，避免散落各處的單例。`Config` 掃描 `meowbase-data/config/`、合併 PHP 設定檔，並以斜線路徑存取。`MeowBase` 是中樞：載入設定、接上 SysLog 與 Profiler，Web 模式再準備 Request、Router、Response。
+Core 是啟動層。`Container`（PHP-DI）負責建立共享或每次新建的服務，避免散落各處的單例。`Config` 掃描 `meow-data/config/`、合併 PHP 設定檔，並以斜線路徑存取。`MeowBase` 是中樞：載入設定、接上 SysLog 與 Profiler，Web 模式再準備 Request、Router、Response。
 
 `webRun()` 以事件驅動 Web 生命週期（`onBeforeRouting`、`onAfterRouting`、`onBeforeController`、`onBeforeResponse` 等）。它會呼叫 `Router::route()`、用 `routeInfo` 實例化 Controller、執行指定 action，再 `response->send()`。CLI 通常設 `webAccess = false`，不必呼叫 `webRun()`。
 

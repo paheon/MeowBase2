@@ -1,11 +1,12 @@
 <?php
 /**
- * PathConfig.php - MeowBase2 data-directory path
+ * PathConfig.php - MeowBase2 data- and app-directory paths
  *
  * Returns the application PathConfig array consumed by Config::initialize().
- * The meowDataPath value is the full or relative path to the meowbase-data tree
- * (config, cache, db, log, spool, tmp). Config looks for this file as PATH_CONFIG_FILE
- * before scanning numbered PHP configs under meowbase-data/config/.
+ * meowDataPath is the meow-data tree (config, cache, db, log, spool, tmp).
+ * meowAppPath is the meow-app tree (application assets, exception pages).
+ * Config looks for this file as PATH_CONFIG_FILE before scanning numbered PHP
+ * configs under meow-data/config/.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -20,5 +21,6 @@ if (file_exists($rootPath."/../PathConfig.php")) {
 }
 return [
     "meowDocRoot"  => $rootPath,                        // Full path to the meowbase document root directory (default: ./)
-    "meowDataPath" => $rootPath."/meowbase-data",       // Full path to the meowbase data directory (default: ./meowbase-data)
+    "meowDataPath" => $rootPath."/meow-data",           // Full path to the data directory (default: ./meow-data)
+    "meowAppPath"  => $rootPath."/meow-app",            // Full path to the app directory (default: ./meow-app)
 ];

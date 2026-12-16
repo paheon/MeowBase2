@@ -136,7 +136,7 @@ $receiver = QueueFactory::createReceiver($queueConfig, $transport, $worker);
 `QueueFactory::createWorker()` calls `registerHandlersFromConfig()` using `Queue.handler`:
 
 ```php
-// meowbase-data/config/Queue/000-Queue.php (excerpt)
+// meow-data/config/Queue/000-Queue.php (excerpt)
 'handler' => [
     Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
 ],
@@ -202,7 +202,7 @@ protected function dispatchToHandler(QueueEnvelope $envelope): ?array {
 Add entries to `Queue.handler` in config (no program changes):
 
 ```php
-// meowbase-data/config/Queue/000-Queue.php
+// meow-data/config/Queue/000-Queue.php
 'handler' => [
     Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
     'my.job' => MyJobHandler::class,           // FQCN; resolved via Container
@@ -381,7 +381,7 @@ $receiver->run(1);
 
 ### 4. File transport: Web dispatches, CLI worker consumes
 
-**Config** in `meowbase-data/config/Queue/000-Queue.php`:
+**Config** in `meow-data/config/Queue/000-Queue.php`:
 
 ```php
 'driver' => QueueFactory::DRIVER_FILE,
@@ -803,7 +803,7 @@ Implements `QueueTransportInterface`.
 
 ## Config Reference
 
-The Queue component relies on the `meowbase-data/config/Queue/000-Queue.php` file.
+The Queue component relies on the `meow-data/config/Queue/000-Queue.php` file.
 
 ### `000-Queue.php`
 

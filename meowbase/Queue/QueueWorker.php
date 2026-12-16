@@ -30,6 +30,12 @@ class QueueWorker {
     use ErrorCtrl;
     use PropertyCtrl;
 
+
+    public const ERR_EMPTY_TYPE = 1;
+    public const ERR_NO_HANDLER = 2;
+    public const ERR_SERVICE = 3;
+    public const ERR_HANDLER_INTERFACE = 4;
+
     protected QueueTransportInterface $transport;
 
     /** @var array<string, QueueEnvelopeHandlerInterface|callable> */
@@ -62,7 +68,7 @@ class QueueWorker {
         if ($type === '') {
             $this->lastError = 'Handler type cannot be empty';
             $this->log($this->lastError, LogLevel::ERROR);
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_EMPTY_TYPE);
             return;
         }
         $this->handlers[$type] = $handler;
@@ -148,7 +154,7 @@ class QueueWorker {
         if ($this->container === null) {
             $this->lastError = "No handler registered for type \"{$type}\" and no container for service fallback";
             $this->log($this->lastError, LogLevel::ERROR, ['type' => $type]);
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_NO_HANDLER);
             return null;
         }
 
@@ -156,7 +162,7 @@ class QueueWorker {
         if ($serviceId === '' || !$this->container->has($serviceId)) {
             $this->lastError = "No handler for type \"{$type}\" and service \"{$serviceId}\" is not in the container";
             $this->log($this->lastError, LogLevel::ERROR, ['type' => $type, 'service' => $serviceId]);
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_SERVICE);
             return null;
         }
 
@@ -164,7 +170,7 @@ class QueueWorker {
         if (!$service instanceof QueueEnvelopeHandlerInterface) {
             $this->lastError = "Service \"{$serviceId}\" must implement " . QueueEnvelopeHandlerInterface::class;
             $this->log($this->lastError, LogLevel::ERROR, ['type' => $type, 'service' => $serviceId]);
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_HANDLER_INTERFACE);
             return null;
         }
 

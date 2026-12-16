@@ -51,7 +51,7 @@ logout() → 清除 session → updateUserStatus(logout)
 | 檢查 | `checkUserPermission` | 有效值**嚴格大於** `$level` 時為 true |
 | 登出 | `logout` | 結束 session 並更新登出狀態 |
 
-預設值在 `meowbase-data/config/UserCtrl/000-UserCtrl.php`，對應 `Config::$data['UserCtrl']['system']`。建構子 `$localConfig` 會蓋上去（見 Config Reference）。
+預設值在 `meow-data/config/UserCtrl/000-UserCtrl.php`，對應 `Config::$data['UserCtrl']['system']`。建構子 `$localConfig` 會蓋上去（見 Config Reference）。
 
 ## 使用說明 (Usage)
 
@@ -80,7 +80,7 @@ $perm = new UserPerm($meow, $perms, $groupPerms);
 // 2. 密碼工具
 $password = new Password(['algorithm' => 'sha256']);
 
-// 3. UserManager — $localConfig 會蓋過 meowbase-data/config/UserCtrl
+// 3. UserManager — $localConfig 會蓋過 meow-data/config/UserCtrl
 $localConfig = [
     'sessionVarName' => 'meow_userctrl',
     'singleLogin' => false,
@@ -301,7 +301,7 @@ if ($userManager->isLoggedIn()) {
 
 ## Config Reference
 
-設定檔：`meowbase-data/config/UserCtrl/000-UserCtrl.php`，合併進 `Config::$data['UserCtrl']`。預設 profile 為 `system`。`UserManager` 建構子的 `$localConfig` 會蓋過該 profile。`User` / `UserGroup` / `UserPerm` 分別讀取 `user` / `userGroup` / `userGroupLink` / `userPerm` / `userGroupPerm` 的 schema。
+設定檔：`meow-data/config/UserCtrl/000-UserCtrl.php`，合併進 `Config::$data['UserCtrl']`。預設 profile 為 `system`。`UserManager` 建構子的 `$localConfig` 會蓋過該 profile。`User` / `UserGroup` / `UserPerm` 分別讀取 `user` / `userGroup` / `userGroupLink` / `userPerm` / `userGroupPerm` 的 schema。
 
 日期 `transform` 閉包**不能**寫在設定檔（設定會 serialize）。`UserCtrlTrait` 在綁定 DataSource 時會自行加上 inbound unix-time 轉換。
 

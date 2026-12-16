@@ -264,7 +264,7 @@ There is no dedicated config file for `HTML` (Request/Response).
 
 However, `Response` reads specific keys from the core `MeowBase` configuration.
 
-### `meowbase-data/config/MeowBase/000-MeowBase.php`
+### `meow-data/config/MeowBase/000-MeowBase.php`
 
 | Key | Type | Default | Purpose |
 | :--- | :--- | :--- | :--- |

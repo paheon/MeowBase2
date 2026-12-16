@@ -24,6 +24,16 @@ class CsvDB implements \Iterator {
 	use PropertyCtrl;
 	use ErrorCtrl;
 
+
+	public const ERR_LOCK_FAILED = 1;
+	public const ERR_REWIND_FAILED = 2;
+	public const ERR_WRITE_HEADER = 3;
+	public const ERR_INVALID_CONTENT = 4;
+	public const ERR_ROW_IO = 5;
+	public const ERR_COPY_FAILED = 6;
+	public const ERR_MISSING_ROW_ID = 8;
+	public const ERR_REJECTED = 9;
+
 	// Constants //
 	const			REC_ROW_ID			= "csvRowID";
 	const			REC_CREATE_DATE 	= "csvCreate";
@@ -251,7 +261,7 @@ class CsvDB implements \Iterator {
 		$locked = ($retries != $maxRetries);
 		if (!$locked) {
 			$this->lastError = "Failed to lock file after $maxRetries retries";
-			$this->throwException($this->lastError, 1);
+			$this->throwException($this->lastError, self::ERR_LOCK_FAILED);
 		}
 		return ($retries != $maxRetries);
 	}
@@ -374,14 +384,14 @@ class CsvDB implements \Iterator {
 			$headerLine = $this->bom.$this->composeLine($this->header, false);
 			if (file_put_contents($this->csvFile, $headerLine) === false) {
 				$this->lastError = "Failed to create csv file: ".$this->csvFile;
-				$exitCode = 4;
+				$exitCode = self::ERR_INVALID_CONTENT;
 				$this->throwException($this->lastError, $exitCode);
 				return false;
 			}
 			return true;
 		}
 		$this->lastError = "Overwrite protected or file already exists: ".$this->csvFile;
-		$exitCode = 9;
+		$exitCode = self::ERR_REJECTED;
 		$this->throwException($this->lastError, $exitCode);
 		return false;
 	}
@@ -457,19 +467,19 @@ class CsvDB implements \Iterator {
 				// Lock output file //
 				if (!$this->lockWithRetry($writeFile)) {
 					$this->lastError = "Failed to lock file";
-					$exitCode = 1;
+					$exitCode = self::ERR_LOCK_FAILED;
 					break;	
 				}
 			} catch (\Exception $e) {
 				$this->lastError = "Failed to lock file";
-				$exitCode = 1;
+				$exitCode = self::ERR_LOCK_FAILED;
 				break;	
 			}
 
 			// Ensure point to the file beginning after lock //	
 			if (!rewind($writeFile)) {
 				$this->lastError = "Failed to rewind file";
-				$exitCode = 2;
+				$exitCode = self::ERR_REWIND_FAILED;
 				break;	
 			};		
 
@@ -502,7 +512,7 @@ class CsvDB implements \Iterator {
 							$line = $this->bom.$this->composeLine($this->header, false);
 							if (fwrite($writeFile, $line) === false) {
 								$this->lastError = "Failed to write header";
-								$exitCode = 3;
+								$exitCode = self::ERR_WRITE_HEADER;
 								break;
 							}
 						} else {	
@@ -513,7 +523,7 @@ class CsvDB implements \Iterator {
 							foreach($newHeader as $label) {
 								if ($label === "") {
 									$this->lastError = "Invalid header";
-									$exitCode = 4;
+									$exitCode = self::ERR_INVALID_CONTENT;
 									break 2;			// break while loop and exit
 								}
 								$defHeader[$label] = $label;	// Add header to defHeader
@@ -525,7 +535,7 @@ class CsvDB implements \Iterator {
 							$line = $this->bom . $this->composeLine($defHeader, false);
 							if (fwrite($writeFile, $line) === false) {
 								$this->lastError = "Failed to write header";
-								$exitCode = 3;
+								$exitCode = self::ERR_WRITE_HEADER;
 								break;
 							}
 						}	
@@ -550,7 +560,7 @@ class CsvDB implements \Iterator {
 							} else {
 								if ($field == CsvDB::REC_ROW_ID ) {
 									$this->lastError = "Missing row ID";
-									$exitCode = 8;
+									$exitCode = self::ERR_MISSING_ROW_ID;
 									break 2; // Break outer loop
 								} else {
 									$data[$field] = "";
@@ -598,12 +608,12 @@ class CsvDB implements \Iterator {
 								$line = $this->composeLine($newRow);
 								if (fwrite($writeFile, $line) === false) {
 									$this->lastError = "Failed to write data";
-									$exitCode = 4;
+									$exitCode = self::ERR_INVALID_CONTENT;
 									break;
 								}
 							} else {
 								$this->lastError = "Data not found with rowID=$newRowID";								
-								$exitCode = 4;
+								$exitCode = self::ERR_INVALID_CONTENT;
 								break;
 							}
 						}
@@ -621,7 +631,7 @@ class CsvDB implements \Iterator {
 						$line = $this->bom . $this->composeLine($this->header, false);
 						if (fwrite($writeFile, $line) === false) {
 							$this->lastError = "Failed to write header";
-							$exitCode = 3;
+							$exitCode = self::ERR_WRITE_HEADER;
 							break;
 						}	
 					}
@@ -639,13 +649,13 @@ class CsvDB implements \Iterator {
 						$processedData = $this->getRow($rowID);
 						if ($processedData === false) {
 							$this->lastError = "Cannot obtain record from rowID=$rowID";
-							$exitCode = 5;
+							$exitCode = self::ERR_ROW_IO;
 							break;
 						}
 						$line = $this->composeLine($processedData);
 						if (fwrite($writeFile, $line) === false) {
 							$this->lastError = "Failed to write data";
-							$exitCode = 5;
+							$exitCode = self::ERR_ROW_IO;
 							break;
 						}
 						$result["add"][$idx][$lineCnt] = $rowID;
@@ -681,10 +691,10 @@ class CsvDB implements \Iterator {
 					// Rename temp file to fail file //
 					if (!rename($writeFileName, $failFile)) {
 						$this->lastError = "Failed to rename temp file '$writeFileName' to fail file '$failFile'";
-						$exitCode = 5;
+						$exitCode = self::ERR_ROW_IO;
 					}
 					$this->lastError = "Failed to copy file from '$writeFileName' to '$this->csvFile'. Fail file is '$failFile' is created";
-					$exitCode = 6;
+					$exitCode = self::ERR_COPY_FAILED;
 				} 
 			}	
 			break;
@@ -737,14 +747,14 @@ class CsvDB implements \Iterator {
 					$newHeader = $this->splitLine($line);
 					if (count($newHeader) == 0) {
 						$this->lastError = "Empty header";
-						$exitCode = 4;
+						$exitCode = self::ERR_INVALID_CONTENT;
 						$this->throwException($this->lastError, $exitCode);
 						break;		// break to external loop
 					}
 					foreach($newHeader as $label) {
 						if (trim($label) == "") {
 							$this->lastError = "Invalid header";
-							$exitCode = 4;
+							$exitCode = self::ERR_INVALID_CONTENT;
 							$this->throwException($this->lastError, $exitCode);
 							break 2;		// break to external loop
 						}
@@ -759,7 +769,7 @@ class CsvDB implements \Iterator {
 					$data = $this->splitLine($line, $header);
 					if (count($data) == 0) {
 						$this->lastError = "Invalid data";
-						$exitCode = 3;
+						$exitCode = self::ERR_WRITE_HEADER;
 						$this->throwException($this->lastError, $exitCode);
 						break;		// break to external loop
 					}
@@ -786,7 +796,7 @@ class CsvDB implements \Iterator {
 			}
 		} else {
 			$this->lastError = "Failed to open file '$this->csvFile'";
-			$exitCode = 1;
+			$exitCode = self::ERR_LOCK_FAILED;
 			$this->throwException($this->lastError, $exitCode);
 		}
 		if (is_resource($csvFile)) {
@@ -814,26 +824,26 @@ class CsvDB implements \Iterator {
 				// Lock output file //
 				if (!$this->lockWithRetry($tmpFile)) {
 					$this->lastError = "Failed to lock file '$tmpFileName'";
-					$exitCode = 1;
+					$exitCode = self::ERR_LOCK_FAILED;
 					break;	
 				}
 			} catch (\Exception $e) {
 				$this->lastError = "Failed to lock file: ".$e->getMessage();
-				$exitCode = 1;
+				$exitCode = self::ERR_LOCK_FAILED;
 				break;	
 			}
 
 			// Ensure point to the file beginning after lock //
 			if (!rewind($tmpFile)) {
 				$this->lastError = "Failed to rewind file";
-				$exitCode = 2;
+				$exitCode = self::ERR_REWIND_FAILED;
 				break;	
 			};		
 			// Write header //
 			$line = $this->bom.$this->composeLine($this->header, false);
 			if (fwrite($tmpFile, $line) === false) {
 				$this->lastError = "Failed to write header";
-				$exitCode = 3;
+				$exitCode = self::ERR_WRITE_HEADER;
 				break;
 			}	
 				
@@ -843,7 +853,7 @@ class CsvDB implements \Iterator {
 				$line = $this->composeLine($fieldList);
 				if (fwrite($tmpFile, $line) === false) {
 					$this->lastError = "Failed to write data";
-					$exitCode = 4;
+					$exitCode = self::ERR_INVALID_CONTENT;
 					break;
 				}
 			}
@@ -856,13 +866,13 @@ class CsvDB implements \Iterator {
 			if ($exitCode == 0) {
 				if (!copy($tmpFileName, $this->csvFile)) {
 					$this->lastError = "Failed to copy file from '$tmpFileName' to '$this->csvFile'";
-					$exitCode = 6;
+					$exitCode = self::ERR_COPY_FAILED;
 				}
 			}
 			if (is_file($tmpFileName) && !unlink($tmpFileName)) {
 				$this->lastError = "Failed to remove temp file '$tmpFileName'";
 				if ($exitCode == 0) {
-					$exitCode = 5;
+					$exitCode = self::ERR_ROW_IO;
 				}
 			}
 		}	
@@ -885,7 +895,7 @@ class CsvDB implements \Iterator {
 			$field = trim($field);
 			if (!in_array($field, $this->header)) {
 				$this->lastError = "Field '$field' not found in header";
-				$this->throwException($this->lastError, 9);
+				$this->throwException($this->lastError, self::ERR_REJECTED);
 			} else {
 				$dir = $asc ? SORT_ASC : SORT_DESC;
 				$values = array_column($result, $field);
@@ -901,7 +911,7 @@ class CsvDB implements \Iterator {
 		$field = trim($field);
 		if (!in_array($field, $this->header)) {
 			$this->lastError = "Field '$field' not found in header";
-			$this->throwException($this->lastError, 9);
+			$this->throwException($this->lastError, self::ERR_REJECTED);
 			return null;
 		}
 
@@ -924,7 +934,7 @@ class CsvDB implements \Iterator {
 		$field = trim($field);
 		if (!in_array($field, $this->header)) {
 			$this->lastError = "Field '$field' not found in header";
-			$this->throwException($this->lastError, 9);
+			$this->throwException($this->lastError, self::ERR_REJECTED);
 			return null;
 		}
 
@@ -998,13 +1008,13 @@ class CsvDB implements \Iterator {
 		$orderMap = $this->normalizeOrder($column);
 		if ($orderMap === []) {
 			$this->lastError = "Field '' not found in header";
-			$this->throwException($this->lastError, 9);
+			$this->throwException($this->lastError, self::ERR_REJECTED);
 			return;
 		}
 		foreach ($orderMap as $field => $asc) {
 			if (!in_array($field, $this->header, true)) {
 				$this->lastError = "Field '$field' not found in header";
-				$this->throwException($this->lastError, 9);
+				$this->throwException($this->lastError, self::ERR_REJECTED);
 				return;
 			}
 		}

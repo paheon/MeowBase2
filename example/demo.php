@@ -76,6 +76,7 @@ use Paheon\MeowBase2\UserCtrl\User;
 use Paheon\MeowBase2\UserCtrl\UserGroup;
 use Paheon\MeowBase2\UserCtrl\UserManager;
 use Paheon\MeowBase2\UserCtrl\UserPerm;
+use Paheon\MeowBase2\View\View;
 
 // Set program start time — Profiler reads $GLOBALS['prgStartTime'] on construction //
 $prgStartTime = microtime(true);
@@ -216,6 +217,8 @@ final class EventListDemoSubject {
 
 /** Demo Controller used by Test 23 — leaf Middleware returns this class. */
 final class DemoEcho extends Controller {
+    public function run(): void {
+    }
 }
 
 /** Leaf hop: returns DemoEcho + run. Used as $link on Exact / Pattern / Prefix. */
@@ -241,6 +244,32 @@ final class DemoRedirectLeaf extends Middleware {
 final class DemoNotFoundLeaf extends Middleware {
     public function handle(string $relUrl = ''): int|array {
         return RouteException::ROUTE_EXP_NOT_FOUND;
+    }
+}
+
+/** Leaf hop for the basic MVC demo: /notes/{id} → DemoNoteController::show. */
+final class DemoNoteLeaf extends Middleware {
+    public function handle(string $relUrl = ''): int|array {
+        $this->routeInfo = ['handler' => static::class, 'relUrl' => $relUrl];
+        return [
+            'controller' => DemoNoteController::class,
+            'method' => 'show',
+            'routeInfo' => [$this->routeInfo],
+        ];
+    }
+}
+
+/** Reads one note from the model and renders it with the view. */
+final class DemoNoteController extends Controller {
+    public function show(): Response {
+        $notes = $this->model['notes'] ?? null;
+        $row = $notes instanceof Model ? $notes->find(['id' => (int) $this->param('id', 0)]) : null;
+        $html = $this->view()->render([
+            'title' => is_array($row) ? (string) ($row['title'] ?? '') : '',
+        ], 'note');
+        $this->response->content = $html ?? '';
+        $this->response->statusCode = 200;
+        return $this->response;
     }
 }
 
@@ -270,6 +299,7 @@ function demoCreateRoutedMeow(string $path, string $method = 'GET'): MeowBase {
     $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
     $container = new Container();
     $meow = new MeowBase($container, $container->get(Config::class), [], true);
+    $meow->router->cacheEnable = false;
     $_SERVER = $backup;
     return $meow;
 }
@@ -394,7 +424,7 @@ function sysLogFilePath(SysLog $log): string {
     if (is_string($path) && $path !== '' && is_file($path)) {
         return $path;
     }
-    $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meowbase-data';
+    $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meow-data';
     $dir = $dataPath . '/log';
     $candidate = $dir . '/log_' . date('Y-m-d') . '.txt';
     if (is_file($candidate)) {
@@ -1149,10 +1179,10 @@ function check(bool $condition, string $message): void {
     }
 }
 
-// Create a unique CSV path under meowbase-data/db and track it for cleanup //
+// Create a unique CSV path under meow-data/db and track it for cleanup //
 function tempCsv(string $basename): string {
     global $tempFiles;
-    $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meowbase-data';
+    $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meow-data';
     $dir = $dataPath . '/db';
     if (!is_dir($dir)) {
         mkdir($dir, 0777, true);
@@ -1162,10 +1192,10 @@ function tempCsv(string $basename): string {
     return $path;
 }
 
-// Unique JSON path under meowbase-data/db; tracked for the same cleanup as tempCsv() //
+// Unique JSON path under meow-data/db; tracked for the same cleanup as tempCsv() //
 function tempJson(string $basename): string {
     global $tempFiles;
-    $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meowbase-data';
+    $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meow-data';
     $dir = $dataPath . '/db';
     if (!is_dir($dir)) {
         mkdir($dir, 0777, true);
@@ -1808,7 +1838,7 @@ echo $br;
 subsection('Index');
 $guideCatalog = [
     ['num' => '0', 'category' => 'MeowBase2', 'categorySlug' => 'meowbase', 'slug' => 'meowbase', 'title' => 'MeowBase', 'desc' => 'Framework entry: Container, Config, SysLog, Profiler wiring'],
-    ['num' => '1', 'category' => 'MeowBase2', 'categorySlug' => 'meowbase', 'slug' => 'config', 'title' => 'Config', 'desc' => 'Load and modify settings from meowbase-data/config'],
+    ['num' => '1', 'category' => 'MeowBase2', 'categorySlug' => 'meowbase', 'slug' => 'config', 'title' => 'Config', 'desc' => 'Load and modify settings from meow-data/config'],
     ['num' => '2', 'category' => 'MeowBase2', 'categorySlug' => 'meowbase', 'slug' => 'syslog', 'title' => 'SysLog', 'desc' => 'Leveled logging with threshold and PSR-3 methods'],
     ['num' => '3', 'category' => 'MeowBase2', 'categorySlug' => 'meowbase', 'slug' => 'profiler', 'title' => 'Profiler', 'desc' => 'Execution timing groups and reports'],
     ['num' => '4', 'category' => 'Trait', 'categorySlug' => 'trait', 'slug' => 'propertyctrl', 'title' => 'PropertyCtrl', 'desc' => 'Property access control via __get/__set'],
@@ -1832,6 +1862,7 @@ $guideCatalog = [
     ['num' => '21', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'request', 'title' => 'Request', 'desc' => 'Read HTTP request from $_SERVER'],
     ['num' => '22', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'response', 'title' => 'Response', 'desc' => 'Build headers, status and body'],
     ['num' => '23', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'router', 'title' => 'Router', 'desc' => 'Exact / Pattern / Prefix handlers and Controller resolution'],
+    ['num' => '24', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'mvc', 'title' => 'MVC', 'desc' => 'Basic Model, View, Controller, and Router'],
 ];
 $lastCategory = '';
 foreach ($guideCatalog as $item) {
@@ -1906,7 +1937,7 @@ guideSection(
                 '// MeowBase constructor (simplified):' . "\n"
                 . '$this->config = $config;' . "\n"
                 . '$this->config->initialize($configName, $meowDataPath);' . "\n"
-                . '$this->config->loadConfig();  // merges meowbase-data/config/*/*.php'
+                . '$this->config->loadConfig();  // merges meow-data/config/*/*.php'
             );
             demo('Result — Config::$data populated (excerpt):');
             demoVar('MEOWBASE_DATA_PATH', defined('MEOWBASE_DATA_PATH') ? MEOWBASE_DATA_PATH : null);
@@ -1959,8 +1990,8 @@ guideSection(
     'MeowBase2',
     'config',
     'Config',
-    'Load and modify configuration stored under meowbase-data/config.',
-    'Config merges PHP files from meowbase-data/config into Config::$data and supports path-based read/write at runtime.',
+    'Load and modify configuration stored under meow-data/config.',
+    'Config merges PHP files from meow-data/config into Config::$data and supports path-based read/write at runtime.',
     function () use ($meow): void {
     subtestRun('1.1 Read configuration by section and path', function () use ($meow): void {
         $config = $meow->config;
@@ -1973,8 +2004,8 @@ guideSection(
             . '// Read single value by slash path:' . "\n"
             . '$timeZone = $config->getConfigByPath("MeowBase/timeZone");'
         );
-        demo('Step 1 — verify Config::$data loaded from meowbase-data/config/*/*.php:');
-        check(is_array($config->data) && !empty($config->data), 'Config::$data loaded from meowbase-data');
+        demo('Step 1 — verify Config::$data loaded from meow-data/config/*/*.php:');
+        check(is_array($config->data) && !empty($config->data), 'Config::$data loaded from meow-data');
 
         if (defined('MEOWBASE_CONFIG_PATH')) {
             demoVar('MEOWBASE_CONFIG_PATH', MEOWBASE_CONFIG_PATH);
@@ -2661,7 +2692,7 @@ guideSection(
         demo('Adapters ready for 7.3–7.7: ' . var_export($readyNames, true));
 
         $configAdapter = demoCacheSection($meow->config)['adapter'] ?? null;
-        demo('Default adapter in meowbase-data/config/Cache: ' . var_export($configAdapter, true));
+        demo('Default adapter in meow-data/config/Cache: ' . var_export($configAdapter, true));
         demo('Requires PHP ext-memcached / ext-redis (or predis/predis for Redis)');
     });
 
@@ -4795,8 +4826,8 @@ guideSection(
                 if ($engine === CachedDBFactory::ENGINE_CSV) {
                     demoVar('[' . $engine . '] CSV backend files', $stack['paths']);
                     check(
-                        str_contains(str_replace('\\', '/', $stack['paths'][0]), 'meowbase-data/db'),
-                        '[' . $engine . '] CSV files under meowbase-data/db'
+                        str_contains(str_replace('\\', '/', $stack['paths'][0]), 'meow-data/db'),
+                        '[' . $engine . '] CSV files under meow-data/db'
                     );
                 } else {
                     demoVar('[' . $engine . '] SQL tables', $stack['tables']);
@@ -5070,7 +5101,7 @@ guideSection(
         $meow->profiler->record('17.7 CSV cleanup — Completed');
         $meow->profiler->setGroup('Test 17');
         demoVar('CSV files deleted', $csvDeleted);
-        check($csvDeleted > 0, 'UserCtrl CSV files deleted from meowbase-data/db');
+        check($csvDeleted > 0, 'UserCtrl CSV files deleted from meow-data/db');
 
         foreach ($csvPaths as $path) {
             check(!is_file($path), 'CSV file removed: ' . basename($path));
@@ -5483,7 +5514,7 @@ guideSection(
             . '$receiver->run();'
         );
         global $tempQueueDirs;
-        $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meowbase-data';
+        $dataPath = $_GLOBAL['meowDocRoot'] ?? dirname(__DIR__) . '/meow-data';
         $dir = $dataPath . '/tmp/demo-queue_' . uniqid('', true);
         if (!is_dir($dir)) {
             mkdir($dir, 0777, true);
@@ -6198,9 +6229,129 @@ guideSection(
 }
 );
 
-// ==========================================
-// Showcase Report & Profiler timing
-// ==========================================
+// --- Guide: MVC --- //
+guideSection(
+    'Web',
+    'mvc',
+    'MVC',
+    'Smallest path: a Model reads rows, a View renders one template, a Controller joins them, and the Router names that controller.',
+    'Model wraps a DataSource. View includes a PHP template. Controller::param() reads the winning route hop. Router::route() returns the controller class and action; this demo then calls the action itself.',
+    static function () use ($meow): void {
+    $schema = [
+        'id' => ['type' => 'int'],
+        'title' => ['type' => 'string'],
+    ];
+
+    subtestRun('24.1 Model — insert and find on an array DataSource', static function () use ($meow, $schema): void {
+        code(
+            '$notes = new Model($meow, new DataSource($meow, new ArraySourceAdapter(), [' . "\n"
+            . '    \'id\' => [\'type\' => \'int\'],' . "\n"
+            . '    \'title\' => [\'type\' => \'string\'],' . "\n"
+            . ']));' . "\n"
+            . '$notes->insert([\'id\' => 1, \'title\' => \'A&B\']);' . "\n"
+            . '$notes->find([\'id\' => 1]);'
+        );
+        $notes = new Model($meow, new DataSource($meow, new ArraySourceAdapter(), $schema));
+        check($notes->insert(['id' => 1, 'title' => 'A&B']) === true, 'Model::insert() stores one row');
+        $row = $notes->find(['id' => 1]);
+        demoVar('find(id=1)', $row);
+        check(is_array($row) && ($row['title'] ?? null) === 'A&B', 'Model::find() returns the inserted title');
+        check(count($notes->select()) === 1, 'Model::select() returns the one row');
+    }, 'find/update/delete take a where array, the same shape DataSource uses.');
+
+    subtestRun('24.2 View — one PHP template, escaped output', static function () use ($meow): void {
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'meow-demo-view-' . uniqid('', true);
+        mkdir($dir);
+        file_put_contents($dir . DIRECTORY_SEPARATOR . 'note.php', '<h1><?= $this->e($title) ?></h1>');
+        code(
+            '$view = new View($meow, $directory);' . "\n"
+            . '$view->assign(\'title\', \'shared\');' . "\n"
+            . '$html = $view->render([\'title\' => \'A&B\'], \'note\');'
+        );
+        try {
+            $view = new View($meow, $dir);
+            $view->assign('title', 'shared');
+            $html = $view->render(['title' => 'A&B'], 'note');
+            demoVar('html', $html);
+            check($html === '<h1>A&amp;B</h1>', 'render() uses call data and escapes HTML');
+        } finally {
+            @unlink($dir . DIRECTORY_SEPARATOR . 'note.php');
+            @rmdir($dir);
+        }
+    }, 'Pass the template name as note or note.php. e() escapes text before it reaches the browser.');
+
+    subtestRun('24.3 Controller — model row into the view', static function () use ($meow, $schema): void {
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'meow-demo-controller-' . uniqid('', true);
+        mkdir($dir);
+        file_put_contents($dir . DIRECTORY_SEPARATOR . 'note.php', '<h1><?= $this->e($title) ?></h1>');
+        code(
+            '$controller = new DemoNoteController($meow, [[\'params\' => [\'id\' => \'1\']]]);' . "\n"
+            . '$controller->addModel($notes, \'notes\');' . "\n"
+            . '$controller->setView(new View($meow, $directory));' . "\n"
+            . '$response = $controller->show();'
+        );
+        try {
+            $notes = new Model($meow, new DataSource($meow, new ArraySourceAdapter([
+                ['id' => 1, 'title' => 'A&B'],
+            ]), $schema));
+            $controller = new DemoNoteController($meow, [['params' => ['id' => '1']]]);
+            $controller->addModel($notes, 'notes');
+            $controller->setView(new View($meow, $dir));
+            $response = $controller->show();
+            demoVar('status', $response->statusCode);
+            demoVar('content', $response->content);
+            check($controller->param('id') === '1', 'param() reads the route hop');
+            check($response->statusCode === 200, 'show() keeps HTTP 200');
+            check($response->content === '<h1>A&amp;B</h1>', 'show() renders the model title');
+        } finally {
+            @unlink($dir . DIRECTORY_SEPARATOR . 'note.php');
+            @rmdir($dir);
+        }
+    }, 'addModel() stores the model by name. The action reads it and calls the view.');
+
+    subtestRun('24.4 Router — /notes/{id} names DemoNoteController::show', static function () use ($meow, $schema): void {
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'meow-demo-router-' . uniqid('', true);
+        mkdir($dir);
+        file_put_contents($dir . DIRECTORY_SEPARATOR . 'note.php', '<h1><?= $this->e($title) ?></h1>');
+        code(
+            '$demo = demoCreateRoutedMeow(\'/notes/1\');' . "\n"
+            . '$demo->router->register(' . "\n"
+            . '    new PatternRouteHandler($demo, \'/notes/{id}\', new DemoNoteLeaf($demo))' . "\n"
+            . ');' . "\n"
+            . '$recipe = $demo->router->route();' . "\n"
+            . '$controller = new $recipe[\'controller\']($demo, $recipe[\'routeInfo\']);' . "\n"
+            . '$controller->addModel($notes, \'notes\');' . "\n"
+            . '$controller->setView(new View($demo, $directory));' . "\n"
+            . '$response = $controller->{$recipe[\'action\']}();'
+        );
+        try {
+            $notes = new Model($meow, new DataSource($meow, new ArraySourceAdapter([
+                ['id' => 1, 'title' => 'A&B'],
+            ]), $schema));
+            $demo = demoCreateRoutedMeow('/notes/1');
+            $demo->router->register(
+                new PatternRouteHandler($demo, '/notes/{id}', new DemoNoteLeaf($demo))
+            );
+            $recipe = $demo->router->route();
+            demoVar('controller', $recipe['controller'] ?? null);
+            demoVar('action', $recipe['action'] ?? null);
+            demoVar('id', $demo->router->routeInfo[0]['params']['id'] ?? null);
+            check(($recipe['controller'] ?? null) === DemoNoteController::class, 'route() names DemoNoteController');
+            check(($recipe['action'] ?? null) === 'show', 'route() action is show');
+            $class = $recipe['controller'];
+            $controller = new $class($demo, $recipe['routeInfo'] ?? []);
+            $controller->addModel($notes, 'notes');
+            $controller->setView(new View($demo, $dir));
+            $response = $controller->{$recipe['action']}();
+            demoVar('content', $response->content);
+            check($response->content === '<h1>A&amp;B</h1>', 'routed action renders note 1');
+        } finally {
+            @unlink($dir . DIRECTORY_SEPARATOR . 'note.php');
+            @rmdir($dir);
+        }
+    }, 'Router::route() returns the class and action. The application creates the controller and calls that action.');
+}
+);
 
 section('Showcase & Profiler Report');
 

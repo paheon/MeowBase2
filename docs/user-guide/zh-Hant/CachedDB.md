@@ -50,7 +50,7 @@ CachedDBSQL  或  CachedDBCSV   (+ Cache + SysLog)
 | 寫入 | `CachedDB*` | 異動儲存；`$autoClear=true` 時清除該表標籤快取 |
 | 手動清除 | 應用程式 | `delTableCache($table)`、`delTagCache($tag)`、`delQueryCache()` |
 
-可用 `$db->enableCache = false` 做冷查詢比較（見 `demo.php` CachedDB）。設定檔位於 `meowbase-data/config/CachedDB/`。
+可用 `$db->enableCache = false` 做冷查詢比較（見 `demo.php` CachedDB）。設定檔位於 `meow-data/config/CachedDB/`。
 
 ## 使用說明 (Usage)
 
@@ -229,7 +229,7 @@ $db = $container->get(CachedDBInterface::class);
 
 ## Config Reference
 
-獨立設定檔：`meowbase-data/config/CachedDB/000-CachedDB.php`。該檔案會合併到 `Config::$data['CachedDB']`。 (若找不到，則退而使用 `Config::$data['db']`)。
+獨立設定檔：`meow-data/config/CachedDB/000-CachedDB.php`。該檔案會合併到 `Config::$data['CachedDB']`。 (若找不到，則退而使用 `Config::$data['db']`)。
 
 > **警告 — 兩種設定結構**
 >

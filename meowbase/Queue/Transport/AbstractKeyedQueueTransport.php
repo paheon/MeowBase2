@@ -28,6 +28,10 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
     use ErrorCtrl;
     use QueueTransportApiKey;
 
+    public const ERR_DUPLICATE_ID = 1;
+    public const ERR_INVALID_CHANNEL = 2;
+    public const ERR_UNKNOWN_ID = 3;
+
     protected QueueKeyStoreInterface $store;
 
     protected string $prefix;
@@ -59,7 +63,7 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         if ($this->loadRecord($channel, $id) !== null) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = "Duplicate queue message id on channel {$channel}: {$id}";
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_DUPLICATE_ID);
         }
 
         $this->saveRecord($channel, $id, [
@@ -370,7 +374,7 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         if ($channel !== self::CHANNEL_REQUEST && $channel !== self::CHANNEL_RESPONSE) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = "Invalid queue channel: {$channel}";
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_CHANNEL);
         }
 
         return $channel;
@@ -380,7 +384,7 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         if ($this->loadRecord($channel, $id) === null) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = "Unknown queue message id on channel {$channel}: {$id}";
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_UNKNOWN_ID);
         }
     }
 }

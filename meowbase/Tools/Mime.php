@@ -20,6 +20,13 @@ class Mime {
     use ErrorCtrl;
     use PropertyCtrl;
 
+
+    public const ERR_INVALID_FILE = 1;
+    public const ERR_MIME_FILE = 2;
+    public const ERR_MIME_EXTENSION = 3;
+    public const ERR_EMPTY_MIME = 4;
+    public const ERR_ALIAS = 5;
+
     // Optional Shared MIME-Info database paths (Linux); empty when unavailable //
     protected string $globs2File = '';
     protected string $aliasesFile = '';
@@ -200,14 +207,14 @@ class Mime {
                 $file = $uri;
             } else {
                 $this->lastError = 'Cannot resolve mime type from stream without a file URI';
-                $this->throwException($this->lastError, 2);
+                $this->throwException($this->lastError, self::ERR_MIME_FILE);
                 return false;
             }
         }
 
         if (!is_string($file)) {
             $this->lastError = 'Invalid file argument';
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_INVALID_FILE);
             return false;
         }
 
@@ -223,7 +230,7 @@ class Mime {
             }
 
             $this->lastError = 'Cannot resolve mime type for file: ' . $file;
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_MIME_FILE);
             return false;
         }
 
@@ -233,7 +240,7 @@ class Mime {
         }
 
         $this->lastError = 'Cannot resolve mime type from extension for: ' . $file;
-        $this->throwException($this->lastError, 3);
+        $this->throwException($this->lastError, self::ERR_MIME_EXTENSION);
         return false;
     }
 
@@ -273,7 +280,7 @@ class Mime {
         $mime = trim($mime);
         if ($mime === '') {
             $this->lastError = 'Empty MIME type';
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_EMPTY_MIME);
             return false;
         }
 
@@ -295,7 +302,7 @@ class Mime {
         $alias = trim($alias);
         if ($alias === '') {
             $this->lastError = 'Empty MIME alias';
-            $this->throwException($this->lastError, 5);
+            $this->throwException($this->lastError, self::ERR_ALIAS);
             return false;
         }
 
@@ -320,7 +327,7 @@ class Mime {
         }
 
         $this->lastError = 'Cannot resolve mime type by alias: ' . $alias;
-        $this->throwException($this->lastError, 5);
+        $this->throwException($this->lastError, self::ERR_ALIAS);
         return false;
     }
 }

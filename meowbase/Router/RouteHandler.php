@@ -22,6 +22,8 @@ abstract class RouteHandler implements RouteHandlerInterface {
 
     use RouteTrait;
 
+    public const ERR_EMPTY_METHODS = 1;
+
     protected MeowBase $meow;
     protected string $hookPath;
     protected Url $URL;
@@ -90,7 +92,7 @@ abstract class RouteHandler implements RouteHandlerInterface {
         }
         if ($methods === []) {
             $this->lastError = 'Methods list is empty';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_EMPTY_METHODS);
             return '*';
         }
         $out = [];

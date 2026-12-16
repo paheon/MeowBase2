@@ -25,6 +25,9 @@ class RedisQueueTransport extends AbstractKeyedQueueTransport implements QueueRe
 
     use ErrorCtrl;
 
+    public const ERR_EXTENSION = 1;
+    public const ERR_DSN = 2;
+
     protected string $dsn = '';
 
     /** @var array<string, mixed> */
@@ -37,14 +40,14 @@ class RedisQueueTransport extends AbstractKeyedQueueTransport implements QueueRe
         if (!extension_loaded('redis') && !extension_loaded('relay') && !class_exists(\Predis\Client::class)) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'Redis queue driver requires ext-redis, ext-relay, or predis/predis';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_EXTENSION);
         }
 
         $dsn = QueueDsn::buildRedisDsn($config);
         if ($dsn === null) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'Redis queue driver requires valid servers/dsn in driverList[redis]';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_DSN);
         }
 
         $connectionOptions = $config['connectionOptions'] ?? [];

@@ -9,7 +9,7 @@ The Core group forms the foundation of the MeowBase2 framework. It is designed t
 ## How it works & when to use
 
 - **Container**: Powered by PHP-DI, it manages the instantiation of services. It supports both shared instances (singletons) and transient bindings (new instance every time). It automatically registers default factories for core components.
-- **Config**: Scans the `meowbase-data/config/` directory, merges all PHP configuration files, and caches the result for fast access. It provides path-based dot-notation-like access (using slashes) to configuration values.
+- **Config**: Scans the `meow-data/config/` directory, merges all PHP configuration files, and caches the result for fast access. It provides path-based dot-notation-like access (using slashes) to configuration values.
 - **MeowBase**: The main application entry point. When instantiated, it initializes the `Config`, sets up the `SysLog` and `Profiler`, and (in non-CLI environments) prepares the HTTP request/response lifecycle objects (`Request`, `Router`, `Response`). Calling `webRun()` executes routing to a controller recipe, instantiates the `Controller` with `routeInfo`, then `$controller->{$action}()` and `response->send()`.
 
 You will interact with these classes during the bootstrap phase of your application (usually in `index.php` or a CLI script) and when you need to access configuration values or core services throughout your app.
@@ -229,13 +229,14 @@ if ($ok) {
 | Method / Property | Description |
 | :--- | :--- |
 | `__construct()` | Initializes the config object and sets write protections. |
-| `initialize(?string $configName = null, ?string $meowDataPath = null): void` | Sets up paths and constants for configuration loading. |
+| `initialize(?string $configName = null, ?string $meowDocRoot = null, ?string $meowDataPath = null, ?string $meowAppPath = null): void` | Sets up paths and constants for configuration loading. |
 | `loadConfig(): array|null` | Loads and merges all configuration files, utilizing cache if available. |
 | `getConfigByName(string $name): array` | Retrieves a top-level configuration array by its name. |
 | `getConfigByPath(string $path): mixed` | Retrieves a configuration value using a slash-separated path (e.g., `MeowBase/debug`). |
 | `setConfigByPath(string $path, mixed $value): bool` | Sets a configuration value using a slash-separated path. |
 | `$data` (array) | Public property holding the fully loaded configuration array. |
-| `$meowDataPath` (string) | Path to the `meowbase-data` directory (accessible via magic getter). |
+| `$meowDataPath` (string) | Path to the `meow-data` directory (accessible via magic getter). |
+| `$meowAppPath` (string) | Path to the `meow-app` directory (accessible via magic getter). |
 | `$configPath` (string) | Path to the configuration directory (accessible via magic getter). |
 | `$configName` (string) | Name of the configuration environment (accessible via magic getter). |
 | `$configFileName` (string) | Path to the cached configuration file (accessible via magic getter). |
@@ -250,9 +251,9 @@ if ($ok) {
 
 ## Config Reference
 
-The Core group relies on the `meowbase-data/config/MeowBase/000-MeowBase.php` file.
+The Core group relies on the `meow-data/config/MeowBase/000-MeowBase.php` file.
 
-When `Config->loadConfig()` is called, it scans `meowbase-data/config/`, merges all PHP files within each subfolder into a single array, and caches the result in `meowbase-data/cache/config/`.
+When `Config->loadConfig()` is called, it scans `meow-data/config/`, merges all PHP files within each subfolder into a single array, and caches the result in `meow-data/cache/config/`.
 
 ### `000-MeowBase.php`
 

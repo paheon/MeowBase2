@@ -27,6 +27,15 @@ class MailBox {
     use PropertyCtrl;
     use ErrorCtrl;
 
+
+    public const ERR_EMPTY_ACCOUNT = 1;
+    public const ERR_CONNECT = 2;
+    public const ERR_DISCONNECT = 3;
+    public const ERR_ACCOUNT_CONFIG = 4;
+    public const ERR_CLIENT = 5;
+    public const ERR_FOLDER = 6;
+    public const ERR_FOLDERS = 7;
+
     protected ?ClientManager $manager = null;
     protected ?Client $client = null;
     protected ?SysLog $log = null;
@@ -103,7 +112,7 @@ class MailBox {
         $account = trim($account);
         if ($account === '') {
             $this->lastError = 'Account name cannot be empty';
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_EMPTY_ACCOUNT);
             return false;
         }
 
@@ -141,7 +150,7 @@ class MailBox {
                     'error' => $this->lastError,
                 ], LogLevel::ERROR);
             }
-            $this->throwException($this->lastError, 2, $e);
+            $this->throwException($this->lastError, self::ERR_CONNECT, $e);
             return false;
         }
     }
@@ -163,7 +172,7 @@ class MailBox {
             return true;
         } catch (\Throwable $e) {
             $this->lastError = $e->getMessage();
-            $this->throwException($this->lastError, 3, $e);
+            $this->throwException($this->lastError, self::ERR_DISCONNECT, $e);
             return false;
         } finally {
             $this->client = null;
@@ -200,7 +209,7 @@ class MailBox {
             return $this->manager->account($this->account)->getAccountConfig();
         } catch (\Throwable $e) {
             $this->lastError = $e->getMessage();
-            $this->throwException($this->lastError, 4, $e);
+            $this->throwException($this->lastError, self::ERR_ACCOUNT_CONFIG, $e);
             return [];
         }
     }
@@ -217,7 +226,7 @@ class MailBox {
             return $this->manager->make($accountConfig);
         } catch (\Throwable $e) {
             $this->lastError = $e->getMessage();
-            $this->throwException($this->lastError, 5, $e);
+            $this->throwException($this->lastError, self::ERR_CLIENT, $e);
             return null;
         }
     }
@@ -229,7 +238,7 @@ class MailBox {
             return $this->resolveClient()->getFolder($folderName, $delimiter, $utf7);
         } catch (\Throwable $e) {
             $this->lastError = $e->getMessage();
-            $this->throwException($this->lastError, 6, $e);
+            $this->throwException($this->lastError, self::ERR_FOLDER, $e);
             return null;
         }
     }
@@ -247,7 +256,7 @@ class MailBox {
                     'error' => $this->lastError,
                 ], LogLevel::ERROR);
             }
-            $this->throwException($this->lastError, 7, $e);
+            $this->throwException($this->lastError, self::ERR_FOLDERS, $e);
             return null;
         }
     }

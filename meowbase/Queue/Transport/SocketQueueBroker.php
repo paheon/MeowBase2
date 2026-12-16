@@ -26,6 +26,17 @@ class SocketQueueBroker {
 
     use ErrorCtrl;
 
+    public const ERR_LISTEN = 1;
+    public const ERR_LISTEN_ADDRESS = 2;
+    public const ERR_UNIX_SOCKET = 3;
+    public const ERR_LISTEN_FORMAT = 4;
+    public const ERR_DISPATCH = 5;
+    public const ERR_SUBSCRIBE = 6;
+    public const ERR_RECEIVE = 7;
+    public const ERR_OPERATION = 8;
+    public const ERR_ENVELOPE = 9;
+    public const ERR_UNKNOWN_OP = 10;
+
     protected MemoryQueueTransport $store;
 
     protected string $listen;
@@ -149,7 +160,7 @@ class SocketQueueBroker {
         if ($server === false) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = "Socket queue broker cannot listen on {$this->listen}: [{$errno}] {$errstr}";
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_LISTEN);
         }
 
         stream_set_blocking($server, false);
@@ -218,7 +229,7 @@ class SocketQueueBroker {
             $helper = self::newErrorController();
             $helper->exceptionClass = InvalidArgumentException::class;
             $helper->lastError = 'Socket queue listen address is required';
-            $helper->throwException($helper->lastError);
+            $helper->throwException($helper->lastError, self::ERR_LISTEN_ADDRESS);
         }
 
         if (preg_match('#^tcp://[^:]+:\d+$#', $listen) === 1) {
@@ -230,7 +241,7 @@ class SocketQueueBroker {
                 $helper = self::newErrorController();
                 $helper->exceptionClass = InvalidArgumentException::class;
                 $helper->lastError = 'Unix domain sockets are not supported on Windows; use tcp://host:port';
-                $helper->throwException($helper->lastError);
+                $helper->throwException($helper->lastError, self::ERR_UNIX_SOCKET);
             }
 
             return $listen;
@@ -239,7 +250,7 @@ class SocketQueueBroker {
         $helper = self::newErrorController();
         $helper->exceptionClass = InvalidArgumentException::class;
         $helper->lastError = 'Socket queue listen must be tcp://host:port or unix:///path/to.sock, got: ' . $listen;
-        $helper->throwException($helper->lastError);
+        $helper->throwException($helper->lastError, self::ERR_LISTEN_FORMAT);
         return $listen;
     }
 
@@ -253,7 +264,7 @@ class SocketQueueBroker {
         if (!is_array($envelopeData)) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'dispatch requires envelope array';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_DISPATCH);
         }
         $envelope = $this->envelopeFromArray($envelopeData);
         $messageId = $this->store->dispatch($envelope, $channel);
@@ -273,7 +284,7 @@ class SocketQueueBroker {
         if (!is_array($ids)) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'subscribe requires ids array';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_SUBSCRIBE);
         }
         $clean = [];
         foreach ($ids as $id) {
@@ -330,7 +341,7 @@ class SocketQueueBroker {
         if ($lookupId === '') {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'receiveById requires lookupId';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_RECEIVE);
         }
         $timeoutSec = isset($request['timeoutSec']) ? (float)$request['timeoutSec'] : null;
         $envelope = $this->store->receiveById($lookupId, $channel, $timeoutSec);
@@ -385,7 +396,7 @@ class SocketQueueBroker {
         if (!is_array($envelopeData)) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'Operation requires envelope array';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_OPERATION);
         }
 
         return $envelopeData;
@@ -399,7 +410,7 @@ class SocketQueueBroker {
         if ($envelope === null) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'Invalid queue envelope data';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_ENVELOPE);
         }
 
         return $envelope;
@@ -483,7 +494,7 @@ class SocketQueueBroker {
     private function invalidArgument(string $message): array {
         $this->exceptionClass = InvalidArgumentException::class;
         $this->lastError = $message;
-        $this->throwException($this->lastError);
+        $this->throwException($this->lastError, self::ERR_UNKNOWN_OP);
 
         return [];
     }

@@ -26,6 +26,15 @@ class FileSourceAdapter implements SourceAdapterInterface {
     public const CSV = 'csv';
     public const SERIALIZE = 'serialize';
 
+    public const ERR_READ_FAILED = 1;
+    public const ERR_WRITE_FAILED = 2;
+    public const ERR_UNKNOWN_FORMAT = 3;
+    public const ERR_INVALID_JSON = 4;
+    public const ERR_ENCODE_JSON = 5;
+    public const ERR_INVALID_CSV = 6;
+    public const ERR_ENCODE_CSV = 7;
+    public const ERR_INVALID_SERIALIZED = 8;
+
     private const UTF8_BOM = "\xEF\xBB\xBF";
 
     protected string $path;
@@ -105,7 +114,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         $raw = @file_get_contents($this->path);
         if ($raw === false) {
             $this->lastError = 'FileSourceAdapter: cannot read file: ' . $this->path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_READ_FAILED);
             return new ArraySourceAdapter();
         }
         $rows = $this->decode($raw);
@@ -128,7 +137,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         $written = @file_put_contents($this->path, $encoded);
         if ($written === false) {
             $this->lastError = 'FileSourceAdapter: cannot write file: ' . $this->path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_WRITE_FAILED);
             return false;
         }
         $this->lastError = '';
@@ -143,7 +152,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
 
     private function failFormat(): void {
         $this->lastError = 'FileSourceAdapter: unknown format: ' . $this->format;
-        $this->throwException($this->lastError);
+        $this->throwException($this->lastError, self::ERR_UNKNOWN_FORMAT);
     }
 
     /**
@@ -177,7 +186,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         $data = json_decode($raw);
         if (json_last_error() !== JSON_ERROR_NONE || !$this->isJsonObjectList($data)) {
             $this->lastError = 'FileSourceAdapter: invalid JSON or non-list of objects: ' . $this->path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_JSON);
             return null;
         }
         $rows = [];
@@ -195,7 +204,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         $json = json_encode($objects, JSON_UNESCAPED_UNICODE);
         if ($json === false) {
             $this->lastError = 'FileSourceAdapter: cannot encode JSON: ' . $this->path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_ENCODE_JSON);
             return null;
         }
         return $json;
@@ -214,7 +223,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         $fh = fopen('php://temp', 'r+');
         if ($fh === false) {
             $this->lastError = 'FileSourceAdapter: invalid CSV or missing header: ' . $this->path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_CSV);
             return null;
         }
         fwrite($fh, $raw);
@@ -223,7 +232,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         if ($header === false || $header === [null] || $header === []) {
             fclose($fh);
             $this->lastError = 'FileSourceAdapter: invalid CSV or missing header: ' . $this->path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_CSV);
             return null;
         }
         $rows = [];
@@ -262,7 +271,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         $fh = fopen('php://temp', 'r+');
         if ($fh === false) {
             $this->lastError = 'FileSourceAdapter: cannot encode CSV: ' . $this->path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_ENCODE_CSV);
             return null;
         }
         fwrite($fh, self::UTF8_BOM);
@@ -290,7 +299,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         fclose($fh);
         if ($csv === false) {
             $this->lastError = 'FileSourceAdapter: cannot encode CSV: ' . $this->path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_ENCODE_CSV);
             return null;
         }
         return $csv;
@@ -307,7 +316,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
             $json = json_encode($value, JSON_UNESCAPED_UNICODE);
             if ($json === false) {
                 $this->lastError = 'FileSourceAdapter: cannot encode CSV: ' . $this->path;
-                $this->throwException($this->lastError);
+                $this->throwException($this->lastError, self::ERR_ENCODE_CSV);
                 return null;
             }
             return $json;
@@ -348,7 +357,7 @@ class FileSourceAdapter implements SourceAdapterInterface {
         $data = @unserialize($raw, ['allowed_classes' => false]);
         if (!$this->isAssocRowList($data)) {
             $this->lastError = 'FileSourceAdapter: invalid serialized payload: ' . $this->path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_SERIALIZED);
             return null;
         }
         return $data;

@@ -22,6 +22,9 @@ class ArraySourceAdapter implements SourceAdapterInterface {
     use PropertyCtrl;
     use ErrorCtrl;
 
+    public const ERR_INVALID_SERIALIZED = 1;
+    public const ERR_READ_FAILED = 2;
+
     /** @var list<array<string, mixed>> */
     protected array $rows = [];
 
@@ -38,7 +41,7 @@ class ArraySourceAdapter implements SourceAdapterInterface {
         $data = @unserialize($payload, ['allowed_classes' => false]);
         if (!$adapter->isRowList($data)) {
             $adapter->lastError = 'ArraySourceAdapter: invalid serialized payload';
-            $adapter->throwException($adapter->lastError);
+            $adapter->throwException($adapter->lastError, self::ERR_INVALID_SERIALIZED);
             return $adapter;
         }
         $adapter->rows = $data;
@@ -50,7 +53,7 @@ class ArraySourceAdapter implements SourceAdapterInterface {
         if ($payload === false) {
             $adapter = new self([]);
             $adapter->lastError = 'ArraySourceAdapter: cannot read file: ' . $path;
-            $adapter->throwException($adapter->lastError);
+            $adapter->throwException($adapter->lastError, self::ERR_READ_FAILED);
             return $adapter;
         }
         return self::fromSerialized($payload);

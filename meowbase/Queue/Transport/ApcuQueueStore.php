@@ -21,6 +21,9 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
 
     use ErrorCtrl;
 
+    public const ERR_STORE_FAILED = 1;
+    public const ERR_LOCK_TIMEOUT = 2;
+
     public function __construct() {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
@@ -36,7 +39,7 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
     public function set(string $key, mixed $value): void {
         if (!apcu_store($key, $value)) {
             $this->lastError = 'APCu store failed for key: ' . $key;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_STORE_FAILED);
         }
     }
 
@@ -119,7 +122,7 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
 
         if (!$acquired) {
             $this->lastError = 'APCu lock timeout: ' . $lockKey;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_LOCK_TIMEOUT);
         }
 
         try {

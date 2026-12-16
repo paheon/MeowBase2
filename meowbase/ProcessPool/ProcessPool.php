@@ -27,6 +27,11 @@ class ProcessPool {
     use PropertyCtrl;
     use ErrorCtrl;
 
+
+    public const ERR_REQUIRED = 1;
+    public const ERR_INVALID_MODE = 2;
+    public const ERR_SPAWN = 3;
+
     public const DEFAULT_WORKER_FLAG = '--single';
 
     /** Child processed at least one job — scale burst up. */
@@ -102,7 +107,7 @@ class ProcessPool {
         if (!$this->phpBinary || !$this->scriptPath || !$this->workerFlag) {
             $this->lastError = 'phpBinary, scriptPath, workerFlag are required';
             $this->exceptionClass = InvalidArgumentException::class;
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_REQUIRED);
         }
     }
 
@@ -242,7 +247,7 @@ class ProcessPool {
         } elseif ($mode !== self::MODE_STANDBY) {
             $this->lastError = 'Invalid mode: ' . $mode;
             $this->exceptionClass = InvalidArgumentException::class;
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_INVALID_MODE);
         }
 
         return array_merge(
@@ -279,7 +284,7 @@ class ProcessPool {
         if (!is_resource($process)) {
             $this->lastError = 'Failed to spawn worker: ' . implode(' ', $command);
             $this->exceptionClass = RuntimeException::class;
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_SPAWN);
             return;
         }
 

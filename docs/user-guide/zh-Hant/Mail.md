@@ -19,7 +19,7 @@ Mail 元件為發送電子郵件與讀取 IMAP 信箱提供了一個強大且統
 
 ## 生命週期概覽 (Lifecycle)
 
-兩條路徑：**發送**（`Mailer`）與 **讀取**（`MailBox`）。設定位於 `meowbase-data/config/Mail/000-Mail.php`（`Mailer` / `MailBox` 區塊）。
+兩條路徑：**發送**（`Mailer`）與 **讀取**（`MailBox`）。設定位於 `meow-data/config/Mail/000-Mail.php`（`Mailer` / `MailBox` 區塊）。
 
 ```text
 Send (Mailer)                              Read (MailBox)
@@ -173,7 +173,7 @@ use Paheon\MeowBase2\Mail\MailerFactory;
 use Paheon\MeowBase2\Mail\MailBoxFactory;
 
 $config = $container->get(Config::class);
-// Config 已合併 meowbase-data/config/Mail/000-Mail.php
+// Config 已合併 meow-data/config/Mail/000-Mail.php
 
 $mailer = MailerFactory::createFromConfig($config);
 $mailbox = MailBoxFactory::createFromConfig($config);
@@ -316,7 +316,7 @@ if ($mailbox->connect()) {
 
 ## Config Reference
 
-Mail 元件依賴於 `meowbase-data/config/Mail/000-Mail.php` 檔案。
+Mail 元件依賴於 `meow-data/config/Mail/000-Mail.php` 檔案。
 
 > **警告：** `MailerFactory` 與 `MailBoxFactory` 皆從 `Log` 頂層設定鍵（`getConfigByName('Log')`）讀取日誌設定，**而非** `SysLog`。如果你希望郵件工廠自動採用日誌路徑，請確保將其定義在 `Log` 之下。
 

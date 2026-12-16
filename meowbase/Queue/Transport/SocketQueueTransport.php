@@ -25,6 +25,18 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
     use ErrorCtrl;
     use QueueTransportApiKey;
 
+
+    public const ERR_LISTEN = 1;
+    public const ERR_WRITE = 2;
+    public const ERR_READ = 3;
+    public const ERR_INVALID_FRAME = 4;
+    public const ERR_DUPLICATE_ID = 5;
+    public const ERR_UNKNOWN_ID = 6;
+    public const ERR_REQUEST = 7;
+    public const ERR_PING = 8;
+    public const ERR_CONNECT = 9;
+    public const ERR_INVALID_ENVELOPE = 10;
+
     protected string $listen;
 
     protected float $timeoutSec;
@@ -47,7 +59,7 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         if ($listen === '') {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'Socket queue driver requires driverList[socket][listen]';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_LISTEN);
         }
         $this->listen = SocketQueueBroker::normalizeListen($listen);
         $this->timeoutSec = max(0.1, (float)($config['timeoutSec'] ?? 5.0));
@@ -192,7 +204,7 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
             if (@fwrite($this->connection, $line) === false) {
                 $this->exceptionClass = RuntimeException::class;
                 $this->lastError = 'Socket queue write failed';
-                $this->throwException($this->lastError);
+                $this->throwException($this->lastError, self::ERR_WRITE);
             }
         }
 
@@ -203,14 +215,14 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
                 $this->disconnect();
                 $this->exceptionClass = RuntimeException::class;
                 $this->lastError = 'Socket queue read failed';
-                $this->throwException($this->lastError);
+                $this->throwException($this->lastError, self::ERR_READ);
             }
 
             $response = SocketQueueProtocol::decodeLine($responseLine);
             if ($response === null) {
                 $this->exceptionClass = RuntimeException::class;
                 $this->lastError = 'Invalid socket queue response frame';
-                $this->throwException($this->lastError);
+                $this->throwException($this->lastError, self::ERR_INVALID_FRAME);
             }
             if (($response['notify'] ?? false) === true) {
                 $this->ingestFrame($response);
@@ -226,16 +238,16 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
                 if ($code === 'duplicate_id') {
                     $this->exceptionClass = RuntimeException::class;
                     $this->lastError = $message;
-                    $this->throwException($this->lastError);
+                    $this->throwException($this->lastError, self::ERR_DUPLICATE_ID);
                 }
                 if ($code === 'unknown_id') {
                     $this->exceptionClass = RuntimeException::class;
                     $this->lastError = $message;
-                    $this->throwException($this->lastError);
+                    $this->throwException($this->lastError, self::ERR_UNKNOWN_ID);
                 }
                 $this->exceptionClass = RuntimeException::class;
                 $this->lastError = $message;
-                $this->throwException($this->lastError);
+                $this->throwException($this->lastError, self::ERR_REQUEST);
             }
 
             $result = $response['result'] ?? [];
@@ -245,7 +257,7 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
 
         $this->exceptionClass = RuntimeException::class;
         $this->lastError = 'Socket queue read failed';
-        $this->throwException($this->lastError);
+        $this->throwException($this->lastError, self::ERR_READ);
         return [];
     }
 
@@ -254,7 +266,7 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         if (($result['pong'] ?? false) !== true) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Socket queue ping failed';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_PING);
         }
     }
 
@@ -275,7 +287,7 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         if ($connection === false) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = "Cannot connect to socket queue broker at {$this->listen}: [{$errno}] {$errstr}";
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_CONNECT);
         }
         stream_set_blocking($connection, true);
         stream_set_timeout($connection, (int)ceil($this->timeoutSec));
@@ -343,7 +355,7 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         if (!is_array($data)) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Invalid envelope in socket queue response';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_ENVELOPE);
         }
 
         try {

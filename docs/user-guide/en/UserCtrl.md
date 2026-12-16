@@ -51,7 +51,7 @@ logout() → clear session → updateUserStatus(logout)
 | Check | `checkUserPermission` | True when effective value is **strictly greater than** `$level` |
 | Logout | `logout` | End session and patch logout status |
 
-Defaults live in `meowbase-data/config/UserCtrl/000-UserCtrl.php` under `Config::$data['UserCtrl']['system']`. Constructor `$localConfig` merges on top (see Config Reference).
+Defaults live in `meow-data/config/UserCtrl/000-UserCtrl.php` under `Config::$data['UserCtrl']['system']`. Constructor `$localConfig` merges on top (see Config Reference).
 
 ## Usage
 
@@ -80,7 +80,7 @@ $perm = new UserPerm($meow, $perms, $groupPerms);
 // 2. Password hasher
 $password = new Password(['algorithm' => 'sha256']);
 
-// 3. UserManager — localConfig overlays meowbase-data/config/UserCtrl
+// 3. UserManager — localConfig overlays meow-data/config/UserCtrl
 $localConfig = [
     'sessionVarName' => 'meow_userctrl',
     'singleLogin' => false,
@@ -301,7 +301,7 @@ if ($userManager->isLoggedIn()) {
 
 ## Config Reference
 
-File: `meowbase-data/config/UserCtrl/000-UserCtrl.php`, merged into `Config::$data['UserCtrl']`. The default profile key is `system`. `UserManager` constructor `$localConfig` is merged on top of that profile. `User` / `UserGroup` / `UserPerm` read the matching `user` / `userGroup` / `userGroupLink` / `userPerm` / `userGroupPerm` sections for schema.
+File: `meow-data/config/UserCtrl/000-UserCtrl.php`, merged into `Config::$data['UserCtrl']`. The default profile key is `system`. `UserManager` constructor `$localConfig` is merged on top of that profile. `User` / `UserGroup` / `UserPerm` read the matching `user` / `userGroup` / `userGroupLink` / `userPerm` / `userGroupPerm` sections for schema.
 
 Date `transform` closures are **not** stored in the config file (it is serialized). `UserCtrlTrait` attaches inbound unix-time transforms when binding a DataSource.
 

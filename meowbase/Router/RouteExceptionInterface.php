@@ -18,7 +18,8 @@ interface RouteExceptionInterface {
     public      const   ROUTE_EXP_NOT_FOUND       = 2;
     public      const   ROUTE_EXP_REDIRECT        = 3;
     public      const   ROUTE_EXP_PROHITBITED     = 4;
-    public      const   ROUTE_EXP_ERROR           = 5;
+    public      const   ROUTE_EXP_RATE_LIMIT      = 5;
+    public      const   ROUTE_EXP_ERROR           = 6;
 
     /**
      * @return array{controller: class-string, method: string, routeInfo: array}|null

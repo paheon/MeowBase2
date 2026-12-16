@@ -84,7 +84,7 @@ echo $profiler->report();
 ```php
 use Paheon\MeowBase2\Profiler\ProfilerFile;
 
-// Or set driver => "file" in meowbase-data/config/Profiler/000-Profiler.php
+// Or set driver => "file" in meow-data/config/Profiler/000-Profiler.php
 $fileProfiler = new ProfilerFile(
     MEOWBASE_DATA_PATH . '/cache/profiler/job-record.log',
     MEOWBASE_DATA_PATH . '/cache/profiler/job-report.log',

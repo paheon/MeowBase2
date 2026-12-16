@@ -19,6 +19,19 @@ class UserGroup {
 
     use UserCtrlTrait;
 
+    public const ERR_INVALID_ID = 1;
+    public const ERR_ID_NOT_FOUND = 2;
+    public const ERR_EMPTY_NAME = 3;
+    public const ERR_NAME = 4;
+    public const ERR_CREATE = 5;
+    public const ERR_RELOAD = 6;
+    public const ERR_ID_REQUIRED = 7;
+    public const ERR_NOT_FOUND = 8;
+    public const ERR_UPDATE = 9;
+    public const ERR_DELETE = 10;
+    public const ERR_ADD_USER = 11;
+    public const ERR_REMOVE_USER = 12;
+
     protected string $configName = '';
     protected array $groupSchema = [
         'groupID'   => ['source' => 'group_id', 'type' => 'int', 'readonly' => true],
@@ -80,14 +93,14 @@ class UserGroup {
 
         if ($userGroupID < 0) {
             $this->lastError = 'User group ID is invalid';
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_INVALID_ID);
             return null;
         }
 
         $result = $this->withCacheBypass($forceLoad, fn () => $this->groups->get(null, ['groupID' => $userGroupID]), $this->groups);
         if (!$result) {
             $this->lastError = 'User group ID not found';
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_ID_NOT_FOUND);
             return null;
         }
         return $result;
@@ -98,14 +111,14 @@ class UserGroup {
 
         if ($userGroupName === '') {
             $this->lastError = 'Empty user group name';
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_EMPTY_NAME);
             return null;
         }
 
         $result = $this->withCacheBypass($forceLoad, fn () => $this->groups->get(null, ['groupName' => $userGroupName]), $this->groups);
         if (!$result) {
             $this->lastError = 'User group name not found';
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_NAME);
             return null;
         }
         return $result;
@@ -116,13 +129,13 @@ class UserGroup {
 
         if ($userGroupName === '') {
             $this->lastError = 'Empty user group name';
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_EMPTY_NAME);
             return -3;
         }
 
         if ($this->groups->has(['groupName' => $userGroupName])) {
             $this->lastError = 'User group name already exists';
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_NAME);
             return -4;
         }
 
@@ -131,7 +144,7 @@ class UserGroup {
             $this->lastError = 'Failed to create user group record';
             $this->appendDataSourceError($this->groups);
             $this->appendDbError($this->groups);
-            $this->throwException($this->lastError, 5);
+            $this->throwException($this->lastError, self::ERR_CREATE);
             return -5;
         }
 
@@ -139,7 +152,7 @@ class UserGroup {
         $userGroupID = (int)($rec['groupID'] ?? -1);
         if ($userGroupID < 0) {
             $this->lastError = 'Failed to get new user group record';
-            $this->throwException($this->lastError, 6);
+            $this->throwException($this->lastError, self::ERR_RELOAD);
             return -6;
         }
 
@@ -155,13 +168,13 @@ class UserGroup {
 
         if ($userGroupID === null) {
             $this->lastError = 'User group ID must be provided';
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_ID_REQUIRED);
             return false;
         }
 
         if (!$this->getUserGroupByID($userGroupID, true, true)) {
             $this->lastError = 'User group not found';
-            $this->throwException($this->lastError, 8);
+            $this->throwException($this->lastError, self::ERR_NOT_FOUND);
             return false;
         }
 
@@ -170,7 +183,7 @@ class UserGroup {
             $this->lastError = 'Failed to update user group';
             $this->appendDataSourceError($this->groups);
             $this->appendDbError($this->groups);
-            $this->throwException($this->lastError, 9);
+            $this->throwException($this->lastError, self::ERR_UPDATE);
             return false;
         }
 
@@ -182,13 +195,13 @@ class UserGroup {
 
         if ($userGroupID === null) {
             $this->lastError = 'User group ID not provided';
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_ID_REQUIRED);
             return false;
         }
 
         if (!$this->getUserGroupByID($userGroupID, true, true)) {
             $this->lastError = 'User group not found';
-            $this->throwException($this->lastError, 8);
+            $this->throwException($this->lastError, self::ERR_NOT_FOUND);
             return false;
         }
 
@@ -197,7 +210,7 @@ class UserGroup {
             $this->lastError = 'Failed to delete user group';
             $this->appendDataSourceError($this->groups);
             $this->appendDbError($this->groups);
-            $this->throwException($this->lastError, 10);
+            $this->throwException($this->lastError, self::ERR_DELETE);
             return false;
         }
 
@@ -267,7 +280,7 @@ class UserGroup {
             $this->lastError = 'Failed to add user to group';
             $this->appendDataSourceError($this->groupLinks);
             $this->appendDbError($this->groupLinks);
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_ADD_USER);
             return false;
         }
 
@@ -279,7 +292,7 @@ class UserGroup {
 
         if ($userGroupID === null) {
             $this->lastError = 'User group ID must be provided';
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_ID_REQUIRED);
             return false;
         }
 
@@ -291,7 +304,7 @@ class UserGroup {
             $this->lastError = 'Failed to remove user from group';
             $this->appendDataSourceError($this->groupLinks);
             $this->appendDbError($this->groupLinks);
-            $this->throwException($this->lastError, 12);
+            $this->throwException($this->lastError, self::ERR_REMOVE_USER);
             return false;
         }
 

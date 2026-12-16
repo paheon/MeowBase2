@@ -21,6 +21,19 @@ class File {
 
     use ErrorCtrl;
 
+    public const ERR_DIRECTORY = 1;
+    public const ERR_REMOVE_FILE = 2;
+    public const ERR_REMOVE_DIRECTORY = 3;
+    public const ERR_TEMP_FILE = 4;
+    public const ERR_ZIP_EXTENSION = 5;
+    public const ERR_ZIP_ENTRY = 6;
+    public const ERR_ZIP_ARCHIVE = 7;
+    public const ERR_NOT_FOUND = 8;
+    public const ERR_NOT_A_FILE = 9;
+    public const ERR_DEST_DIRECTORY = 10;
+    public const ERR_OPEN_ZIP = 11;
+    public const ERR_EXTRACT = 12;
+
     // Properties //
     protected ?string     $home;                  // Home path
     protected ?\ZipArchive $zip = null;          // Zip archive object
@@ -39,7 +52,7 @@ class File {
             $resolved = realpath($home);
             if ($resolved === false) {
                 $this->home = null;
-                $this->throwException("Directory not found: $home", 1);
+                $this->throwException("Directory not found: $home", self::ERR_DIRECTORY);
                 return;
             }
             $this->home = $this->trimPath($resolved);
@@ -47,7 +60,7 @@ class File {
                 $this->home = substr($this->home, 0, -1);
             }
             if (file_exists($this->home)) {
-                $this->throwException("Directory not found: $home", 1);
+                $this->throwException("Directory not found: $home", self::ERR_DIRECTORY);
                 return;
             }
         }
@@ -112,14 +125,14 @@ class File {
         $directory = rtrim($underHome ? $this->genFile($directory) : $this->trimPath($directory), "/");
         if (!$directory || !is_dir($directory)) {
             $this->lastError = "Directory not found: $directory";
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_DIRECTORY);
             return false;
         } if (is_file($directory)) {
             // Remove single file //
             if (!unlink($directory)) {
                 if (!$ignoreError) {
                     $this->lastError = "Cannot remove file: $directory";
-                    $this->throwException($this->lastError, 2);
+                    $this->throwException($this->lastError, self::ERR_REMOVE_FILE);
                     return false;
                 }
             }
@@ -138,14 +151,14 @@ class File {
                     if ($removeDir) {
                         if (!@rmdir($itemPath) && !$ignoreError) {
                             $this->lastError = "Cannot remove directory: ".$itemPath;
-                            $this->throwException($this->lastError, 3);
+                            $this->throwException($this->lastError, self::ERR_REMOVE_DIRECTORY);
                             return false;
                         }
                     }
                 } else {
                     if (!@unlink($itemPath) && !$ignoreError) {
                         $this->lastError = "Cannot remove file: ".$itemPath;
-                        $this->throwException($this->lastError, 2);
+                        $this->throwException($this->lastError, self::ERR_REMOVE_FILE);
                         return false;
                     }
                 }
@@ -156,7 +169,7 @@ class File {
                 if (is_file($file)) {
                     if (!unlink($file) && !$ignoreError) {
                         $this->lastError = "Cannot remove file: ".$file;
-                        $this->throwException($this->lastError, 2);
+                        $this->throwException($this->lastError, self::ERR_REMOVE_FILE);
                         return false;
                     }
                 }
@@ -167,7 +180,7 @@ class File {
         if ($removeDir) {
             if (!@rmdir($directory) && !$ignoreError) {
                 $this->lastError = "Cannot remove directory: ".$directory;
-                $this->throwException($this->lastError, 3);
+                $this->throwException($this->lastError, self::ERR_REMOVE_DIRECTORY);
                 return false;
             }
         }
@@ -181,7 +194,7 @@ class File {
         $tmpFile = tempnam($path, $prefix);
         if ($tmpFile === false) {
             $this->lastError = "Cannot create temp file '$tmpFile'!";
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_TEMP_FILE);
             return false;
         }
         return $tmpFile;
@@ -193,7 +206,7 @@ class File {
         $tmpFile = tmpfile();
         if ($tmpFile === false) {
             $this->lastError = "Cannot create temp file!";
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_TEMP_FILE);
             return false;
         }
         if (!is_null($filePath)) {
@@ -210,7 +223,7 @@ class File {
         // Check if ZipArchive class is available //
         if (!$this->zip) {
             $this->lastError = "ZipArchive class is not available. Enable the zip extension.";
-            $this->throwException($this->lastError, 5);
+            $this->throwException($this->lastError, self::ERR_ZIP_EXTENSION);
             return false;
         }
 
@@ -220,7 +233,7 @@ class File {
         if ($destDir && !is_dir($destDir)) {
             if (!@mkdir($destDir, 0755, true)) {
                 $this->lastError = "Cannot create destination directory: $destDir";
-                $this->throwException($this->lastError, 6);
+                $this->throwException($this->lastError, self::ERR_ZIP_ENTRY);
                 return false;
             }
         }
@@ -229,7 +242,7 @@ class File {
         $flags = \ZipArchive::CREATE | ($overwrite ? \ZipArchive::OVERWRITE : 0);
         if ($this->zip->open($destination, $flags) !== true) {
             $this->lastError = "Cannot create or open zip file: $destination";
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_ZIP_ARCHIVE);
             return false;
         }
 
@@ -240,7 +253,7 @@ class File {
             if (!file_exists($source)) {
                 $this->lastError = "Source not found: $source";
                 $this->zip->close();
-                $this->throwException($this->lastError, 8);
+                $this->throwException($this->lastError, self::ERR_NOT_FOUND);
                 return false;
             }
             if (is_file($source)) {
@@ -248,7 +261,7 @@ class File {
                 if (!$this->zip->addFile($source, $localName)) {
                     $this->lastError = "Cannot add file to zip: $source";
                     $this->zip->close();
-                    $this->throwException($this->lastError, 6);
+                    $this->throwException($this->lastError, self::ERR_ZIP_ENTRY);
                     return false;
                 }
             } else {
@@ -272,7 +285,7 @@ class File {
         }
         if (!$this->zip->close()) {
             $this->lastError = "Cannot close zip file: $destination";
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_ZIP_ARCHIVE);
             return false;
         }
         return true;
@@ -285,7 +298,7 @@ class File {
         // Check if ZipArchive class is available //
         if (!$this->zip) {
             $this->lastError = "ZipArchive class is not available. Enable the zip extension.";
-            $this->throwException($this->lastError, 5);
+            $this->throwException($this->lastError, self::ERR_ZIP_EXTENSION);
             return false;
         }
 
@@ -304,14 +317,14 @@ class File {
         }
         if (!file_exists($zipFile)) {
             $this->lastError = "Zip file not found: $zipFile";
-            $this->throwException($this->lastError, 8);
+            $this->throwException($this->lastError, self::ERR_NOT_FOUND);
             return false;
         }
 
         // Check if zip file is a file //
         if (!is_file($zipFile)) {
             $this->lastError = "Not a file: $zipFile";
-            $this->throwException($this->lastError, 9);
+            $this->throwException($this->lastError, self::ERR_NOT_A_FILE);
             return false;
         }
 
@@ -319,7 +332,7 @@ class File {
         if ($createDir && !is_dir($destination)) {
             if (!@mkdir($destination, 0755, true)) {
                 $this->lastError = "Cannot create destination directory: $destination";
-                $this->throwException($this->lastError, 10);
+                $this->throwException($this->lastError, self::ERR_DEST_DIRECTORY);
                 return false;
             }
         }
@@ -327,14 +340,14 @@ class File {
         $errorCode = $this->zip->open($zipFile);
         if ($errorCode !== true) {
             $this->lastError = "Cannot open zip file: $zipFile [Error Code: $errorCode]";
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_OPEN_ZIP);
             return false;
         }
 
         if (!$this->zip->extractTo($destination, $fileList)) {
             $this->zip->close();
             $this->lastError = "Cannot extract zip to: $destination";
-            $this->throwException($this->lastError, 12);
+            $this->throwException($this->lastError, self::ERR_EXTRACT);
             return false;
         }
 
@@ -351,7 +364,7 @@ class File {
         $tmpFile = $this->uniqueFile("", "zip_");
         if ($tmpFile === false) {
             $this->lastError = "Cannot create temporary file!";
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_TEMP_FILE);
             return false;
         }
 

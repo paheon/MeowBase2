@@ -28,12 +28,12 @@ PSR-3 / sysLog() → daily KLogger files under configured path
 
 | Step | Who | What |
 |------|-----|------|
-| Load config | `Config::loadConfig()` | Merges `meowbase-data/config/SysLog/*.php` into `$config->data['SysLog']` |
+| Load config | `Config::loadConfig()` | Merges `meow-data/config/SysLog/*.php` into `$config->data['SysLog']` |
 | Factory | `SysLogFactory` | Builds `SysLog` from **`Log`** section (`path`, `level`, `enable`, backtrace flags) |
 | Expose | `MeowBase` | `$meow->log` for the rest of the app |
 | Write | `SysLog` / KLogger | PSR-3 methods or `sysLog()` / `sysLogContext()` into log directory |
 
-**Config key gotcha (still true):** the shipped file lives at `meowbase-data/config/SysLog/000-SysLog.php`, so `Config` stores it under **`SysLog`**. `SysLogFactory::createFromConfig()` calls `$config->getConfigByName("Log")`. If you only keep settings under `SysLog`, the factory sees an empty array and uses defaults (`MEOWBASE_DATA_PATH.'/log'`, `DEBUG`, etc.). Alias or copy into `$config->data['Log']` before resolve, or rename the section/key so both match.
+**Config key gotcha (still true):** the shipped file lives at `meow-data/config/SysLog/000-SysLog.php`, so `Config` stores it under **`SysLog`**. `SysLogFactory::createFromConfig()` calls `$config->getConfigByName("Log")`. If you only keep settings under `SysLog`, the factory sees an empty array and uses defaults (`MEOWBASE_DATA_PATH.'/log'`, `DEBUG`, etc.). Alias or copy into `$config->data['Log']` before resolve, or rename the section/key so both match.
 
 ## Usage
 
@@ -77,7 +77,7 @@ $meow->log->sysLogContext('Order processing', ['order_id' => 456], SysLog::DEBUG
 $meow->log->backTrace = false;
 $meow->log->fullStack = false;
 
-// Or in meowbase-data/config/SysLog/000-SysLog.php (after fixing Log key wiring):
+// Or in meow-data/config/SysLog/000-SysLog.php (after fixing Log key wiring):
 // "backTrace" => false,
 // "fullStack" => false,
 
@@ -159,7 +159,7 @@ $log = SysLogFactory::createFromConfig($config);
 
 The SysLog group reads from the `Log` configuration array.
 
-**Important Wiring Discrepancy:** The default configuration file is located at `meowbase-data/config/SysLog/000-SysLog.php`, which `Config::loadConfig()` automatically loads into `$config->data['SysLog']` based on the folder name. However, `SysLogFactory::createFromConfig()` looks for the `Log` configuration key (`$config->getConfigByName('Log')`). Users must be aware of this discrepancy when configuring the logger.
+**Important Wiring Discrepancy:** The default configuration file is located at `meow-data/config/SysLog/000-SysLog.php`, which `Config::loadConfig()` automatically loads into `$config->data['SysLog']` based on the folder name. However, `SysLogFactory::createFromConfig()` looks for the `Log` configuration key (`$config->getConfigByName('Log')`). Users must be aware of this discrepancy when configuring the logger.
 
 ### `000-SysLog.php`
 

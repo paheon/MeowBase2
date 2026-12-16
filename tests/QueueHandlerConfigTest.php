@@ -80,10 +80,10 @@ final class QueueHandlerConfigTest extends TestCase {
 
     public function testDefaultQueueConfigFileDeclaresMailSendHandler(): void {
         if (!defined('MEOWBASE_DATA_PATH')) {
-            define('MEOWBASE_DATA_PATH', dirname(__DIR__) . '/meowbase-data');
+            define('MEOWBASE_DATA_PATH', dirname(__DIR__) . '/meow-data');
         }
 
-        $configPath = dirname(__DIR__) . '/meowbase-data/config/Queue/000-Queue.php';
+        $configPath = dirname(__DIR__) . '/meow-data/config/Queue/000-Queue.php';
         self::assertFileExists($configPath);
 
         /** @var array<string, mixed> $queueConfig */

@@ -77,7 +77,7 @@ $rows = $ds->select(null, ['status' => 'active']);
 
 `$meow` 與 `$adapter` 禁止寫入。`schema` 與 `skipInvalid` 可經 PropertyCtrl 寫入。
 
-v1 **沒有** `meowbase-data/config/DataSource/`。請自行建構 adapter 再傳入。
+v1 **沒有** `meow-data/config/DataSource/`。請自行建構 adapter 再傳入。
 
 ## Schema — 每個欄位能控制什麼
 

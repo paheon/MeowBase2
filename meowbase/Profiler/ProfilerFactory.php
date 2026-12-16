@@ -34,8 +34,8 @@ class ProfilerFactory {
     }
 
     public function createProfilerFile() : ProfilerFile {
-        $recordFile = (string)($this->setting["recordFile"] ?? "./meowbase-data/log/profiler.record.log");
-        $reportFile = (string)($this->setting["reportFile"] ?? "./meowbase-data/log/profiler.report.log");
+        $recordFile = (string)($this->setting["recordFile"] ?? "./meow-data/log/profiler.record.log");
+        $reportFile = (string)($this->setting["reportFile"] ?? "./meow-data/log/profiler.report.log");
         $enable = (bool)($this->setting["enable"] ?? false);
         $recSysTime = (bool)($this->setting["recSysTime"] ?? true);
 

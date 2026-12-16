@@ -20,6 +20,16 @@ class User {
 
     use UserCtrlTrait;
 
+    public const ERR_INVALID_ID = 1;
+    public const ERR_NOT_FOUND = 2;
+    public const ERR_EMPTY_LOGIN = 3;
+    public const ERR_LOGIN_NAME = 4;
+    public const ERR_CREATE = 5;
+    public const ERR_RELOAD = 6;
+    public const ERR_UPDATE = 7;
+    public const ERR_ID_REQUIRED = 8;
+    public const ERR_DELETE = 9;
+
     public const USER_STATUS_ACTIVE   = 0;
     public const USER_STATUS_LOGIN    = 1;
     public const USER_STATUS_LOGOUT   = 2;
@@ -50,7 +60,7 @@ class User {
      * @param array<string, mixed> $localConfig overrides for UserCtrl.{configName}.user
      */
     public function __construct(MeowBase $meow, DataSource $dataSource, array $localConfig = [], string $configName = 'system') {
-        $this->denyWrite = array_merge($this->denyWrite, ['users', 'configName', 'schema']);
+        $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'users', 'configName', 'schema']);
         $this->configName = $configName;
 
         $ctrlAll = $meow->config->data['UserCtrl'] ?? [];
@@ -79,14 +89,14 @@ class User {
 
         if ($userID < 0) {
             $this->lastError = 'User ID is invalid';
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_INVALID_ID);
             return null;
         }
 
         $result = $this->withCacheBypass($forceLoad, fn () => $this->users->get(null, ['userID' => $userID]), $this->users);
         if (!$result) {
             $this->lastError = 'User ID not found';
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_NOT_FOUND);
             return null;
         }
         return $result;
@@ -99,7 +109,7 @@ class User {
         $rows = $this->withCacheBypass($forceLoad, fn () => $this->users->select(null, $where), $this->users);
         if ($rows === []) {
             $this->lastError = 'User ID not found';
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_NOT_FOUND);
             return [];
         }
         return $rows;
@@ -110,14 +120,14 @@ class User {
 
         if ($loginName === '') {
             $this->lastError = 'Empty login name';
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_EMPTY_LOGIN);
             return null;
         }
 
         $result = $this->withCacheBypass($forceLoad, fn () => $this->users->get(null, ['loginName' => $loginName]), $this->users);
         if (!$result) {
             $this->lastError = 'Login name not found';
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_LOGIN_NAME);
             return null;
         }
         return $result;
@@ -128,13 +138,13 @@ class User {
 
         if ($loginName === '') {
             $this->lastError = 'Empty login name';
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_EMPTY_LOGIN);
             return -3;
         }
 
         if ($this->users->has(['loginName' => $loginName])) {
             $this->lastError = 'Login name already exists';
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_LOGIN_NAME);
             return -4;
         }
 
@@ -147,7 +157,7 @@ class User {
             $this->lastError = 'Failed to create user record';
             $this->appendDataSourceError($this->users);
             $this->appendDbError($this->users);
-            $this->throwException($this->lastError, 5);
+            $this->throwException($this->lastError, self::ERR_CREATE);
             return -5;
         }
 
@@ -155,7 +165,7 @@ class User {
         $userID = (int)($rec['userID'] ?? -1);
         if ($userID < 0) {
             $this->lastError = 'Failed to get new user record';
-            $this->throwException($this->lastError, 6);
+            $this->throwException($this->lastError, self::ERR_RELOAD);
             return -6;
         }
         return $userID;
@@ -170,7 +180,7 @@ class User {
 
         if ($userID === null) {
             $this->lastError = 'User ID must be provided';
-            $this->throwException($this->lastError, 8);
+            $this->throwException($this->lastError, self::ERR_ID_REQUIRED);
             return false;
         }
 
@@ -184,7 +194,7 @@ class User {
             $this->lastError = 'Failed to update user record';
             $this->appendDataSourceError($this->users);
             $this->appendDbError($this->users);
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_UPDATE);
             return false;
         }
         return true;
@@ -195,7 +205,7 @@ class User {
 
         if ($userID === null) {
             $this->lastError = 'User ID must be provided';
-            $this->throwException($this->lastError, 8);
+            $this->throwException($this->lastError, self::ERR_ID_REQUIRED);
             return false;
         }
 
@@ -208,7 +218,7 @@ class User {
             $this->lastError = 'Failed to delete user record';
             $this->appendDataSourceError($this->users);
             $this->appendDbError($this->users);
-            $this->throwException($this->lastError, 9);
+            $this->throwException($this->lastError, self::ERR_DELETE);
             return false;
         }
 
@@ -230,7 +240,7 @@ class User {
 
         if ($userID === null) {
             $this->lastError = 'User ID must be provided';
-            $this->throwException($this->lastError, 8);
+            $this->throwException($this->lastError, self::ERR_ID_REQUIRED);
             return false;
         }
 

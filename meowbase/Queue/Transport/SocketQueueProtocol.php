@@ -23,6 +23,8 @@ class SocketQueueProtocol {
 
     use ErrorCtrl;
 
+    public const ERR_ENCODE_FRAME = 1;
+
     public function __construct() {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
@@ -38,7 +40,7 @@ class SocketQueueProtocol {
             $helper = new self();
             $helper->exceptionClass = InvalidArgumentException::class;
             $helper->lastError = 'Cannot encode socket queue frame: ' . $e->getMessage();
-            $helper->throwException($helper->lastError, 0, $e);
+            $helper->throwException($helper->lastError, self::ERR_ENCODE_FRAME, $e);
         }
 
         return $json . "\n";

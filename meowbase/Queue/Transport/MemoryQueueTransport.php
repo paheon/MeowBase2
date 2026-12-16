@@ -26,6 +26,14 @@ class MemoryQueueTransport implements QueueTransportInterface {
     use PropertyCtrl;
     use ErrorCtrl;
 
+
+    public const ERR_DUPLICATE_ID = 1;
+    public const ERR_INVALID_CHANNEL = 2;
+    public const ERR_UNKNOWN_ID = 3;
+    public const ERR_SNAPSHOT_CHANNELS = 4;
+    public const ERR_SNAPSHOT_ENVELOPE = 5;
+    public const ERR_FAILED_ENVELOPE = 6;
+
     /** @var array<string, array<string, array{envelope: QueueEnvelope, status: string}>> */
     protected array $messages = [];
 
@@ -65,7 +73,7 @@ class MemoryQueueTransport implements QueueTransportInterface {
         if (isset($this->messages[$channel][$id])) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = "Duplicate queue message id on channel {$channel}: {$id}";
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_DUPLICATE_ID);
         }
         $this->messages[$channel][$id] = ['envelope' => $envelope, 'status' => 'pending'];
         $this->pending[$channel][] = $id;
@@ -146,7 +154,7 @@ class MemoryQueueTransport implements QueueTransportInterface {
         if ($channel !== self::CHANNEL_REQUEST && $channel !== self::CHANNEL_RESPONSE) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = "Invalid queue channel: {$channel}";
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_CHANNEL);
         }
 
         return $channel;
@@ -156,7 +164,7 @@ class MemoryQueueTransport implements QueueTransportInterface {
         if (!isset($this->messages[$channel][$id])) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = "Unknown queue message id on channel {$channel}: {$id}";
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_UNKNOWN_ID);
         }
     }
 
@@ -258,7 +266,7 @@ class MemoryQueueTransport implements QueueTransportInterface {
         if (!is_array($channels)) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'Invalid memory queue snapshot: channels must be an array';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_SNAPSHOT_CHANNELS);
         }
 
         foreach ([self::CHANNEL_REQUEST, self::CHANNEL_RESPONSE] as $channel) {
@@ -288,7 +296,7 @@ class MemoryQueueTransport implements QueueTransportInterface {
                 if ($envelope === null) {
                     $this->exceptionClass = InvalidArgumentException::class;
                     $this->lastError = "Invalid envelope in snapshot for channel {$channel}, id {$id}";
-                    $this->throwException($this->lastError);
+                    $this->throwException($this->lastError, self::ERR_SNAPSHOT_ENVELOPE);
                 }
                 $status = (string)($entry['status'] ?? 'pending');
                 if ($requeueProcessing && $status === 'processing') {
@@ -333,7 +341,7 @@ class MemoryQueueTransport implements QueueTransportInterface {
                 if ($envelope === null) {
                     $this->exceptionClass = InvalidArgumentException::class;
                     $this->lastError = "Invalid failed envelope in snapshot for channel {$channel}";
-                    $this->throwException($this->lastError);
+                    $this->throwException($this->lastError, self::ERR_FAILED_ENVELOPE);
                 }
                 $this->failed[$channel][] = $envelope;
             }

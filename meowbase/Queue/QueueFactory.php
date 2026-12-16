@@ -37,6 +37,13 @@ class QueueFactory {
 
     use ErrorCtrl;
 
+    public const ERR_UNSUPPORTED_TYPE = 1;
+    public const ERR_SYSLOG = 2;
+    public const ERR_CONTAINER = 3;
+    public const ERR_HANDLER_CLASS = 4;
+    public const ERR_NOT_SERVICE = 5;
+    public const ERR_HANDLER_INTERFACE = 6;
+
     public const DRIVER_MEMORY = 'memory';
     public const DRIVER_FILE = 'file';
     public const DRIVER_SHM = 'shm';
@@ -64,7 +71,7 @@ class QueueFactory {
         ];
         if (!in_array($normalized, $known, true)) {
             $helper->lastError = "Unsupported queue type \"{$type}\". Use: " . implode('|', $known) . '|apcu';
-            $helper->throwException($helper->lastError, 1);
+            $helper->throwException($helper->lastError, self::ERR_UNSUPPORTED_TYPE);
             return self::DRIVER_MEMORY;
         }
 
@@ -160,7 +167,7 @@ class QueueFactory {
             $helper->exceptionClass = InvalidArgumentException::class;
             $helper->useException = true;
             $helper->lastError = 'Queue handler config requires a Container to resolve handlers';
-            $helper->throwException($helper->lastError, 3);
+            $helper->throwException($helper->lastError, self::ERR_CONTAINER);
             return;
         }
 
@@ -185,7 +192,7 @@ class QueueFactory {
         $serviceId = self::normalizeHandlerSpec($spec);
         if ($serviceId === '') {
             $helper->lastError = 'Queue handler entry must specify a class or Container service id';
-            $helper->throwException($helper->lastError, 4);
+            $helper->throwException($helper->lastError, self::ERR_HANDLER_CLASS);
             return static fn (): array => [];
         }
 
@@ -197,14 +204,14 @@ class QueueFactory {
             $handler = $make($serviceId);
         } else {
             $helper->lastError = "Queue handler \"{$serviceId}\" is not a Container service or class";
-            $helper->throwException($helper->lastError, 5);
+            $helper->throwException($helper->lastError, self::ERR_NOT_SERVICE);
             return static fn (): array => [];
         }
 
         if (!$handler instanceof QueueEnvelopeHandlerInterface && !is_callable($handler)) {
             $helper->lastError = "Queue handler \"{$serviceId}\" must implement "
                 . QueueEnvelopeHandlerInterface::class . ' or be callable';
-            $helper->throwException($helper->lastError, 6);
+            $helper->throwException($helper->lastError, self::ERR_HANDLER_INTERFACE);
             return static fn (): array => [];
         }
 
@@ -292,7 +299,7 @@ class QueueFactory {
             $helper->exceptionClass = InvalidArgumentException::class;
             $helper->useException = true;
             $helper->lastError = 'SysLog is required to create ProcessPool';
-            $helper->throwException($helper->lastError, 2);
+            $helper->throwException($helper->lastError, self::ERR_SYSLOG);
             $log = new SysLog(sys_get_temp_dir(), SysLog::ERROR);
         }
         return new ProcessPool(

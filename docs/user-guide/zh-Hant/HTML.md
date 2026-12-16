@@ -264,7 +264,7 @@ Uses: [PropertyCtrl](Trait.md), [ErrorCtrl](Trait.md)
 
 然而，`Response` 會從核心的 `MeowBase` 設定中讀取特定的鍵值：
 
-### `meowbase-data/config/MeowBase/000-MeowBase.php`
+### `meow-data/config/MeowBase/000-MeowBase.php`
 
 | Key | Type | Default | Purpose |
 | :--- | :--- | :--- | :--- |

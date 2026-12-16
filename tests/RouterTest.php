@@ -177,6 +177,42 @@ final class RouterTest extends TestCase {
         self::assertSame('error', $meow->router->action);
     }
 
+    public function testRateLimitIsTerminal(): void {
+        $_SERVER['REQUEST_SCHEME'] = 'http';
+        $_SERVER['HTTP_HOST'] = 'localhost';
+        $_SERVER['SERVER_PORT'] = '80';
+        $_SERVER['REQUEST_URI'] = '/limited';
+        $_SERVER['QUERY_STRING'] = '';
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+        $container = new Container();
+        $meow = new MeowBase($container, $container->get(Config::class), [], true);
+        $router = new Router($meow, ['cacheEnable' => false]);
+        $intLeaf = new class($meow) extends Middleware {
+            public function handle(string $relUrl = ''): int|array {
+                return RouteException::ROUTE_EXP_RATE_LIMIT;
+            }
+        };
+        $router->register(new ExactRouteHandler($meow, '/limited', $intLeaf));
+        $router->register(new PrefixRouteHandler($meow, '/', $this->leaf($meow)));
+        $got = $router->route();
+        $this->assertRouteRecipe($got, ExceptionController::class, 'rateLimit');
+        self::assertSame(RouteException::ROUTE_EXP_RATE_LIMIT, $router->expCode);
+        self::assertSame(6, RouteException::ROUTE_EXP_RATE_LIMIT);
+
+        $direct = (new RouteException($meow))->rateLimit([['hookPath' => '/limited']]);
+        self::assertSame('rateLimit', $direct['method'] ?? null);
+
+        ob_start();
+        ob_start();
+        $response = (new ExceptionController($meow))->rateLimit();
+        if (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        self::assertSame(429, $response->statusCode);
+        self::assertSame('Too Many Requests', $response->statusCodeMessage);
+    }
+
     public function testNoHandlersIsNotFound(): void {
         $meow = $this->createMeow('/nowhere');
         $router = new Router($meow, ['cacheEnable' => false]);

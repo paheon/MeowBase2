@@ -27,6 +27,14 @@ class Mailer {
 
     use PropertyCtrl;
     use ErrorCtrl;
+
+
+    public const ERR_ADDRESS = 3;
+    public const ERR_ATTACHMENT = 4;
+    public const ERR_QUEUE = 5;
+    public const ERR_MODE = 6;
+    public const ERR_SEND = 7;
+
     
     const MODE_MAIL = "mail";
     const MODE_SMTP = "smtp";
@@ -142,7 +150,7 @@ class Mailer {
         } else {            
             $this->mailer->isMail();
             $this->lastError = "Invalid mode: $mode, using default mode: " . self::MODE_MAIL;
-            $this->throwException($this->lastError, 6);
+            $this->throwException($this->lastError, self::ERR_MODE);
             return false;
         }
         return true;
@@ -211,7 +219,7 @@ class Mailer {
                         $this->lastError = $this->mailer->ErrorInfo !== ''
                             ? $this->mailer->ErrorInfo
                             : "Invalid From address: $email";
-                        $this->throwException($this->lastError, 3);
+                        $this->throwException($this->lastError, self::ERR_ADDRESS);
                         return false;
                     }
                     $this->mailer->Sender = (string)$email;
@@ -236,7 +244,7 @@ class Mailer {
         } catch (\Exception $e) {
             $success = false;
             $this->lastError = $e->getMessage();
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_ADDRESS);
         }
         return $success;
     }
@@ -259,7 +267,7 @@ class Mailer {
             return $result;
         } catch (\Exception $e) {
             $this->lastError = $e->getMessage();
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_ATTACHMENT);
             return false;
         }
     }
@@ -281,7 +289,7 @@ class Mailer {
             }
         } catch (\Exception $e) {
             $this->lastError = $e->getMessage();
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_ATTACHMENT);
             return false;
         }
         return true;
@@ -306,7 +314,7 @@ class Mailer {
             }
         } catch (\Exception $e) {
             $this->lastError = $e->getMessage();
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_ATTACHMENT);
             return false;
         }
         return $result;
@@ -560,7 +568,7 @@ class Mailer {
         $this->lastError = "";
         if ($this->dispatcher === null) {
             $this->lastError = "Queue dispatcher not set for async mail";
-            $this->throwException($this->lastError, 5);
+            $this->throwException($this->lastError, self::ERR_QUEUE);
             return false;
         }
 
@@ -568,7 +576,7 @@ class Mailer {
             $emailData = $this->buildEmailPayload();
             if ($emailData['from'] === [] || $emailData['to'] === []) {
                 $this->lastError = "Cannot queue mail.send without From and To";
-                $this->throwException($this->lastError, 5);
+                $this->throwException($this->lastError, self::ERR_QUEUE);
                 return false;
             }
             $this->dispatcher->fireAndForget(
@@ -589,7 +597,7 @@ class Mailer {
             return true;
         } catch (\Exception $e) {
             $this->lastError = $e->getMessage();
-            $this->throwException($this->lastError, 6);
+            $this->throwException($this->lastError, self::ERR_MODE);
             return false;
         }
     }
@@ -611,7 +619,7 @@ class Mailer {
                         'subject' => $this->getSubject(),
                     ], LogLevel::ERROR);
                 }
-                $this->throwException($this->lastError, 7);
+                $this->throwException($this->lastError, self::ERR_SEND);
                 return false;
             }
 
@@ -634,7 +642,7 @@ class Mailer {
                     'to' => $this->getTo()
                 ], LogLevel::ERROR);
             }
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_SEND);
             return false;
 
         }

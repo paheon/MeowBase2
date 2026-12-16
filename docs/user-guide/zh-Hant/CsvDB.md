@@ -22,7 +22,7 @@
 
 ## 生命週期概覽 (Lifecycle)
 
-兩種寫入風格：**記憶體**（`load` / `setRow` / `save`）與 **佇列**（`queue*` / `runQueue`，適合併發安全批次更新）。檔案通常放在 `MEOWBASE_DATA_PATH . '/db/'`（例如 `meowbase-data/db/…csv`）。
+兩種寫入風格：**記憶體**（`load` / `setRow` / `save`）與 **佇列**（`queue*` / `runQueue`，適合併發安全批次更新）。檔案通常放在 `MEOWBASE_DATA_PATH . '/db/'`（例如 `meow-data/db/…csv`）。
 
 ```text
 new CsvDB($path, $header)
@@ -64,7 +64,7 @@ $csv = new CsvDB($csvFile, $header);
 
 ## 應用例子 (Examples)
 
-### 1. 在 `meowbase-data/db` 建立、setRow、save
+### 1. 在 `meow-data/db` 建立、setRow、save
 
 ```php
 use Paheon\MeowBase2\CsvDB\CsvDB;

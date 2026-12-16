@@ -136,7 +136,7 @@ $receiver = QueueFactory::createReceiver($queueConfig, $transport, $worker);
 `QueueFactory::createWorker()` 呼叫 `registerHandlersFromConfig()`，讀取 `Queue.handler`：
 
 ```php
-// meowbase-data/config/Queue/000-Queue.php（節錄）
+// meow-data/config/Queue/000-Queue.php（節錄）
 'handler' => [
     Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
 ],
@@ -202,7 +202,7 @@ protected function dispatchToHandler(QueueEnvelope $envelope): ?array {
 在 Config 的 `Queue.handler` 加入項目即可（無需改程式）：
 
 ```php
-// meowbase-data/config/Queue/000-Queue.php
+// meow-data/config/Queue/000-Queue.php
 'handler' => [
     Mailer::QUEUE_TYPE_SEND => MailSendHandler::class,
     'my.job' => MyJobHandler::class,           // FQCN；由 Container 解析
@@ -388,7 +388,7 @@ $receiver->run(1);
 
 適用：單機、不需 Redis/Memcached。
 
-**設定** `meowbase-data/config/Queue/000-Queue.php`：
+**設定** `meow-data/config/Queue/000-Queue.php`：
 
 ```php
 'driver' => QueueFactory::DRIVER_FILE,
@@ -824,7 +824,7 @@ php bin/queue.php --type=file --workers=2
 
 ## Config Reference
 
-Queue 組件依賴於 `meowbase-data/config/Queue/000-Queue.php` 檔案。
+Queue 組件依賴於 `meow-data/config/Queue/000-Queue.php` 檔案。
 
 ### `000-Queue.php`
 

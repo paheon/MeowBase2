@@ -23,6 +23,12 @@ class ApiSourceAdapter implements SourceAdapterInterface {
     use PropertyCtrl;
     use ErrorCtrl;
 
+    public const ERR_PATH_REQUIRED = 1;
+    public const ERR_INVALID_JSON = 2;
+    public const ERR_LIST_PATH = 3;
+    public const ERR_NOT_OBJECT_LIST = 4;
+    public const ERR_REQUEST_FAILED = 5;
+
     protected JsonAPI $api;
     protected string $path = '';
     protected string $readMethod;
@@ -63,7 +69,7 @@ class ApiSourceAdapter implements SourceAdapterInterface {
             : JsonAPI::METHOD_DELETE;
 
         if ($this->path === '') {
-            $this->fail('ApiSourceAdapter: path is required');
+            $this->fail('ApiSourceAdapter: path is required', self::ERR_PATH_REQUIRED);
         }
     }
 
@@ -115,7 +121,7 @@ class ApiSourceAdapter implements SourceAdapterInterface {
      */
     protected function fetchList(?array $where): array {
         if ($this->path === '') {
-            $this->fail('ApiSourceAdapter: path is required');
+            $this->fail('ApiSourceAdapter: path is required', self::ERR_PATH_REQUIRED);
             return [];
         }
 
@@ -127,25 +133,25 @@ class ApiSourceAdapter implements SourceAdapterInterface {
 
         $body = $response['body'] ?? '';
         if (!is_string($body)) {
-            $this->fail('ApiSourceAdapter: invalid JSON response');
+            $this->fail('ApiSourceAdapter: invalid JSON response', self::ERR_INVALID_JSON);
             return [];
         }
 
         $decoded = json_decode($body);
         if (json_last_error() !== JSON_ERROR_NONE) {
-            $this->fail('ApiSourceAdapter: invalid JSON response');
+            $this->fail('ApiSourceAdapter: invalid JSON response', self::ERR_INVALID_JSON);
             return [];
         }
 
         $walked = $this->walkListPath($decoded);
         if (!$walked['ok']) {
-            $this->fail('ApiSourceAdapter: listPath not found: ' . $this->listPath);
+            $this->fail('ApiSourceAdapter: listPath not found: ' . $this->listPath, self::ERR_LIST_PATH);
             return [];
         }
 
         $rows = $this->normalizeToRowList($walked['value']);
         if ($rows === null) {
-            $this->fail('ApiSourceAdapter: response is not a list of objects');
+            $this->fail('ApiSourceAdapter: response is not a list of objects', self::ERR_NOT_OBJECT_LIST);
             return [];
         }
 
@@ -158,7 +164,7 @@ class ApiSourceAdapter implements SourceAdapterInterface {
      */
     private function writeRequest(string $method, array $payload): ?array {
         if ($this->path === '') {
-            $this->fail('ApiSourceAdapter: path is required');
+            $this->fail('ApiSourceAdapter: path is required', self::ERR_PATH_REQUIRED);
             return null;
         }
         $response = $this->api->request($this->path, $method, $payload);
@@ -229,11 +235,11 @@ class ApiSourceAdapter implements SourceAdapterInterface {
         if (!is_string($error) || $error === '') {
             $error = 'ApiSourceAdapter: API request failed';
         }
-        $this->fail($error);
+        $this->fail($error, self::ERR_REQUEST_FAILED);
     }
 
-    private function fail(string $message): void {
+    private function fail(string $message, int $code): void {
         $this->lastError = $message;
-        $this->throwException($this->lastError);
+        $this->throwException($this->lastError, $code);
     }
 }

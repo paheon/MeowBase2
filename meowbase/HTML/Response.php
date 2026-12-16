@@ -25,6 +25,11 @@ class Response {
     use PropertyCtrl;
     use ErrorCtrl;
 
+
+    public const ERR_OUTPUT = 1;
+    public const ERR_MIME = 2;
+    public const ERR_FILE_NOT_FOUND = 3;
+
     // Response Type //
     public      const   TYPE_HTML = 'html';
     public      const   TYPE_JSON = 'json';
@@ -57,16 +62,21 @@ class Response {
 
     // Send Out Content //
     public function __construct(MeowBase $meow, string $outputType = self::TYPE_HTML, ?string $contentType = null, ?string $charset = 'utf-8') {
-        $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'outputType', 'contentType' ]);
+        $this->denyWrite = array_merge($this->denyWrite, [ 'meow' ]);
         $this->meow = $meow;
         $this->outputType = $outputType;
         $this->charset = $charset;
 
         // Default headers //
-        $this->header = $this->meow->config->data['MeowBase']['htmlHeaders']['default'] ?? [];
+        $defHeaders = $this->meow->config->data['MeowBase']['htmlHeaders']['default'];
+        $this->header = (is_array($defHeaders) && $defHeaders) ? $defHeaders : [];
 
         // Default content type from output type (optional explicit override) //
-        $this->contentType = $contentType ?? match ($outputType) {
+        $this->contentType = $this->setContentType($outputType);
+    }
+
+    public function setContentType(string $contentType): void {
+        $this->contentType = match ($contentType) {
             self::TYPE_JSON => 'application/json',
             self::TYPE_JSON_ENCODE => 'application/json',
             self::TYPE_HTML => 'text/html',
@@ -79,7 +89,7 @@ class Response {
 
     protected function filterRaw(): bool {
         $extraHeader = $this->meow->config->data['MeowBase']['htmlHeaders'][self::TYPE_RAW] ?? [];
-        if ($extraHeader) {
+        if ($extraHeader && is_array($extraHeader)) {
             $this->header = array_merge($extraHeader, $this->header);
         }
         return true;
@@ -90,7 +100,7 @@ class Response {
             $this->charset = $charset;
         }
         $extraHeader = $this->meow->config->data['MeowBase']['htmlHeaders'][self::TYPE_HTML] ?? [];
-        if ($extraHeader) {
+        if (is_array($extraHeader) && $extraHeader) {
             $this->header = array_merge($extraHeader, $this->header);
         }
         $this->header['Content-Type'] = $this->contentType . (($this->charset) ? "; charset=".$this->charset : "");
@@ -102,7 +112,7 @@ class Response {
             $this->charset = $charset;
         }
         $extraHeader = $this->meow->config->data['MeowBase']['htmlHeaders'][self::TYPE_JSON] ?? [];
-        if ($extraHeader) {
+        if (is_array($extraHeader) && $extraHeader) {
             $this->header = array_merge($extraHeader, $this->header);
         }
         $this->header['Content-Type'] = $this->contentType . (($this->charset) ? "; charset=".$this->charset : "");
@@ -118,7 +128,7 @@ class Response {
         if ($this->fileName) {
             $this->lastError = "Missing file name";
             $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::ERROR);
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_OUTPUT);
             return false;
         }
 
@@ -135,7 +145,7 @@ class Response {
             if (!file_exists($file)) {
                 $this->lastError = "File '$file' not found";
                 $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, LogLevel::ERROR);
-                $this->throwException($this->lastError, 3);
+                $this->throwException($this->lastError, self::ERR_FILE_NOT_FOUND);
                 return false;
             }
             $size = filesize($file);
@@ -148,7 +158,7 @@ class Response {
         if (!$this->contentType) {
             $this->lastError = "Missing mime type";
             $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, LogLevel::ERROR);
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_MIME);
             return false;
         }
 
@@ -168,7 +178,7 @@ class Response {
         $header['Content-Length'] = $size;
 
         $extraHeader = $this->meow->config->data['MeowBase']['htmlHeaders'][self::TYPE_FILE] ?? [];
-        if ($extraHeader) {
+        if (is_array($extraHeader) && $extraHeader) {
             $this->header = array_merge($extraHeader, $header, $this->header);
         }
         return true;
@@ -226,7 +236,7 @@ class Response {
         if (is_null($prepare)) {
             $lastError = "Response type $this->type is not supported";
             $this->meow->log->sysLog(__METHOD__." - ".$lastError, LogLevel::ERROR);
-            $this->throwException($lastError, 1);
+            $this->throwException($lastError, self::ERR_OUTPUT);
             return false;
         }
 

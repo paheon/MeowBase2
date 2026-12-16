@@ -23,6 +23,10 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
 
     use ErrorCtrl;
 
+    public const ERR_SET_FAILED = 1;
+    public const ERR_LOCK_TIMEOUT = 2;
+    public const ERR_JSON_ENCODE = 3;
+
     private Memcached $client;
 
     public function __construct(Memcached $client) {
@@ -47,7 +51,7 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
         $stored = $this->encodeStoredValue($value);
         if (!$this->client->set($key, $stored)) {
             $this->lastError = 'Memcached set failed for key: ' . $key;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_SET_FAILED);
         }
     }
 
@@ -129,7 +133,7 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
 
         if (!$acquired) {
             $this->lastError = 'Memcached lock timeout: ' . $lockKey;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_LOCK_TIMEOUT);
         }
 
         try {
@@ -152,7 +156,7 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
                 return json_encode($value, JSON_THROW_ON_ERROR);
             } catch (JsonException $e) {
                 $this->lastError = 'Memcached JSON encode failed: ' . $e->getMessage();
-                $this->throwException($this->lastError, 0, $e);
+                $this->throwException($this->lastError, self::ERR_JSON_ENCODE, $e);
             }
         }
 

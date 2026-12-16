@@ -24,6 +24,20 @@ class UserManager {
     use PropertyCtrl;
     use ErrorCtrl;
 
+
+    public const ERR_UPDATE_STATUS = 1;
+    public const ERR_USER_NOT_FOUND = 2;
+    public const ERR_SESSION = 3;
+    public const ERR_LOGIN_EXPIRED = 4;
+    public const ERR_LOGIN_NOT_FOUND = 5;
+    public const ERR_NOT_LOGGED_IN = 6;
+    public const ERR_USER_ID = 7;
+    public const ERR_OLD_PASSWORD = 8;
+    public const ERR_UPDATE_PASSWORD = 9;
+    public const ERR_USER_OBJECT = 10;
+    public const ERR_USER_GROUP = 11;
+    public const ERR_USER_PERM = 12;
+
     // Password types
     const PASSWORD_PLAIN = "plain";
     const PASSWORD_ENCRYPTED = "encrypted";
@@ -173,7 +187,7 @@ class UserManager {
                 if ($this->enableLog) {
                     $this->meow->log->sysLog(__METHOD__ . " - Login failed: loginName=" . $loginName . ", " . $this->lastError, SysLog::WARNING);
                 }
-                $this->throwException($this->lastError, 1);
+                $this->throwException($this->lastError, self::ERR_UPDATE_STATUS);
                 return false;
             }
             return true;
@@ -186,7 +200,7 @@ class UserManager {
             if ($this->enableLog) {
                 $this->meow->log->sysLog(__METHOD__ . " - Login failed: loginName=" . $loginName . ", " . $this->lastError, SysLog::WARNING);
             }
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_USER_NOT_FOUND);
             return false;
         }
 
@@ -194,7 +208,7 @@ class UserManager {
         if (!$this->checkPassword($password, $userRec['password'])) {
             $this->lastError = "Invalid password";
             if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Login failed: loginName=".$loginName.", ". $this->lastError, SysLog::WARNING);
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_SESSION);
             return false;
         }
 
@@ -211,7 +225,7 @@ class UserManager {
             $this->user = null;
             $this->lastError = "Failed to update user status";
             if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Login failed: ". $this->lastError);
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_UPDATE_STATUS);
             return false;
         }
         if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Login successful: loginName=".$loginName.", userID=".$userID, SysLog::INFO);
@@ -243,7 +257,7 @@ class UserManager {
         if ($error) {
             $this->lastError = "Failed to update user status";
             if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Logout failed: ". $this->lastError, SysLog::WARNING);
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_UPDATE_STATUS);
         }
     }
 
@@ -256,7 +270,7 @@ class UserManager {
         $loginLifeTime = $session['loginLifeTime'] ?? null;
         if ($loginLifeTime && $loginLifeTime < time() ) {
             $this->lastError = "Login life time expired";
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_LOGIN_EXPIRED);
             return false;
         }
 
@@ -265,7 +279,7 @@ class UserManager {
         $userID = array_key_exists('userID', $session) ? (int)$session['userID'] : null;
         if ($loginName === null || $loginName === '' || $userID === null) {
             $this->lastError = "Login name or user ID not found";
-            $this->throwException($this->lastError, 5);
+            $this->throwException($this->lastError, self::ERR_LOGIN_NOT_FOUND);
             return false;
         }
         // Get user data //
@@ -276,7 +290,7 @@ class UserManager {
         }
         if (!$userRec) {
             $this->lastError = "User not found";
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_USER_NOT_FOUND);
             return false;
         }
         
@@ -297,7 +311,7 @@ class UserManager {
         $session = &$this->getSessionVar();
         if (!$session || !$this->user) {
             $this->lastError = "Session not found";
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_SESSION);
             return false;
         }
         // Time out //
@@ -307,7 +321,7 @@ class UserManager {
                 $this->logout();    // force logout
             }
             $this->lastError = "Login life time expired";
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_SESSION);
             return false;
         }
 
@@ -320,7 +334,7 @@ class UserManager {
                 if ($this->enableLog) $this->meow->log->sysLog(__METHOD__ . " - Session ID mismatch, sessionID in session=".$this->currSessionID.", sessionID in DB=".($userRec['sessionID'] ?? 'null').", force logout", SysLog::WARNING);
                 $this->logout();
             } 
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_SESSION);
             return false;
         }
 
@@ -335,14 +349,14 @@ class UserManager {
         }
         if (!$this->isLoggedIn()) {
             $this->lastError = "User not logged in";
-            $this->throwException($this->lastError, 6);
+            $this->throwException($this->lastError, self::ERR_NOT_LOGGED_IN);
             return null;
         }
 
         $userRec = $this->user ?? null;
         if (!$userRec || !isset($userRec['userID'])) {
             $this->lastError = "User ID not found";
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_USER_ID);
             return null;
         }
 
@@ -365,7 +379,7 @@ class UserManager {
         // Check if user is logged in //
         if (!$this->isLoggedIn()) {
             $this->lastError = "User not logged in";
-            $this->throwException($this->lastError, 6);
+            $this->throwException($this->lastError, self::ERR_NOT_LOGGED_IN);
             return null;
         }
 
@@ -382,14 +396,14 @@ class UserManager {
 
             if (!$this->isLoggedIn()) {
                 $this->lastError = "User not logged in";
-                $this->throwException($this->lastError, 6);
+                $this->throwException($this->lastError, self::ERR_NOT_LOGGED_IN);
                 return false;
             } 
 
             $userRec = $this->user ?? null;
             if (!$userRec || !$this->checkPassword($oldPassword, (string)($userRec['password'] ?? ''))) {
                 $this->lastError = "Invalid old password";
-                $this->throwException($this->lastError, 8);
+                $this->throwException($this->lastError, self::ERR_OLD_PASSWORD);
                 return false;
             }    
         }
@@ -404,7 +418,7 @@ class UserManager {
         $currTime = time();
         if (!$this->updatePassword($newPasswordHash)) {
             $this->lastError = "Failed to update password";
-            $this->throwException($this->lastError, 9);
+            $this->throwException($this->lastError, self::ERR_UPDATE_PASSWORD);
             return false;
         }
         return $newPassword;
@@ -454,7 +468,7 @@ class UserManager {
         $resolvedUserID = $userID ?? $this->resolveUserID();
         if ($resolvedUserID === null) {
             $this->lastError = "User ID not found";
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_USER_ID);
             return false;
         }
         $result = $this->userObj->updateUserStatus($login, $lastActiveTime, $sessionID ?? $this->currSessionID, $loginTime, $resolvedUserID);
@@ -475,7 +489,7 @@ class UserManager {
         $resolvedUserID = $userID ?? $this->resolveUserID();
         if ($resolvedUserID === null) {
             $this->lastError = "User ID not found";
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_USER_ID);
             return false;
         }
         return $this->userObj->updatePassword($passwordHash, $resolvedUserID);
@@ -490,7 +504,7 @@ class UserManager {
         $result = $this->userObj->createUser($loginName, $passwordHash, $fieldList);
         if ($result < 0) {
             $this->lastError = $this->userObj->lastError;
-            $this->throwException($this->lastError, 10);
+            $this->throwException($this->lastError, self::ERR_USER_OBJECT);
             return -10;
         }
         return $result;
@@ -506,7 +520,7 @@ class UserManager {
         $resolvedUserID = $userID ?? $currUserID;
         if ($resolvedUserID === null) {
             $this->lastError = "User ID not found";
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_USER_ID);
             return false;
         }
         $result = $this->userObj->updateUser($fieldList, $resolvedUserID);
@@ -524,7 +538,7 @@ class UserManager {
         $resolvedUserID = $userID ?? $currUserID;
         if ($resolvedUserID === null) {
             $this->lastError = "User ID not found";
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_USER_ID);
             return false;
         }
         // Force logout if current user is being deleted
@@ -542,7 +556,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userGroupObj) {
             $this->lastError = "UserGroup object not initialized";
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_USER_GROUP);
             return -11;
         }
         return $this->userGroupObj->createUserGroup($userGroupName, $fieldList);
@@ -553,7 +567,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userGroupObj) {
             $this->lastError = "UserGroup object not initialized";
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_USER_GROUP);
             return null;
         }
         if (isset($this->userGroup[$userGroupID])) {
@@ -571,7 +585,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userGroupObj) {
             $this->lastError = "UserGroup object not initialized";
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_USER_GROUP);
             return null;
         }
         return $this->userGroupObj->getUserGroupByName($userGroupName, $forceLoad);
@@ -582,7 +596,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userGroupObj) {
             $this->lastError = "UserGroup object not initialized";
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_USER_GROUP);
             return false;
         }
         if (isset($this->userGroup[$userGroupID])) {
@@ -596,7 +610,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userGroupObj) {
             $this->lastError = "UserGroup object not initialized";
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_USER_GROUP);
             return false;
         }
         if (isset($this->userGroup[$userGroupID])) {
@@ -610,7 +624,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userGroupObj) {
             $this->lastError = "UserGroup object not initialized";
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_USER_GROUP);
             return false;
         }
         // Delete cache to force reload //
@@ -631,7 +645,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userGroupObj) {
             $this->lastError = "UserGroup object not initialized";
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_USER_GROUP);
             return false;
         }
         
@@ -643,7 +657,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userGroupObj) {
             $this->lastError = "UserGroup object not initialized";
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_USER_GROUP);
             return null;
         }
         return $this->userGroupObj->getUsersInGroup($userGroupID, $forceLoad);
@@ -654,7 +668,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userGroupObj) {
             $this->lastError = "UserGroup object not initialized";
-            $this->throwException($this->lastError, 11);
+            $this->throwException($this->lastError, self::ERR_USER_GROUP);
             return null;
         }
         if (is_array($this->userGroupLink) && !$forceLoad) {
@@ -675,7 +689,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userPermObj) {
             $this->lastError = "UserPerm object not initialized";
-            $this->throwException($this->lastError, 12);
+            $this->throwException($this->lastError, self::ERR_USER_PERM);
             return null;
         }
         if (isset($this->userPerm[$item])) {
@@ -693,7 +707,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userPermObj) {
             $this->lastError = "UserPerm object not initialized";
-            $this->throwException($this->lastError, 12);
+            $this->throwException($this->lastError, self::ERR_USER_PERM);
             return false;
         }
         // Clear cache to force reload //
@@ -707,7 +721,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userPermObj) {
             $this->lastError = "UserPerm object not initialized";
-            $this->throwException($this->lastError, 12);
+            $this->throwException($this->lastError, self::ERR_USER_PERM);
             return false;
         }
         // Clear cache to force reload //
@@ -722,7 +736,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userPermObj) {
             $this->lastError = "UserPerm object not initialized";
-            $this->throwException($this->lastError, 12);
+            $this->throwException($this->lastError, self::ERR_USER_PERM);
             return null;
         }
         if (isset($this->userPermGroup[$userGroupID][$item])) {
@@ -742,7 +756,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userPermObj) {
             $this->lastError = "UserPerm object not initialized";
-            $this->throwException($this->lastError, 12);
+            $this->throwException($this->lastError, self::ERR_USER_PERM);
             return false;
         }
         // Clear cache to force reload //
@@ -757,7 +771,7 @@ class UserManager {
         $this->lastError = "";
         if (!$this->userPermObj) {
             $this->lastError = "UserPerm object not initialized";
-            $this->throwException($this->lastError, 12);
+            $this->throwException($this->lastError, self::ERR_USER_PERM);
             return false;
         }
         // Clear cache to force reload //
@@ -778,7 +792,7 @@ class UserManager {
         $resolvedUserID = $userID ?? $currentUserID;
         if ($resolvedUserID === null) {
             $this->lastError = "User ID not found";
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_USER_ID);
             return false;
         }
 
@@ -854,7 +868,7 @@ class UserManager {
         $resolvedUserID = $userID ?? $currentUserID;
         if ($resolvedUserID === null) {
             $this->lastError = "User ID not found";
-            $this->throwException($this->lastError, 7);
+            $this->throwException($this->lastError, self::ERR_USER_ID);
             return $permValueList;
         }
 

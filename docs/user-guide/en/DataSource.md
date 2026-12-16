@@ -77,7 +77,7 @@ $rows = $ds->select(null, ['status' => 'active']);
 
 `$meow` and `$adapter` are deny-write. `schema` and `skipInvalid` are writable via PropertyCtrl.
 
-There is **no** `meowbase-data/config/DataSource/` in v1. Construct adapters yourself and pass them in.
+There is **no** `meow-data/config/DataSource/` in v1. Construct adapters yourself and pass them in.
 
 ## Schema — what each field can control
 

@@ -23,6 +23,16 @@ class DataSource {
     use PropertyCtrl;
     use ErrorCtrl;
 
+    public const ERR_READ_ONLY = 1;
+    public const ERR_MISSING_REQUIRED = 2;
+    public const ERR_INVALID_TYPE = 3;
+    public const ERR_UNKNOWN_WHERE = 4;
+    public const ERR_CALC_FILTER = 5;
+    public const ERR_INVALID_WHERE = 6;
+    public const ERR_UNKNOWN_COLUMN = 7;
+    public const ERR_INVALID_COLUMN = 8;
+    public const ERR_ADAPTER = 9;
+
     private const AND = 'AND';
     private const OR = 'OR';
     private const ORDER = 'ORDER';
@@ -80,16 +90,17 @@ class DataSource {
 
     public function insert(array $row): bool {
         if (!$this->canWrite()) {
-            return $this->fail('DataSource: adapter is read-only', false);
+            return $this->fail('DataSource: adapter is read-only', self::ERR_READ_ONLY, false);
         }
-        $prepared = $this->prepareWrite($row, false);
+        $code = self::ERR_ADAPTER;
+        $prepared = $this->prepareWrite($row, false, $code);
         if (is_string($prepared)) {
-            return $this->fail($prepared, false);
+            return $this->fail($prepared, $code, false);
         }
         $ok = $this->adapter->insert($prepared);
         if ($ok === false) {
             $this->copyAdapterError();
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_ADAPTER);
             return false;
         }
         return true;
@@ -97,19 +108,20 @@ class DataSource {
 
     public function update(array $data, ?array $where = null): int {
         if (!$this->canWrite()) {
-            return $this->fail('DataSource: adapter is read-only', 0);
+            return $this->fail('DataSource: adapter is read-only', self::ERR_READ_ONLY, 0);
         }
-        $prepared = $this->prepareWrite($data, true);
+        $code = self::ERR_ADAPTER;
+        $prepared = $this->prepareWrite($data, true, $code);
         if (is_string($prepared)) {
-            return $this->fail($prepared, 0);
+            return $this->fail($prepared, $code, 0);
         }
-        $whereErr = $this->validateWhereFields($where);
+        $whereErr = $this->validateWhereFields($where, $code);
         if ($whereErr !== null) {
-            return $this->fail($whereErr, 0);
+            return $this->fail($whereErr, $code, 0);
         }
         $sourceWhere = $this->reverseMapWhere($where);
         if ($sourceWhere === false) {
-            return $this->fail($this->lastError !== '' ? $this->lastError : 'DataSource: invalid where', 0);
+            return $this->fail($this->lastError !== '' ? $this->lastError : 'DataSource: invalid where', self::ERR_INVALID_WHERE, 0);
         }
         $n = $this->adapter->update($prepared, $sourceWhere);
         return $this->writeCountOrFail($n);
@@ -117,23 +129,24 @@ class DataSource {
 
     public function delete(?array $where = null): int {
         if (!$this->canWrite()) {
-            return $this->fail('DataSource: adapter is read-only', 0);
+            return $this->fail('DataSource: adapter is read-only', self::ERR_READ_ONLY, 0);
         }
-        $whereErr = $this->validateWhereFields($where);
+        $code = self::ERR_ADAPTER;
+        $whereErr = $this->validateWhereFields($where, $code);
         if ($whereErr !== null) {
-            return $this->fail($whereErr, 0);
+            return $this->fail($whereErr, $code, 0);
         }
         $sourceWhere = $this->reverseMapWhere($where);
         if ($sourceWhere === false) {
-            return $this->fail($this->lastError !== '' ? $this->lastError : 'DataSource: invalid where', 0);
+            return $this->fail($this->lastError !== '' ? $this->lastError : 'DataSource: invalid where', self::ERR_INVALID_WHERE, 0);
         }
         $n = $this->adapter->delete($sourceWhere);
         return $this->writeCountOrFail($n);
     }
 
-    private function fail(string $message, mixed $empty): mixed {
+    private function fail(string $message, int $code, mixed $empty): mixed {
         $this->lastError = $message;
-        $this->throwException($message);
+        $this->throwException($message, $code);
         return $empty;
     }
 
@@ -144,7 +157,7 @@ class DataSource {
     private function writeCountOrFail(int $n): int {
         $adapterError = (string) $this->adapter->lastError;
         if ($n === 0 && $adapterError !== '') {
-            return $this->fail($adapterError, 0);
+            return $this->fail($adapterError, self::ERR_ADAPTER, 0);
         }
         $this->lastError = '';
         return $n;
@@ -275,13 +288,13 @@ class DataSource {
     /**
      * @param array<string, mixed>|null $where
      */
-    private function validateWhereFields(?array $where): ?string {
+    private function validateWhereFields(?array $where, int &$code): ?string {
         if ($where === null || $this->schema === []) {
             return null;
         }
         foreach ($where as $key => $value) {
             if (is_int($key) && is_array($value)) {
-                $err = $this->validateWhereFields($value);
+                $err = $this->validateWhereFields($value, $code);
                 if ($err !== null) {
                     return $err;
                 }
@@ -290,12 +303,12 @@ class DataSource {
             $keyStr = (string) $key;
             if (in_array($keyStr, self::RESERVED_WHERE, true)) {
                 if (($keyStr === self::AND || $keyStr === self::OR || $keyStr === self::HAVING) && is_array($value)) {
-                    $err = $this->validateWhereFields($value);
+                    $err = $this->validateWhereFields($value, $code);
                     if ($err !== null) {
                         return $err;
                     }
                 } elseif ($keyStr === self::ORDER || $keyStr === self::GROUP) {
-                    $err = $this->validateOrderOrGroupFields($value);
+                    $err = $this->validateOrderOrGroupFields($value, $code);
                     if ($err !== null) {
                         return $err;
                     }
@@ -306,7 +319,7 @@ class DataSource {
             if (preg_match('/^(.+)(\[.*\])$/', $keyStr, $m) === 1) {
                 $field = $m[1];
             }
-            $err = $this->validateWhereFieldName($field);
+            $err = $this->validateWhereFieldName($field, $code);
             if ($err !== null) {
                 return $err;
             }
@@ -314,16 +327,16 @@ class DataSource {
         return null;
     }
 
-    private function validateOrderOrGroupFields(mixed $value): ?string {
+    private function validateOrderOrGroupFields(mixed $value, int &$code): ?string {
         if (is_string($value)) {
-            return $this->validateWhereFieldName($value);
+            return $this->validateWhereFieldName($value, $code);
         }
         if (!is_array($value)) {
             return null;
         }
         foreach ($value as $k => $v) {
             $field = (is_int($k) && is_string($v)) ? $v : (string) $k;
-            $err = $this->validateWhereFieldName($field);
+            $err = $this->validateWhereFieldName($field, $code);
             if ($err !== null) {
                 return $err;
             }
@@ -331,11 +344,13 @@ class DataSource {
         return null;
     }
 
-    private function validateWhereFieldName(string $field): ?string {
+    private function validateWhereFieldName(string $field, int &$code): ?string {
         if (!isset($this->schema[$field])) {
+            $code = self::ERR_UNKNOWN_WHERE;
             return 'DataSource: unknown where field: ' . $field;
         }
         if ($this->isCalc($field)) {
+            $code = self::ERR_CALC_FILTER;
             return 'DataSource: cannot filter on calc field: ' . $field;
         }
         return null;
@@ -344,15 +359,17 @@ class DataSource {
     /**
      * @param list<string>|null $columns
      */
-    private function validateColumnFields(?array $columns): ?string {
+    private function validateColumnFields(?array $columns, int &$code): ?string {
         if ($columns === null || $this->schema === []) {
             return null;
         }
         foreach ($columns as $col) {
             if (!is_string($col)) {
+                $code = self::ERR_INVALID_COLUMN;
                 return 'DataSource: invalid column name';
             }
             if (!isset($this->schema[$col])) {
+                $code = self::ERR_UNKNOWN_COLUMN;
                 return 'DataSource: unknown column: ' . $col;
             }
         }
@@ -363,7 +380,7 @@ class DataSource {
      * @param array<string, mixed> $raw
      * @return array<string, mixed>|string
      */
-    private function mapRow(array $raw): array|string {
+    private function mapRow(array $raw, int &$code): array|string {
         if ($this->schema === []) {
             return $raw;
         }
@@ -394,12 +411,14 @@ class DataSource {
             $present = array_key_exists($field, $mapped);
             $value = $present ? $mapped[$field] : null;
             if ($required && (!$present || $value === null || $value === '')) {
+                $code = self::ERR_MISSING_REQUIRED;
                 return 'DataSource: missing required field: ' . $field;
             }
             $type = $spec['type'] ?? null;
             if ($present && is_string($type) && $type !== '') {
                 $err = $this->validateType($mapped[$field], $type);
                 if ($err !== null) {
+                    $code = self::ERR_INVALID_TYPE;
                     return 'DataSource: invalid type for ' . $field . ': ' . $err;
                 }
             }
@@ -502,7 +521,7 @@ class DataSource {
      * @param array<string, mixed> $row
      * @return array<string, mixed>|string
      */
-    private function prepareWrite(array $row, bool $partial): array|string {
+    private function prepareWrite(array $row, bool $partial, int &$code): array|string {
         if ($this->schema !== []) {
             $clean = [];
             foreach ($this->schema as $field => $spec) {
@@ -528,11 +547,13 @@ class DataSource {
                 $value = $row[$field];
             }
             if ($required && (!$present || $value === null || $value === '')) {
+                $code = self::ERR_MISSING_REQUIRED;
                 return 'DataSource: missing required field: ' . $field;
             }
             if ($present && is_string($type) && $type !== '') {
                 $err = $this->validateType($row[$field], $type);
                 if ($err !== null) {
+                    $code = self::ERR_INVALID_TYPE;
                     return 'DataSource: invalid type for ' . $field . ': ' . $err;
                 }
             }
@@ -559,32 +580,33 @@ class DataSource {
      * @return list<array<string, mixed>>|null
      */
     private function pipelineSelect(?array $columns, ?array $where): array|null {
-        $colErr = $this->validateColumnFields($columns);
+        $code = self::ERR_ADAPTER;
+        $colErr = $this->validateColumnFields($columns, $code);
         if ($colErr !== null) {
-            return $this->fail($colErr, null);
+            return $this->fail($colErr, $code, null);
         }
-        $whereErr = $this->validateWhereFields($where);
+        $whereErr = $this->validateWhereFields($where, $code);
         if ($whereErr !== null) {
-            return $this->fail($whereErr, null);
+            return $this->fail($whereErr, $code, null);
         }
         $sourceWhere = $this->reverseMapWhere($where);
         if ($sourceWhere === false) {
-            return $this->fail($this->lastError !== '' ? $this->lastError : 'DataSource: invalid where', null);
+            return $this->fail($this->lastError !== '' ? $this->lastError : 'DataSource: invalid where', self::ERR_INVALID_WHERE, null);
         }
         $sourceColumns = $this->reverseMapColumns($columns);
         if (is_string($sourceColumns)) {
-            return $this->fail($sourceColumns, null);
+            return $this->fail($sourceColumns, self::ERR_UNKNOWN_COLUMN, null);
         }
         if ($this->schema !== []) {
             $sourceColumns = $this->reverseMapColumns(array_keys($this->schema));
             if (is_string($sourceColumns)) {
-                return $this->fail($sourceColumns, null);
+                return $this->fail($sourceColumns, self::ERR_UNKNOWN_COLUMN, null);
             }
         }
         $rawRows = $this->adapter->select($sourceColumns, $sourceWhere);
         $adapterError = (string) $this->adapter->lastError;
         if ($rawRows === [] && $adapterError !== '') {
-            return $this->fail($adapterError, null);
+            return $this->fail($adapterError, self::ERR_ADAPTER, null);
         }
         $this->lastError = '';
         $out = [];
@@ -592,14 +614,14 @@ class DataSource {
             if (!is_array($raw)) {
                 continue;
             }
-            $mapped = $this->mapRow($raw);
+            $mapped = $this->mapRow($raw, $code);
             if (is_string($mapped)) {
                 if ($this->skipInvalid) {
                     $this->lastError = $mapped;
                     $this->meow->log->sysLog(__METHOD__ . ' - ' . $mapped);
                     continue;
                 }
-                return $this->fail($mapped, null);
+                return $this->fail($mapped, $code, null);
             }
             $out[] = $this->project($mapped, $columns);
         }

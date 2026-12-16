@@ -28,7 +28,7 @@ abstract class Middleware implements MiddlewareInterface {
         MeowBase $meow,
         RouteHandlerInterface|MiddlewareInterface|array|null $link = null
     ) {
-        $this->denyWrite = array_merge($this->denyWrite, ['meow', 'link', 'routeInfo']);
+        $this->denyWrite = array_merge($this->denyWrite, ['meow', 'routeInfo']);
         $this->meow = $meow;
         $this->useException = true;
         $this->link = $this->normalizeLink($link);

@@ -185,7 +185,7 @@ $cache->findItem('hot.key')->set(['v' => 1])->save();
 
 ## Config Reference
 
-Dedicated configuration file: `meowbase-data/config/Cache/000-Cache.php`. This merges into `Config::$data['Cache']`.
+Dedicated configuration file: `meow-data/config/Cache/000-Cache.php`. This merges into `Config::$data['Cache']`.
 
 | Key | Type | Default | Description |
 | --- | ---- | ------- | ----------- |

@@ -20,11 +20,21 @@ trait RouteTrait {
     use PropertyCtrl;
     use ErrorCtrl;
 
+    public const ERR_INVALID_LINK = 1;
+
     /** @var list<RouteHandlerInterface|MiddlewareInterface> */
     protected array $link = [];
 
     protected array $routeInfo = [];
 
+    /**
+     * Create a route info array.
+     * @param string $hookPath
+     * @param string $relUrl
+     * @param string $nextRelUrl
+     * @param array<string, string> $params
+     * @return array<string, string>
+     */
     protected function createRouteInfo(string $hookPath, string $relUrl, string $nextRelUrl, array $params): array {
         return [
             'handler' => get_class($this),
@@ -63,7 +73,7 @@ trait RouteTrait {
         foreach ($link as $hop) {
             if (!$hop instanceof RouteHandlerInterface && !$hop instanceof MiddlewareInterface) {
                 $this->lastError = '$link array element is not a RouteHandler or Middleware';
-                $this->throwException($this->lastError);
+                $this->throwException($this->lastError, self::ERR_INVALID_LINK);
                 return [];
             }
             $out[] = $hop;

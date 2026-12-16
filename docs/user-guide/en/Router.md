@@ -287,7 +287,7 @@ Cache lookup and save happen **inside** `Router::route()`. With `cacheEnable`, a
 use Paheon\MeowBase2\Router\Router;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 
-// Config: meowbase-data/config/Router/000-Router.php
+// Config: meow-data/config/Router/000-Router.php
 // 'cacheEnable' => true, 'cacheExpire' => 604800
 
 $router = new Router($meow, [

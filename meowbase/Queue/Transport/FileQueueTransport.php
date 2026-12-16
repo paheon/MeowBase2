@@ -2,7 +2,7 @@
 /**
  * FileQueueTransport.php - Filesystem spool transport
  *
- * Stores envelopes as files under meowbase-data/spool/queue (configurable path).
+ * Stores envelopes as files under meow-data/spool/queue (configurable path).
  * Cross-process and OS-agnostic. Optional apiKey seals data. Pair with
  * bin/queue.php --type=file or ProcessPool workers.
  *
@@ -27,6 +27,17 @@ class FileQueueTransport implements QueueTransportInterface {
     use ErrorCtrl;
     use QueueTransportApiKey;
 
+    public const ERR_EMPTY_ROOT = 1;
+    public const ERR_CREATE_DIR = 2;
+    public const ERR_ACK = 3;
+    public const ERR_INVALID_CHANNEL = 4;
+    public const ERR_ENCODE_JSON = 5;
+    public const ERR_WRITE = 6;
+    public const ERR_FINALIZE = 7;
+    public const ERR_INVALID_ENVELOPE = 8;
+    public const ERR_READ = 9;
+    public const ERR_INVALID_JSON = 10;
+
     protected string $rootPath;
 
     public function __construct(string $rootPath) {
@@ -37,7 +48,7 @@ class FileQueueTransport implements QueueTransportInterface {
         $root = rtrim($rootPath, "/\\");
         if ($root === '') {
             $this->lastError = 'File queue root path cannot be empty';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_EMPTY_ROOT);
         }
 
         $this->rootPath = $root;
@@ -50,7 +61,7 @@ class FileQueueTransport implements QueueTransportInterface {
                 if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
                     $this->exceptionClass = RuntimeException::class;
                     $this->lastError = "Cannot create queue directory: {$dir}";
-                    $this->throwException($this->lastError);
+                    $this->throwException($this->lastError, self::ERR_CREATE_DIR);
                 }
             }
         }
@@ -159,7 +170,7 @@ class FileQueueTransport implements QueueTransportInterface {
         if (is_file($path) && !@unlink($path)) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Cannot ack (delete) queue file: ' . $path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_ACK);
         }
     }
 
@@ -306,7 +317,7 @@ class FileQueueTransport implements QueueTransportInterface {
         if ($channel !== self::CHANNEL_REQUEST && $channel !== self::CHANNEL_RESPONSE) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = "Invalid queue channel: {$channel}";
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_CHANNEL);
         }
 
         return $channel;
@@ -327,19 +338,19 @@ class FileQueueTransport implements QueueTransportInterface {
         if ($json === false) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Cannot encode queue envelope JSON';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_ENCODE_JSON);
         }
         $tmp = $path . '.tmp.' . bin2hex(random_bytes(4));
         if (file_put_contents($tmp, $json, LOCK_EX) === false) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Cannot write queue file: ' . $tmp;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_WRITE);
         }
         if (!@rename($tmp, $path)) {
             @unlink($tmp);
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Cannot finalize queue file: ' . $path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_FINALIZE);
         }
     }
 
@@ -363,7 +374,7 @@ class FileQueueTransport implements QueueTransportInterface {
         if ($envelope === null) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Invalid queue envelope at ' . $path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_ENVELOPE);
         }
         return $envelope;
     }
@@ -393,13 +404,13 @@ class FileQueueTransport implements QueueTransportInterface {
         if ($raw === false) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Cannot read queue file: ' . $path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_READ);
         }
         $data = json_decode($raw, true);
         if (!is_array($data)) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Invalid queue JSON: ' . $path;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_INVALID_JSON);
         }
 
         return $data;

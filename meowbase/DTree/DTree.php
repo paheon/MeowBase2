@@ -24,6 +24,17 @@ class DTree {
 
     use PropertyCtrl;
     use ErrorCtrl;
+
+
+    public const ERR_CHILD_IS_ROOT = 1;
+    public const ERR_DUPLICATE = 2;
+    public const ERR_NOT_FOUND = 3;
+    public const ERR_DEST_EXISTS = 4;
+    public const ERR_INVALID_SERIALIZED = 5;
+    public const ERR_HASH = 6;
+    public const ERR_UNSERIALIZE = 7;
+    public const ERR_CREATE_PATH = 8;
+
     
     protected   ?DTree  $parent;
     protected   mixed   $data;
@@ -70,7 +81,7 @@ class DTree {
         if (isset($this->children[$child->name])) {
             if (!$replace) {
                 $this->lastError = "Child node '{$child->name}' already exists!";
-                $this->throwException($this->lastError, 2);
+                $this->throwException($this->lastError, self::ERR_DUPLICATE);
                 return false;
             }
         }
@@ -92,13 +103,13 @@ class DTree {
         $param['replace'] = $param['replace'] ?? true;
         if ($param['name'] == "" && $this->parent === null) {
             $this->lastError = "Child node is root node!";
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_CHILD_IS_ROOT);
             return null;
         }
         if (isset($this->children[$param['name']])) {
             if (!$param['replace']) {
                 $this->lastError = "Child node '{$param['name']}' already exists!";
-                $this->throwException($this->lastError, 2);
+                $this->throwException($this->lastError, self::ERR_DUPLICATE);
                 return null;
             }
         }
@@ -139,7 +150,7 @@ class DTree {
                         $this->setNode($currNode->children[$name], $param);
                     } else {
                         $this->lastError = "Child node '{$param['name']}' already exists!";
-                        $this->throwException($this->lastError, 2);
+                        $this->throwException($this->lastError, self::ERR_DUPLICATE);
                         return null;
                     }    
                     return $currNode->children[$name];
@@ -160,7 +171,7 @@ class DTree {
             }
         }
         $this->lastError = "Create node by path '$path' failed!";
-        $this->throwException($this->lastError, 8);
+        $this->throwException($this->lastError, self::ERR_CREATE_PATH);
         return null;
     }
 
@@ -201,7 +212,7 @@ class DTree {
             return true;
         } 
         $this->lastError = "Child node '$name' not found!";
-        $this->throwException($this->lastError, 3);
+        $this->throwException($this->lastError, self::ERR_NOT_FOUND);
         return false;
     }
 
@@ -210,12 +221,12 @@ class DTree {
         $this->lastError = "";
         if (!isset($this->children[$srcName])) {
             $this->lastError = "Child node '$srcName'not found!";
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_NOT_FOUND);
             return false;
         }    
         if (isset($this->children[$dstName])) {
             $this->lastError = "Child node '$dstName' already exists!";
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_DUPLICATE);
             return false;
         }
         // Build a new node 
@@ -232,13 +243,13 @@ class DTree {
         $this->lastError = "";
         if (!isset($this->children[$srcName])) {
             $this->lastError = "Child node '$srcName'not found!";
-            $this->throwException($this->lastError, 3);
+            $this->throwException($this->lastError, self::ERR_NOT_FOUND);
             return null;
         }
         if (!$dstName) $dstName = $srcName;
         if (!$replace && $dstNode && $dstNode->getChild($dstName)) {
             $this->lastError = "Child node '$srcName' in destination node is already exists!";
-            $this->throwException($this->lastError, 4);
+            $this->throwException($this->lastError, self::ERR_DEST_EXISTS);
             return null;
         }
         if ($clone && is_object($this->children[$srcName]->data)) {
@@ -290,7 +301,7 @@ class DTree {
         $decoded = json_decode($serializedData, true);
         if (!is_array($decoded) || !isset($decoded['data'], $decoded['hash'])) {
             $this->lastError = "Invalid serialized data!";
-            $this->throwException($this->lastError, 5);
+            $this->throwException($this->lastError, self::ERR_INVALID_SERIALIZED);
             return null;
         }
         $data = $decoded['data'];
@@ -299,7 +310,7 @@ class DTree {
             $calculatedHash = hash_hmac($algo, $data, $key);
             if (!hash_equals($calculatedHash, $hash)) {
                 $this->lastError = "Hash mismatch, data integrity compromised!";
-                $this->throwException($this->lastError, 6);
+                $this->throwException($this->lastError, self::ERR_HASH);
                 return null;
             }    
         }
@@ -309,7 +320,7 @@ class DTree {
             return $newNode;
         }
         $this->lastError = "Failed to unserialize data!";
-        $this->throwException($this->lastError, 7);
+        $this->throwException($this->lastError, self::ERR_UNSERIALIZE);
         return null;
     }
 

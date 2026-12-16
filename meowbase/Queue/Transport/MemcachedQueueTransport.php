@@ -23,6 +23,9 @@ class MemcachedQueueTransport extends AbstractKeyedQueueTransport {
 
     use ErrorCtrl;
 
+    public const ERR_EXTENSION = 1;
+    public const ERR_DSN = 2;
+
     /** @param array<string, mixed> $config */
     public function __construct(array $config) {
         $this->exceptionClass = RuntimeException::class;
@@ -30,14 +33,14 @@ class MemcachedQueueTransport extends AbstractKeyedQueueTransport {
         if (!extension_loaded('memcached')) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'Memcached extension (ext-memcached) is required for memcached queue driver';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_EXTENSION);
         }
 
         $dsn = QueueDsn::buildMemcachedDsn($config);
         if ($dsn === null) {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'Memcached queue driver requires valid servers/dsn in driverList[memcached]';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_DSN);
         }
 
         $connectionOptions = $config['connectionOptions'] ?? [];

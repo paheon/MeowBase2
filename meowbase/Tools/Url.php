@@ -19,6 +19,10 @@ use Paheon\MeowBase2\Trait\ErrorCtrl;
 class Url  {
 
     use ErrorCtrl;
+
+    public const ERR_CURL = 1;
+    public const ERR_HEADER = 2;
+
     
     // Properties //
     protected ?string   $home;              // Home base Url
@@ -214,7 +218,7 @@ class Url  {
         $curl = curl_init($url);
         if ($curl === false) {
             $this->lastError = "Cannot initialize curl!";
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_CURL);
             return false;
         }
         $curlDefOptList = [
@@ -237,7 +241,7 @@ class Url  {
         if ($header === false) {
             $this->lastError = "Cannot get header from url '$url'! Error(".curl_errno($curl)."): ".curl_error($curl);
             curl_close($curl);
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_HEADER);
             return false;
         }
         $result = curl_getinfo($curl);

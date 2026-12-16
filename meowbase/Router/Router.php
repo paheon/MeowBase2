@@ -31,6 +31,12 @@ class Router {
     use PropertyCtrl;
     use ErrorCtrl;
 
+    public const ERR_INVALID_CACHE = 3;
+    public const ERR_INVALID_CONTROLLER = 4;
+    public const ERR_CACHE_SAVE = 5;
+    public const ERR_EXCEPTION_HANDLER = 6;
+    public const ERR_EXCEPTION_CONTROLLER = 7;
+
     const       CACHE_TAG = "MEOW_ROUTER";
 
     protected   MeowBase        $meow;                      // MeowBase Object
@@ -102,12 +108,12 @@ class Router {
                 }
                 $lastError = "Invalid cache data detected!";
                 $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
-                $this->meow->throwException($lastError, 3);
+                $this->meow->throwException($lastError, self::ERR_INVALID_CACHE);
                 return null;
             }
             $lastError = "Invalid cache data detected!";
             $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
-            $this->meow->throwException($lastError, 3);
+            $this->meow->throwException($lastError, self::ERR_INVALID_CACHE);
             return null;
         }
 
@@ -136,7 +142,7 @@ class Router {
         if (!is_string($className) || $className === '' || !is_string($method) || !is_array($routeInfo)) {
             $lastError = "Invalid controller detected!";
             $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
-            $this->meow->throwException($lastError, 4);
+            $this->meow->throwException($lastError, self::ERR_INVALID_CONTROLLER);
             return null;
         }
 
@@ -154,7 +160,7 @@ class Router {
         if (!$this->meow->cache->save()) {
             $lastError = "Failed to save data to cache!";
             $this->meow->log->sysLog(__METHOD__." - ".$lastError, SysLog::WARNING);
-            $this->meow->throwException($lastError, 5);
+            $this->meow->throwException($lastError, self::ERR_CACHE_SAVE);
             return false;
         }
         return true;
@@ -175,7 +181,7 @@ class Router {
             if (!$this->routeException instanceof RouteException) {
                 $this->lastError = "Cannot create the default route exception handler!";
                 $this->meow->log->sysLog(__METHOD__ . ' - ' . $this->lastError, SysLog::WARNING);
-                $this->meow->throwException($this->lastError, 6);
+                $this->meow->throwException($this->lastError, self::ERR_EXCEPTION_HANDLER);
                 return null;
             }
         }
@@ -247,7 +253,7 @@ class Router {
             if ($class === null) {
                 $this->lastError = "Cannot extract controller from exception handler: " . $this->lastError;
                 $this->meow->log->sysLog(__METHOD__ . ' - ' . $this->lastError, SysLog::ERROR);
-                $this->meow->throwException($this->lastError, 7);
+                $this->meow->throwException($this->lastError, self::ERR_EXCEPTION_CONTROLLER);
                 return null;
             }
         }

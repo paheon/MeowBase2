@@ -19,7 +19,7 @@ The Mail component provides a robust, unified interface for both sending emails 
 
 ## Lifecycle
 
-Two paths: **send** (`Mailer`) and **read** (`MailBox`). Config lives under `meowbase-data/config/Mail/000-Mail.php` (`Mailer` / `MailBox` sections).
+Two paths: **send** (`Mailer`) and **read** (`MailBox`). Config lives under `meow-data/config/Mail/000-Mail.php` (`Mailer` / `MailBox` sections).
 
 ```text
 Send (Mailer)                              Read (MailBox)
@@ -173,7 +173,7 @@ use Paheon\MeowBase2\Mail\MailerFactory;
 use Paheon\MeowBase2\Mail\MailBoxFactory;
 
 $config = $container->get(Config::class);
-// Config already merged meowbase-data/config/Mail/000-Mail.php
+// Config already merged meow-data/config/Mail/000-Mail.php
 
 $mailer = MailerFactory::createFromConfig($config);
 $mailbox = MailBoxFactory::createFromConfig($config);
@@ -316,7 +316,7 @@ if ($mailbox->connect()) {
 
 ## Config Reference
 
-The Mail component relies on the `meowbase-data/config/Mail/000-Mail.php` file.
+The Mail component relies on the `meow-data/config/Mail/000-Mail.php` file.
 
 > **WARNING:** Both `MailerFactory` and `MailBoxFactory` read logging configuration from the `Log` top-level configuration key (`getConfigByName('Log')`), **not** `SysLog`. Ensure your logging path is defined under `Log` if you want it automatically picked up by the mail factories.
 

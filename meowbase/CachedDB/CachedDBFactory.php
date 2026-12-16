@@ -27,7 +27,7 @@ class CachedDBFactory {
     public const ENGINE_SQL = 'sql';
     public const ENGINE_CSV = 'csv';
 
-    private const DEFAULT_DATA_PATH = './meowbase-data';
+    private const DEFAULT_DATA_PATH = './meow-data';
 
     public static function createFromConfig(Config $config, Cache $cache, SysLog $log): CachedDBInterface {
         return self::create(self::getSettings($config), $cache, $log);

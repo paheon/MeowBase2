@@ -22,6 +22,8 @@ class CachedDBSourceAdapter implements SourceAdapterInterface {
     use PropertyCtrl;
     use ErrorCtrl;
 
+    public const ERR_DB = 1;
+
     protected CachedDBInterface $db;
     protected string $table;
 
@@ -82,7 +84,7 @@ class CachedDBSourceAdapter implements SourceAdapterInterface {
         $error = $this->db->lastError ?? '';
         if (is_string($error) && $error !== '') {
             $this->lastError = $error;
-            $this->throwException($error);
+            $this->throwException($error, self::ERR_DB);
         }
     }
 }

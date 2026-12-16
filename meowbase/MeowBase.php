@@ -74,7 +74,7 @@ class MeowBase {
 
         // Set config //
         $this->config = $config;
-        $this->config->initialize($localConfig['configName'] ?? null, $localConfig['meowDocRoot'] ?? null, $localConfig['meowDataPath'] ?? null);
+        $this->config->initialize($localConfig['configName'] ?? null, $localConfig['meowDocRoot'] ?? null, $localConfig['meowDataPath'] ?? null, $localConfig['meowAppPath'] ?? null);
         $this->config->loadConfig($localConfig['checkUpdate'] ?? false);
 
         // CLI session //

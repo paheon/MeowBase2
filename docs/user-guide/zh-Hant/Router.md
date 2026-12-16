@@ -287,7 +287,7 @@ $router->register(new ExactRouteHandler($meow, '/', $leaf));
 use Paheon\MeowBase2\Router\Router;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 
-// 設定：meowbase-data/config/Router/000-Router.php
+// 設定：meow-data/config/Router/000-Router.php
 // 'cacheEnable' => true, 'cacheExpire' => 604800
 
 $router = new Router($meow, [

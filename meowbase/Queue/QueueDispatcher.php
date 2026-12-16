@@ -29,6 +29,9 @@ class QueueDispatcher {
     use ErrorCtrl;
     use PropertyCtrl;
 
+
+    public const ERR_TRANSPORT = 1;
+
     protected QueueTransportInterface $transport;
 
     protected int $defaultRetry = 0;
@@ -326,7 +329,7 @@ class QueueDispatcher {
         $this->transport->init();
         if (!$this->transport->detect()) {
             $this->lastError = 'Transport not detected';
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_TRANSPORT);
             return false;
         }
 

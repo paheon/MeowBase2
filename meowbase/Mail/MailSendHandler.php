@@ -30,6 +30,9 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
 
     use ErrorCtrl;
 
+    public const ERR_PAYLOAD = 1;
+    public const ERR_SEND = 2;
+
     public function __construct(protected MeowBase $meow) {
         $this->useException = true;
     }
@@ -48,7 +51,7 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
                 'reason' => $this->lastError,
             ]), SysLog::ERROR);
             $this->exceptionClass = InvalidArgumentException::class;
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_PAYLOAD);
             return null;
         }
 
@@ -83,7 +86,7 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
                 ]
             ), SysLog::ERROR);
             $this->exceptionClass = RuntimeException::class;
-            $this->throwException($this->lastError, 2);
+            $this->throwException($this->lastError, self::ERR_SEND);
             return null;
         }
 

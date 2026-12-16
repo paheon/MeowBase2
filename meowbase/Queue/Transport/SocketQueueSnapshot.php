@@ -25,6 +25,18 @@ class SocketQueueSnapshot {
 
     use ErrorCtrl;
 
+    public const ERR_PERSIST_PATH = 1;
+    public const ERR_READ = 2;
+    public const ERR_INVALID_JSON = 3;
+    public const ERR_ROOT = 4;
+    public const ERR_VERSION = 5;
+    public const ERR_CHANNELS = 6;
+    public const ERR_ENCODE = 7;
+    public const ERR_CREATE_DIR = 8;
+    public const ERR_WRITE_TEMP = 9;
+    public const ERR_RENAME = 10;
+    public const ERR_PERSIST_MODE = 11;
+
     public const MODE_SHUTDOWN = 'shutdown';
     public const MODE_MUTATION = 'mutation';
 
@@ -41,7 +53,7 @@ class SocketQueueSnapshot {
         if ($this->persistPath === '') {
             $this->exceptionClass = InvalidArgumentException::class;
             $this->lastError = 'Socket queue persistPath is required';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_PERSIST_PATH);
         }
         $this->persistMode = self::normalizePersistMode($persistMode);
     }
@@ -85,7 +97,7 @@ class SocketQueueSnapshot {
         if ($json === false) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Cannot read socket queue snapshot: ' . $this->persistPath;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_READ);
         }
 
         try {
@@ -93,27 +105,27 @@ class SocketQueueSnapshot {
         } catch (JsonException $e) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Invalid socket queue snapshot JSON: ' . $e->getMessage();
-            $this->throwException($this->lastError, 0, $e);
+            $this->throwException($this->lastError, self::ERR_INVALID_JSON, $e);
         }
 
         if (!is_array($payload)) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Invalid socket queue snapshot: root must be an object';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_ROOT);
         }
 
         $version = (int)($payload['version'] ?? 0);
         if ($version !== self::VERSION) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Unsupported socket queue snapshot version: ' . $version;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_VERSION);
         }
 
         $channels = $payload['channels'] ?? null;
         if (!is_array($channels)) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Invalid socket queue snapshot: channels must be an object';
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_CHANNELS);
         }
 
         $store->importState(['channels' => $channels], true);
@@ -131,28 +143,28 @@ class SocketQueueSnapshot {
         } catch (JsonException $e) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Cannot encode socket queue snapshot: ' . $e->getMessage();
-            $this->throwException($this->lastError, 0, $e);
+            $this->throwException($this->lastError, self::ERR_ENCODE, $e);
         }
 
         $dir = dirname($this->persistPath);
         if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Cannot create socket queue snapshot directory: ' . $dir;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_CREATE_DIR);
         }
 
         $tmpPath = $this->persistPath . '.tmp';
         if (file_put_contents($tmpPath, $json) === false) {
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Cannot write socket queue snapshot temp file: ' . $tmpPath;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_WRITE_TEMP);
         }
 
         if (!@rename($tmpPath, $this->persistPath)) {
             @unlink($tmpPath);
             $this->exceptionClass = RuntimeException::class;
             $this->lastError = 'Cannot rename socket queue snapshot into place: ' . $this->persistPath;
-            $this->throwException($this->lastError);
+            $this->throwException($this->lastError, self::ERR_RENAME);
         }
     }
 
@@ -165,7 +177,7 @@ class SocketQueueSnapshot {
         $helper = self::newErrorController();
         $helper->exceptionClass = InvalidArgumentException::class;
         $helper->lastError = 'Socket queue persistMode must be shutdown or mutation, got: ' . $mode;
-        $helper->throwException($helper->lastError);
+        $helper->throwException($helper->lastError, self::ERR_PERSIST_MODE);
     }
 
     private static function newErrorController(): self {

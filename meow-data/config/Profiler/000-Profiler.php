@@ -3,7 +3,7 @@
  * 000-Profiler.php - Profiler configuration (merged into Config::$data['Profiler'])
  *
  * ProfilerFactory driver selection: memory (in-process records) or file
- * (append to recordFile / write reportFile under meowbase-data/cache/profiler).
+ * (append to recordFile / write reportFile under meow-data/cache/profiler).
  * enable turns recording on or off. File driver is for long or memory-heavy runs
  * where an in-memory log would grow too large.
  *

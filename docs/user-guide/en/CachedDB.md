@@ -50,7 +50,7 @@ CachedDBSQL  or  CachedDBCSV   (+ Cache + SysLog)
 | Write | `CachedDB*` | Mutate storage; with `$autoClear=true` clear that table’s tagged entries |
 | Manual clear | App | `delTableCache($table)`, `delTagCache($tag)`, `delQueryCache()` |
 
-Toggle with `$db->enableCache = false` for cold measurements (see `demo.php` CachedDB section). Config lives under `meowbase-data/config/CachedDB/`.
+Toggle with `$db->enableCache = false` for cold measurements (see `demo.php` CachedDB section). Config lives under `meow-data/config/CachedDB/`.
 
 ## Usage
 
@@ -229,7 +229,7 @@ $db = $container->get(CachedDBInterface::class);
 
 ## Config Reference
 
-Dedicated configuration file: `meowbase-data/config/CachedDB/000-CachedDB.php`. This merges into `Config::$data['CachedDB']`. (If not found, it falls back to `Config::$data['db']`).
+Dedicated configuration file: `meow-data/config/CachedDB/000-CachedDB.php`. This merges into `Config::$data['CachedDB']`. (If not found, it falls back to `Config::$data['db']`).
 
 > **WARNING — Two configuration shapes**
 >

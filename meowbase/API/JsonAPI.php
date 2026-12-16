@@ -24,6 +24,9 @@ class JsonAPI {
     use ErrorCtrl;
     use PropertyCtrl;
 
+
+    public const ERR_CURL = 1;
+
     // Method List //
     const METHOD_GET = "GET";
     const METHOD_POST = "POST";
@@ -78,7 +81,7 @@ class JsonAPI {
     protected   int       $maxRetry;
     protected   string    $encoding;
     protected   bool      $followLocation;
-    protected   string    $httpVersion;
+    protected   int       $httpVersion;
     protected   bool      $sslVerifyPeer;
     protected   bool      $sslVerifyHost;
 
@@ -95,7 +98,8 @@ class JsonAPI {
         $this->maxRetry = intval($config['maxRetry'] ?? 10);
         $this->encoding = $config['encoding'] ?? '';
         $this->followLocation = boolval($config['followLocation'] ?? true);
-        $this->httpVersion = $config['httpVersion'] ?? CURL_HTTP_VERSION_1_1;
+        $defaultHttpVersion = defined('\\CURL_HTTP_VERSION_1_1') ? \CURL_HTTP_VERSION_1_1 : 2;
+        $this->httpVersion = (int) ($config['httpVersion'] ?? $defaultHttpVersion);
         $this->sslVerifyPeer = boolval($config['sslVerifyPeer'] ?? false);
         $this->sslVerifyHost = boolval($config['sslVerifyHost'] ?? false);
         $this->apiKeyHeader = $config['apiKeyHeader'] ?? self::DEFAULT_API_KEY_HEADER;
@@ -252,7 +256,7 @@ class JsonAPI {
         if ($curlError) {
             $this->lastError = "Curl Error: $curlMsg($curlError)";
             $this->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::ERROR);
-            $this->throwException($this->lastError, 1);
+            $this->throwException($this->lastError, self::ERR_CURL);
             return null;
         } 
 
