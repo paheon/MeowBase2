@@ -198,17 +198,12 @@ final class RouterTest extends TestCase {
         $got = $router->route();
         $this->assertRouteRecipe($got, ExceptionController::class, 'rateLimit');
         self::assertSame(RouteException::ROUTE_EXP_RATE_LIMIT, $router->expCode);
-        self::assertSame(6, RouteException::ROUTE_EXP_RATE_LIMIT);
+        self::assertSame(5, RouteException::ROUTE_EXP_RATE_LIMIT);
 
         $direct = (new RouteException($meow))->rateLimit([['hookPath' => '/limited']]);
         self::assertSame('rateLimit', $direct['method'] ?? null);
 
-        ob_start();
-        ob_start();
         $response = (new ExceptionController($meow))->rateLimit();
-        if (ob_get_level() > 0) {
-            ob_end_clean();
-        }
         self::assertSame(429, $response->statusCode);
         self::assertSame('Too Many Requests', $response->statusCodeMessage);
     }

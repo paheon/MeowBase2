@@ -4,7 +4,8 @@
  *
  * Maps routing failures (no match, handler exception) to a success-shaped array
  * {controller, method, routeInfo} so MeowBase::webRun() can instantiate
- * ExceptionController and call notFound / redirect / prohibited / error / unknown / rateLimit.
+ * ExceptionController and call notFound / redirect / prohibited / error / unknown / rateLimit /
+ * unauthorized / methodNotAllowed / payloadTooLarge / unsupportedMedia / preflight.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -35,6 +36,11 @@ class RouteException implements RouteExceptionInterface {
         self::ROUTE_EXP_ERROR       => "error",
         self::ROUTE_EXP_UNKNOWN     => "unknown",
         self::ROUTE_EXP_RATE_LIMIT  => "rateLimit",
+        self::ROUTE_EXP_UNAUTHORIZED => "unauthorized",
+        self::ROUTE_EXP_METHOD_NOT_ALLOWED => "methodNotAllowed",
+        self::ROUTE_EXP_PAYLOAD_TOO_LARGE => "payloadTooLarge",
+        self::ROUTE_EXP_UNSUPPORTED_MEDIA => "unsupportedMedia",
+        self::ROUTE_EXP_PREFLIGHT => "preflight",
     ];
 
     public function __construct(MeowBase $meow, string $controllerClass = ExceptionController::class, array $exceptionList = []) {

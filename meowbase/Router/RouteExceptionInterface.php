@@ -20,6 +20,11 @@ interface RouteExceptionInterface {
     public      const   ROUTE_EXP_PROHITBITED     = 4;
     public      const   ROUTE_EXP_RATE_LIMIT      = 5;
     public      const   ROUTE_EXP_ERROR           = 6;
+    public      const   ROUTE_EXP_UNAUTHORIZED    = 7;
+    public      const   ROUTE_EXP_METHOD_NOT_ALLOWED = 8;
+    public      const   ROUTE_EXP_PAYLOAD_TOO_LARGE = 9;
+    public      const   ROUTE_EXP_UNSUPPORTED_MEDIA = 10;
+    public      const   ROUTE_EXP_PREFLIGHT       = 11;
 
     /**
      * @return array{controller: class-string, method: string, routeInfo: array}|null

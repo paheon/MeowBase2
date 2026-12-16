@@ -156,7 +156,7 @@ class Controller implements ControllerInterface {
         return $response;
     }
 
-    private function assignContent(Response $response, mixed $content): void {
+    protected function assignContent(Response $response, mixed $content): void {
         $property = new ReflectionProperty(Response::class, 'content');
         $property->setValue($response, $content);
     }
