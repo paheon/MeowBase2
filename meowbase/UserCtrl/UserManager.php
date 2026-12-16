@@ -13,6 +13,7 @@
  */
 namespace Paheon\MeowBase2\UserCtrl;
 
+use InvalidArgumentException;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\SysLog\SysLog;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
@@ -37,6 +38,7 @@ class UserManager {
     public const ERR_USER_OBJECT = 10;
     public const ERR_USER_GROUP = 11;
     public const ERR_USER_PERM = 12;
+    public const ERR_API_KEY = 13;
 
     // Password types
     const PASSWORD_PLAIN = "plain";
@@ -51,6 +53,7 @@ class UserManager {
     protected ?UserGroup  $userGroupObj = null;
     protected ?UserPerm   $userPermObj = null;
     protected ?Password   $passwordObj = null;
+    protected ?UserApiKey $apiKeys = null;
 
     // Logined user data //
     protected ?array $user = null;
@@ -70,12 +73,12 @@ class UserManager {
     protected string $currSessionID = "";
     protected string $sessionVarName = "";
 
-    public function __construct(MeowBase $meow, User $userObj, ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null, array $localConfig = [], string $configName = 'system') {
+    public function __construct(MeowBase $meow, User $userObj, ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null, array $localConfig = [], string $configName = 'system', ?UserApiKey $apiKey = null) {
 
         $this->denyWrite = array_merge($this->denyWrite, [
             'config', 'userConfig', 'sessionID', 'currSessionID', 'sessionVarName',
             'user', 'userGroup', 'userGroupLink', 'userPerm', 'userPermGroup',
-            'userObj', 'userGroupObj', 'userPermObj', 'passwordObj', 'meow', 'configName',
+            'userObj', 'userGroupObj', 'userPermObj', 'passwordObj', 'apiKeys', 'meow', 'configName',
         ]);
         $this->varMap['sessionID'] = 'currSessionID';
 
@@ -108,6 +111,8 @@ class UserManager {
         if ($userPermObj) {
             $this->userPermObj = $userPermObj;
         }
+
+        $this->apiKeys = $apiKey;
 
         // Set session//
         $this->sessionVarName = $this->userConfig['sessionVarName'] ?? "meow_user";
@@ -947,6 +952,38 @@ class UserManager {
         
         // Note: Permissions are loaded on-demand when needed
         // They will be cached in $this->userPerm and $this->userPermGroup
+    }
+
+    public function issueApiKey(int $userID, string $name = ''): string {
+        $keys = $this->requireApiKeys();
+        $options = $this->apiKeyOptions();
+        return $keys->issue($userID, $name, $options['ttl'], $options['prefixLength']);
+    }
+
+    public function revokeApiKey(string $token): bool {
+        return $this->requireApiKeys()->revoke($token);
+    }
+
+    protected function requireApiKeys(): UserApiKey {
+        if ($this->apiKeys === null) {
+            throw new InvalidArgumentException('API key store is not configured', self::ERR_API_KEY);
+        }
+        return $this->apiKeys;
+    }
+
+    /**
+     * @return array{ttl: int, prefixLength: int}
+     */
+    protected function apiKeyOptions(): array {
+        $auth = $this->userConfig['auth'] ?? null;
+        $apiKey = is_array($auth) ? ($auth['apiKey'] ?? null) : null;
+        if (!is_array($apiKey)) {
+            $apiKey = [];
+        }
+        return [
+            'ttl' => (int) ($apiKey['ttl'] ?? 0),
+            'prefixLength' => (int) ($apiKey['prefixLength'] ?? 8),
+        ];
     }
 
 }

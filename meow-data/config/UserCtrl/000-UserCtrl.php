@@ -3,7 +3,7 @@
  * 000-UserCtrl.php - UserCtrl configuration (merged into Config::$data['UserCtrl'])
  *
  * Per-profile settings under a named key (default `system`): session, password,
- * and DataSource schema for user / group / link / permission resources.
+ * and DataSource schema for user / group / link / permission / API key resources.
  * Closures cannot live here (config is serialized); date transforms are applied
  * by UserCtrlTrait when User / UserGroup / UserPerm bind a DataSource.
  *
@@ -71,6 +71,26 @@ return [
                 'permission' => ['type' => 'string'],
                 'value'      => ['type' => 'int'],
             ],
+        ],
+        'userApiKey' => [
+            'table' => 'user_api_key',
+            'schema' => [
+                'keyID'   => ['source' => 'key_id', 'type' => 'int', 'readonly' => true],
+                'userID'  => ['source' => 'user_id', 'type' => 'int'],
+                'name'    => ['type' => 'string'],
+                'prefix'  => ['type' => 'string'],
+                'keyHash' => ['source' => 'key_hash', 'type' => 'string'],
+                'expires' => ['type' => 'int'],
+                'revoked' => ['type' => 'int'],
+                'created' => ['type' => 'int'],
+            ],
+        ],
+        'auth' => [
+            'methods' => ['session'],
+            'require' => false,
+            'publicPaths' => [],
+            'jwt' => ['secret' => '', 'ttl' => 900, 'issuer' => 'meowbase'],
+            'apiKey' => ['ttl' => 0, 'prefixLength' => 8],
         ],
     ],
 ];
