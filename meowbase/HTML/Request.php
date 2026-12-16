@@ -92,6 +92,34 @@ class Request {
         }
     }
 
+    /** @param list<string> $trusted */
+    public function applyTrustedProxies(array $trusted): void {
+        $remote = trim((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+        $this->info['Remote-Ip'] = $remote !== '' ? $remote : '0.0.0.0';
+        if ($remote === '' || !in_array($remote, $trusted, true)) {
+            return;
+        }
+        $candidates = [
+            (string) ($this->info['cf-connecting-ip'] ?? ''),
+            (string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''),
+            (string) ($this->info['x-forwarded-for'] ?? ''),
+            (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''),
+            (string) ($_SERVER['HTTP_CLIENT_IP'] ?? ''),
+            (string) ($this->info['x-real-ip'] ?? ''),
+        ];
+        foreach ($candidates as $candidate) {
+            $candidate = trim($candidate);
+            if ($candidate === '') {
+                continue;
+            }
+            $first = trim(explode(',', $candidate)[0]);
+            if ($first !== '') {
+                $this->info['Remote-Ip'] = $first;
+                return;
+            }
+        }
+    }
+
     public function getPath(bool $withQuery = false):string {
         $url = $this->getURL($withQuery);
         $path = parse_url($url, PHP_URL_PATH);

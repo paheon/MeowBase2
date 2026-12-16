@@ -111,6 +111,12 @@ class RateLimitMiddleware extends RouteMiddleware {
         $count = $this->store->hit($this->clientKey($relUrl), $this->window);
         $this->routeInfo = $this->createRouteInfo('', $relUrl, $relUrl, []);
         if ($count > $this->limit) {
+            $response = $this->meow->response ?? null;
+            if ($response !== null) {
+                $header = $response->header;
+                $header['Retry-After'] = (string) $this->window;
+                $response->header = $header;
+            }
             return RouteExceptionInterface::ROUTE_EXP_RATE_LIMIT;
         }
         return $this->walkLink($relUrl);
@@ -120,10 +126,13 @@ class RateLimitMiddleware extends RouteMiddleware {
         if ($this->keyResolver !== null) {
             return (string) ($this->keyResolver)($this->meow, $relUrl);
         }
-        $ip = '0.0.0.0';
         $request = $this->meow->request ?? null;
+        $ip = '';
         if ($request !== null) {
-            $ip = ((string) $request->info['Remote-Ip']) ?? $ip;
+            $ip = trim((string) ($request->info['Remote-Ip'] ?? ''));
+        }
+        if ($ip === '') {
+            $ip = '0.0.0.0';
         }
         return $this->name . '|' . $ip;
     }

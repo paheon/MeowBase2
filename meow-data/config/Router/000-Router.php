@@ -7,8 +7,9 @@
  * instead of walking the hop chain. Route definitions themselves are registered in
  * application code, not in this file.
  *
- * ratelimit supplies defaults for RateLimitMiddleware when limit, window, or
- * the store are omitted. filePath is the FileRateLimitStore directory.
+ * trustedProxies lists exact peer addresses allowed to supply a forwarded client IP.
+ * An empty list keeps REMOTE_ADDR. ratelimit supplies defaults for RateLimitMiddleware
+ * when limit, window, or the store are omitted. filePath is the FileRateLimitStore directory.
  * apcuPrefix and apcuLockTtl are used by MemoryRateLimitStore (APCu).
  *
  * @author Vincent Leung <meow@paheon.com>
@@ -20,6 +21,7 @@ return [
     "Router" => [
         "cacheEnable" => true,
         "cacheExpire" => 3600,
+        "trustedProxies" => [],
     ],
     "ratelimit" => [
         "store" => "FileRateLimitStore",
