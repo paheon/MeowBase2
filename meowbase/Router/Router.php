@@ -2,11 +2,12 @@
 /**
  * Router.php - First-match HTTP router to a Controller recipe
  *
- * Walks registered RouteHandler / Middleware hops until one returns a success
- * array (early exit). Returns {controller (class-string), action, routeInfo}.
- * MeowBase::webRun() instantiates the Controller. On miss or invalid result,
- * RouteException::handle() supplies a fallback recipe. Optional route cache
- * (Config Router.cacheEnable) is checked inside route().
+ * Security hops run first. A non-SKIP result skips the route cache and handlers.
+ * Otherwise the route cache is checked, then registered RouteHandler / Middleware
+ * hops until one returns a success array (early exit). A path match with the
+ * wrong method is METHOD_NOT_ALLOWED. Returns {controller (class-string), action,
+ * routeInfo}. MeowBase::webRun() instantiates the Controller. On miss or invalid
+ * result, RouteException::handle() supplies a fallback recipe.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -52,6 +53,9 @@ class Router {
     protected   int             $cacheExpire;               // Cache Expire Time (in seconds)
     protected   int             $expCode = RouteException::ROUTE_EXP_SKIP; // Exception Code
 
+    /** @var list<MiddlewareInterface> */
+    protected array $securityChain = [];
+
     // Constructor //
     public function __construct(MeowBase $meow, array $config = []) {
         $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'routeHandlerSerial', 'routeHandlerList', 'routeException', 'routeInfo', 'controller','action', 'expCode' ]);
@@ -65,6 +69,30 @@ class Router {
         // Add handler to list //
         $this->routeHandlerList[$this->routeHandlerSerial] = $handler;
         return $this->routeHandlerSerial++;
+    }
+
+    public function registerSecurity(MiddlewareInterface $middleware): void {
+        $this->securityChain[] = $middleware;
+    }
+
+    public function cacheKey(): string {
+        $method = strtoupper((string) ($this->meow->request->info['Method'] ?? 'GET'));
+        $path = $this->normalizeRequestPath();
+        return $method . ' ' . $path;
+    }
+
+    private function normalizeRequestPath(): string {
+        $path = $this->meow->request->getPath();
+        if ($path === '') {
+            return '/';
+        }
+        while (str_contains($path, '//')) {
+            $path = str_replace('//', '/', $path);
+        }
+        if ($path !== '/') {
+            $path = rtrim($path, '/');
+        }
+        return $path === '' ? '/' : $path;
     }
 
     // Clear router cache //
@@ -91,7 +119,7 @@ class Router {
             $this->meow->cache = $this->meow->container->get(Cache::class);
         }
 
-        $cacheKey = $this->meow->request->getURL();
+        $cacheKey = $this->cacheKey();
         if ($this->meow->cache->isHit($cacheKey)) {
             $this->meow->log->sysLog(__METHOD__." - Router cache hit!", SysLog::DEBUG);
             $cacheData = $this->meow->cache->get();
@@ -198,27 +226,23 @@ class Router {
         $this->action = '';
         $this->expCode = RouteExceptionInterface::ROUTE_EXP_SKIP;
 
-        // Load controller from cache //
-        $result = $this->loadControllerFromCache();
-        if ($result) {
+        $trusted = $this->meow->config->data['Router']['trustedProxies'] ?? [];
+        if (!is_array($trusted)) {
+            $trusted = [];
+        }
+        $this->meow->request->applyTrustedProxies(array_values(array_map('strval', $trusted)));
 
-            // Handle cache hit //
-            if ($this->meow->triggerEvent("onRouteCacheHit", $this->meow, [ "router" => $this ])) {
-                $this->meow->profiler->record("onRouteCacheHit completed", "Router");
-            }
-
+        $security = $this->runSecurityChain();
+        if ($security !== RouteExceptionInterface::ROUTE_EXP_SKIP) {
+            $result = $security;
         } else {
-
-            // Call route handler //
-            foreach ($this->routeHandlerList as $handler) {
-                $result = $handler->handle();
-                if (is_int($result) && $result === RouteExceptionInterface::ROUTE_EXP_SKIP) {
-                    continue;
+            $result = $this->loadControllerFromCache();
+            if ($result) {
+                if ($this->meow->triggerEvent("onRouteCacheHit", $this->meow, [ "router" => $this ])) {
+                    $this->meow->profiler->record("onRouteCacheHit completed", "Router");
                 }
-                if (is_array($result)) {
-                    $this->saveControllerToCache($result);
-                }
-                break;
+            } else {
+                $result = $this->walkHandlers();
             }
         }
         $this->meow->profiler->record("Routing completed", "Router");
@@ -268,6 +292,41 @@ class Router {
             $this->meow->profiler->record("onRouteResultReady event completed", "Router");
         }
         return $routeResult;
+    }
+
+    private function runSecurityChain(): int {
+        foreach ($this->securityChain as $middleware) {
+            $result = $middleware->handle();
+            if (is_int($result) && $result !== RouteExceptionInterface::ROUTE_EXP_SKIP) {
+                return $result;
+            }
+        }
+        return RouteExceptionInterface::ROUTE_EXP_SKIP;
+    }
+
+    /**
+     * @return int|array<string, mixed>|null
+     */
+    private function walkHandlers(): int|array|null {
+        $pathMatched = false;
+        $result = null;
+        foreach ($this->routeHandlerList as $handler) {
+            $result = $handler->handle();
+            if ($handler instanceof RouteHandler && $handler->pathMatched) {
+                $pathMatched = true;
+            }
+            if (is_int($result) && $result === RouteExceptionInterface::ROUTE_EXP_SKIP) {
+                continue;
+            }
+            if (is_array($result)) {
+                $this->saveControllerToCache($result);
+            }
+            return $result;
+        }
+        if (($result === null || $result === RouteExceptionInterface::ROUTE_EXP_SKIP) && $pathMatched) {
+            return RouteExceptionInterface::ROUTE_EXP_METHOD_NOT_ALLOWED;
+        }
+        return $result;
     }
 
     /**

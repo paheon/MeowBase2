@@ -30,6 +30,7 @@ abstract class RouteHandler implements RouteHandlerInterface {
     /** @var string|list<string> '*' or uppercase method names */
     protected string|array $methods;
     protected array $routeInfo = [];
+    public bool $pathMatched = false;
 
     public function __construct(
         MeowBase $meow,
@@ -55,8 +56,16 @@ abstract class RouteHandler implements RouteHandlerInterface {
     abstract public function match(string $path): ?array;
 
     public function handle(string $relUrl = ''): int|array {
-        // Skip if the method is not allowed.
+        $this->pathMatched = false;
+        // Skip if the method is not allowed. Remember a path match for 405.
         if (!$this->methodAllowed()) {
+            $path = $relUrl === ''
+                ? $this->normalizePath($this->meow->request->getPath())
+                : $this->normalizePath($relUrl);
+            $params = $this->match($path);
+            if ($params !== null) {
+                $this->pathMatched = true;
+            }
             return RouteExceptionInterface::ROUTE_EXP_SKIP;
         }
 
