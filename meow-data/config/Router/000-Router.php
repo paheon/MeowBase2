@@ -21,8 +21,8 @@ return [
     "Router" => [
         "cacheEnable" => true,
         "cacheExpire" => 3600,
-        "trustedProxies" => [],
     ],
+    "trustedProxies" => [],
     "ratelimit" => [
         "store" => "FileRateLimitStore",
         "filePath" => MEOWBASE_DATA_PATH . "/tmp/rate-limit",
