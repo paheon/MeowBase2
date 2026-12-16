@@ -25,6 +25,7 @@ use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\EventList;
 use Paheon\MeowBase2\SysLog\SysLog;
 use Paheon\MeowBase2\Router\Router;
+use Paheon\MeowBase2\Router\SecurityHeaders;
 use Paheon\MeowBase2\Controller\Controller;
 use Paheon\MeowBase2\HTML\Request;
 use Paheon\MeowBase2\HTML\Response;
@@ -192,6 +193,12 @@ class MeowBase {
             $this->profiler->record("onBeforeResponse event completed", "MeowRun");
         }
         if ($this->response) {
+            SecurityHeaders::apply(
+                $this->response,
+                is_array($this->config->data['Router']['securityHeaders'] ?? null)
+                    ? $this->config->data['Router']['securityHeaders']
+                    : []
+            );
             $this->response->send();
             $this->profiler->record("Response sent", "MeowRun");
         }

@@ -11,6 +11,7 @@
  * An empty list keeps REMOTE_ADDR. ratelimit supplies defaults for RateLimitMiddleware
  * when limit, window, or the store are omitted. filePath is the FileRateLimitStore directory.
  * apcuPrefix and apcuLockTtl are used by MemoryRateLimitStore (APCu).
+ * apiPrefix, cors, body, and securityHeaders are request-guard defaults.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -30,5 +31,19 @@ return [
         "window" => 3,
         "apcuPrefix" => "meowbase2:ratelimit:",
         "apcuLockTtl" => 3,
+    ],
+    'apiPrefix' => '/api',
+    'cors' => [
+        'origins' => [],
+        'methods' => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        'headers' => ['Authorization', 'Content-Type', 'X-Api-Key'],
+    ],
+    'body' => ['maxBytes' => 1048576, 'requireJson' => false],
+    'securityHeaders' => [
+        'enable' => true,
+        'xContentTypeOptions' => 'nosniff',
+        'xFrameOptions' => 'DENY',
+        'referrerPolicy' => 'no-referrer',
+        'hsts' => false,
     ],
 ];
