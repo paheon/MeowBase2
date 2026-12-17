@@ -3,7 +3,7 @@
  * 000-UserCtrl.php - UserCtrl configuration (merged into Config::$data['UserCtrl'])
  *
  * Per-profile settings under a named key (default `system`): session, password,
- * and DataSource schema for user / group / link / permission / API key resources.
+ * and DataSource schema for user / group / link / permission / API key / JWT revoke resources.
  * Closures cannot live here (config is serialized); date transforms are applied
  * by UserCtrlTrait when User / UserGroup / UserPerm bind a DataSource.
  *
@@ -83,6 +83,14 @@ return [
                 'expires' => ['type' => 'int'],
                 'revoked' => ['type' => 'int'],
                 'created' => ['type' => 'int'],
+            ],
+        ],
+        'userJwtRevoke' => [
+            'table' => 'user_jwt_revoke',
+            'schema' => [
+                'jti'     => ['type' => 'string'],
+                'userID'  => ['source' => 'user_id', 'type' => 'int'],
+                'expires' => ['type' => 'int'],
             ],
         ],
         'auth' => [

@@ -15,7 +15,8 @@
         "webklex/php-imap": "^6.2.0",
         "symfony/messenger": "^7.4.14",
         "phpunit/phpunit": "^11.5.55",
-        "latte/latte": "~3.1.0"
+        "latte/latte": "~3.1.0",
+        "firebase/php-jwt": "^6.10"
     },
     "autoload": {
         "psr-4": {
