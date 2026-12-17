@@ -70,6 +70,7 @@ class UserManager {
     protected array  $userConfig = [];
     protected string $configName = "";
     protected bool   $singleLogin = true;
+    protected bool   $credentialAuthenticated = false;
     protected bool   $forceLogin = false;
     protected bool   $encrypted = true;    
     protected int    $lifeTime = self::LOGIN_LIFE_TIME;
@@ -83,6 +84,7 @@ class UserManager {
             'config', 'userConfig', 'sessionID', 'currSessionID', 'sessionVarName',
             'user', 'userGroup', 'userGroupLink', 'userPerm', 'userPermGroup',
             'userObj', 'userGroupObj', 'userPermObj', 'passwordObj', 'apiKeys', 'jwt', 'meow', 'configName',
+            'credentialAuthenticated',
         ]);
         $this->varMap['sessionID'] = 'currSessionID';
 
@@ -357,7 +359,7 @@ class UserManager {
         if ($userID !== null) {
             return $userID;
         }
-        if (is_array($this->user) && array_key_exists('userID', $this->user)) {
+        if ($this->credentialAuthenticated && is_array($this->user) && array_key_exists('userID', $this->user)) {
             return (int) $this->user['userID'];
         }
         if (!$this->isLoggedIn()) {
@@ -1014,6 +1016,7 @@ class UserManager {
      * Returns ROUTE_EXP_SKIP or ROUTE_EXP_UNAUTHORIZED. Does not touch login status.
      */
     public function authenticate(Request $request, ?array $methods = null, ?bool $require = null): int {
+        $this->credentialAuthenticated = false;
         $configured = $this->userConfig['auth']['methods'] ?? ['session'];
         if (!is_array($configured)) {
             $configured = ['session'];
@@ -1042,6 +1045,9 @@ class UserManager {
         }
         $this->user = $userRec;
         $this->loadCurrentUserData($userID);
+        if ($presented === 'apiKey' || $presented === 'jwt') {
+            $this->credentialAuthenticated = true;
+        }
         return RouteException::ROUTE_EXP_SKIP;
     }
 
@@ -1083,7 +1089,19 @@ class UserManager {
             if (!array_key_exists('userID', $session) || $session['userID'] === null || $session['userID'] === '') {
                 return null;
             }
-            return (int) $session['userID'];
+            $loginLifeTime = $session['loginLifeTime'] ?? null;
+            if ($loginLifeTime && $loginLifeTime < time()) {
+                return null;
+            }
+            $userID = (int) $session['userID'];
+            if (!$this->singleLogin) {
+                return $userID;
+            }
+            $userRec = $this->getUserByID($userID, true, false);
+            if (!is_array($userRec) || !isset($userRec['sessionID']) || $userRec['sessionID'] !== $this->currSessionID) {
+                return null;
+            }
+            return $userID;
         }
         return null;
     }
@@ -1092,16 +1110,31 @@ class UserManager {
      * @param list<mixed> $public
      */
     private function isPublicPath(string $path, array $public): bool {
+        $path = $this->normalizeRequestPath($path);
         foreach ($public as $entry) {
             $entry = (string) $entry;
             if ($path === $entry) {
                 return true;
             }
+            // Keep a trailing slash so the entry stays a prefix.
             if (str_ends_with($entry, '/') && str_starts_with($path, $entry)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private function normalizeRequestPath(string $path): string {
+        if ($path === '') {
+            return '/';
+        }
+        while (str_contains($path, '//')) {
+            $path = str_replace('//', '/', $path);
+        }
+        if ($path !== '/') {
+            $path = rtrim($path, '/');
+        }
+        return $path === '' ? '/' : $path;
     }
 
     private function credentialHeader(Request $request, string $infoKey, string $serverKey): string {

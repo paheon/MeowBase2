@@ -48,8 +48,9 @@ class UserJwt {
         string $issuer = 'meowbase',
         ?callable $now = null
     ) {
-        if ($secret === '') {
-            throw new InvalidArgumentException('JWT secret is empty', UserManager::ERR_JWT);
+        if ($secret === '' || strlen($secret) < 32) {
+            $message = $secret === '' ? 'JWT secret is empty' : 'JWT secret is shorter than 32 bytes';
+            throw new InvalidArgumentException($message, UserManager::ERR_JWT);
         }
 
         $this->denyWrite = array_merge($this->denyWrite, [

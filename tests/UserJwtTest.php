@@ -28,11 +28,11 @@ final class UserJwtTest extends TestCase {
     private array $built = [];
 
     public function testRoundTripAndRejects(): void {
-        $jwt = $this->jwt('test-secret', 900, fn (): int => 1_700_000_000);
+        $jwt = $this->jwt('test-secret-0123456789abcdef0123456789abcdef', 900, fn (): int => 1_700_000_000);
         $token = $jwt->issue(9);
         self::assertSame(9, $jwt->verify($token));
-        self::assertNull($this->jwt('other-secret', 900, fn (): int => 1_700_000_000)->verify($token));
-        $expired = $this->jwt('test-secret', 900, fn (): int => 1_700_000_000);
+        self::assertNull($this->jwt('other-secret-0123456789abcdef0123456789abcdef', 900, fn (): int => 1_700_000_000)->verify($token));
+        $expired = $this->jwt('test-secret-0123456789abcdef0123456789abcdef', 900, fn (): int => 1_700_000_000);
         $old = $expired->issue(9);
         $later = $this->jwtWithSameStore($expired, fn (): int => 1_700_000_000 + 901);
         self::assertNull($later->verify($old));
@@ -45,6 +45,15 @@ final class UserJwtTest extends TestCase {
         try {
             $this->jwt('', 900, fn (): int => 1_700_000_000);
             self::fail('empty secret should throw');
+        } catch (InvalidArgumentException $e) {
+            self::assertSame(UserManager::ERR_JWT, $e->getCode());
+        }
+    }
+
+    public function testShortSecretThrows(): void {
+        try {
+            $this->jwt(str_repeat('a', 31), 900, fn (): int => 1_700_000_000);
+            self::fail('31-byte secret should throw');
         } catch (InvalidArgumentException $e) {
             self::assertSame(UserManager::ERR_JWT, $e->getCode());
         }

@@ -134,11 +134,52 @@ final class AuthenticateTest extends TestCase {
         self::assertSame(RouteException::ROUTE_EXP_SKIP, $manager->authenticate($this->request('/login')));
     }
 
+    public function testPublicLoginTrailingSlashSkipsWhenRequired(): void {
+        $manager = $this->manager([
+            'require' => true,
+            'publicPaths' => ['/login'],
+        ])['manager'];
+        unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['HTTP_X_API_KEY']);
+
+        self::assertSame(RouteException::ROUTE_EXP_SKIP, $manager->authenticate($this->request('/login/')));
+    }
+
+    public function testExpiredLoginLifeTimeIsUnauthorized(): void {
+        $stack = $this->manager();
+        $manager = $stack['manager'];
+        $this->createUser($stack['user']);
+        self::assertTrue($manager->login('ada', 'secret'));
+        $_SESSION['userctrl_auth_session']['loginLifeTime'] = time() - 5;
+        unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['HTTP_X_API_KEY']);
+
+        self::assertSame(
+            RouteException::ROUTE_EXP_UNAUTHORIZED,
+            $manager->authenticate($this->request('/notes'))
+        );
+        self::assertTrue($_SESSION['userctrl_auth_session']['login'] ?? false);
+    }
+
+    public function testSingleLoginRejectsDifferentSessionId(): void {
+        $stack = $this->manager([], ['singleLogin' => true]);
+        $manager = $stack['manager'];
+        $userID = $this->createUser($stack['user']);
+        self::assertTrue($manager->login('ada', 'secret'));
+        self::assertTrue($stack['user']->updateUser(['sessionID' => 'other-session'], $userID));
+        unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['HTTP_X_API_KEY']);
+
+        self::assertSame(
+            RouteException::ROUTE_EXP_UNAUTHORIZED,
+            $manager->authenticate($this->request('/notes'))
+        );
+        self::assertTrue($_SESSION['userctrl_auth_session']['login'] ?? false);
+    }
+
     /**
      * @param array<string, mixed> $auth
+     * @param array<string, mixed> $config
      * @return array{manager: UserManager, user: User}
      */
-    private function manager(array $auth = []): array {
+    private function manager(array $auth = [], array $config = []): array {
         $meow = $this->meow();
         $userDb = $this->userDb();
         $user = new User($meow, new DataSource($meow, new CachedDBSourceAdapter($userDb, 'users')));
@@ -146,20 +187,20 @@ final class AuthenticateTest extends TestCase {
         $jwt = new UserJwt(
             $meow,
             new DataSource($meow, new ArraySourceAdapter([]), $this->jwtSchema()),
-            'test-secret'
+            'test-secret-0123456789abcdef0123456789abcdef'
         );
         $auth = array_merge([
             'methods' => ['session', 'apiKey', 'jwt'],
             'require' => false,
         ], $auth);
 
-        $manager = new UserManager($meow, $user, null, null, null, [
+        $manager = new UserManager($meow, $user, null, null, null, array_merge([
             'sessionVarName' => 'userctrl_auth_session',
             'singleLogin' => false,
             'enableLog' => false,
             'passwordType' => UserManager::PASSWORD_PLAIN,
             'auth' => $auth,
-        ], 'system', $keys, $jwt);
+        ], $config), 'system', $keys, $jwt);
         return ['manager' => $manager, 'user' => $user];
     }
 

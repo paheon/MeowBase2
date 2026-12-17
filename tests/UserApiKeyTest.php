@@ -35,7 +35,7 @@ final class UserApiKeyTest extends TestCase {
         $row = $keys->findByPrefix($this->prefixOf($token));
         self::assertIsArray($row);
         self::assertNotSame($token, $row['keyHash']);
-        self::assertTrue(password_verify($token, (string) $row['keyHash']));
+        self::assertTrue(password_verify(hash('sha256', $token), (string) $row['keyHash']));
     }
 
     public function testWrongExpiredAndRevokedKeysFail(): void {
@@ -64,7 +64,12 @@ final class UserApiKeyTest extends TestCase {
         ]);
         $token = $lasting->issueApiKey(4, 'ci');
         $prefix = $this->prefixOf($token);
-        self::assertNull($keys->verify('mbk_' . $prefix . '_' . str_repeat('ab', 32)));
+        $samePrefix = 'mbk_' . $prefix . '_' . str_repeat('ab', 32);
+        self::assertNull($keys->verify($samePrefix));
+        self::assertFalse($lasting->revokeApiKey($samePrefix));
+        $stillActive = $keys->findByPrefix($prefix);
+        self::assertIsArray($stillActive);
+        self::assertSame(0, (int) $stillActive['revoked']);
         self::assertSame(4, $keys->verify($token));
         self::assertTrue($lasting->revokeApiKey($token));
         self::assertNull($keys->verify($token));

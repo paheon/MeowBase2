@@ -2,9 +2,9 @@
 /**
  * UserApiKey.php - API key issue, verify, and revoke via DataSource
  *
- * Stores an 8-character prefix and password_hash() of the full token. Lookup
- * is by prefix, then password_verify(). Callers configure a DataSource first,
- * then pass this object to UserManager.
+ * Stores an 8-character prefix and password_hash() of the SHA-256 digest of
+ * the full token. Lookup is by prefix, then password_verify() of that digest.
+ * Callers configure a DataSource first, then pass this object to UserManager.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 2.0.0
@@ -73,7 +73,7 @@ class UserApiKey {
             'userID' => $userID,
             'name' => $name,
             'prefix' => $prefix,
-            'keyHash' => password_hash($token, PASSWORD_DEFAULT),
+            'keyHash' => password_hash(hash('sha256', $token), PASSWORD_DEFAULT),
             'expires' => $expires,
             'revoked' => 0,
             'created' => $now,
@@ -98,7 +98,7 @@ class UserApiKey {
         if ($expires > 0 && $expires <= $now) {
             return null;
         }
-        if (!password_verify($token, (string) ($row['keyHash'] ?? ''))) {
+        if (!password_verify(hash('sha256', $token), (string) ($row['keyHash'] ?? ''))) {
             return null;
         }
         return (int) $row['userID'];
@@ -111,6 +111,9 @@ class UserApiKey {
         }
         $row = $this->keys->get(null, ['prefix' => $prefix]);
         if (!is_array($row)) {
+            return false;
+        }
+        if (!password_verify(hash('sha256', $token), (string) ($row['keyHash'] ?? ''))) {
             return false;
         }
         return $this->keys->update(['revoked' => 1], ['prefix' => $prefix]) > 0;

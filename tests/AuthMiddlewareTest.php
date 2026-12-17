@@ -184,7 +184,7 @@ final class AuthMiddlewareTest extends TestCase {
         $jwt = new UserJwt(
             $meow,
             new DataSource($meow, new ArraySourceAdapter([]), $this->jwtSchema()),
-            'test-secret'
+            'test-secret-0123456789abcdef0123456789abcdef'
         );
         $manager = new $managerClass($meow, $user, null, null, null, [
             'sessionVarName' => 'userctrl_auth_session',

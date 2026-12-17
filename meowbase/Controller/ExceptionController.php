@@ -82,6 +82,10 @@ class ExceptionController extends Controller {
         }
         $response->statusCode = $status;
         $response->statusCodeMessage = $reason;
+        if ($status === 204) {
+            $this->assignContent($response, '');
+            return $response;
+        }
         if ($this->wantsJson()) {
             $response->outputType = Response::TYPE_JSON_ENCODE;
             $this->assignContent($response, ['error' => $error, 'status' => $status]);

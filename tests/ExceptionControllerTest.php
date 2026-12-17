@@ -43,6 +43,16 @@ final class ExceptionControllerTest extends TestCase {
         self::assertSame(['error' => 'unauthorized', 'status' => 401], $response->content);
     }
 
+    public function testPreflightUnderApiHasEmptyBody(): void {
+        $meow = $this->meow('/api/notes', 'application/json');
+        $response = (new ExceptionController($meow))->preflight();
+        self::assertNotNull($response);
+        self::assertFalse($response->sendOut);
+        self::assertSame(204, $response->statusCode);
+        self::assertSame('', $response->content);
+        self::assertNotSame(Response::TYPE_JSON_ENCODE, $response->outputType);
+    }
+
     public function testNotFoundHtmlStaysHtml(): void {
         $meow = $this->meow('/notes', 'text/html');
         $response = (new ExceptionController($meow))->notFound();
