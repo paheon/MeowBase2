@@ -30,6 +30,7 @@ MeowBase::webRun()
    $this->response = $this->controller->{$info['action']}()
 6. triggerEvent("onAfterController")
 7. triggerEvent("onBeforeResponse")
+   SecurityHeaders::apply()
    $this->response->send()
 8. triggerEvent("onAfterResponse")
 9. ob_end_flush() if a buffer is active
@@ -42,10 +43,14 @@ MeowBase::webRun()
 | Resolve controller | `Router::route()` | Cache hit or hop walk → `{controller, action, routeInfo}` |
 | After route | Event `onAfterRouting` | Post-routing hooks |
 | Run controller | `MeowBase::webRun()` | Instantiates Controller with `routeInfo`, calls `$controller->{$action}()` |
-| Send response | `MeowBase::webRun()` | Calls `$meow->response->send()` (events `onBeforeResponse` / `onAfterResponse`) |
+| Send response | `MeowBase::webRun()` | `SecurityHeaders::apply()`, then the single `$meow->response->send()` (events `onBeforeResponse` / `onAfterResponse`) |
 | Flush | `MeowBase::webRun()` | End/flush the output buffer |
 
 **Bootstrap (constructor)** happens before `webRun()`: `Config::initialize()` + `loadConfig()`, `Container::invalidateServiceEntries()`, resolve `SysLog` and `Profiler`. If `webAccess` is true (default when not CLI), also create `Request`, `Router`, and `Response`. With `webAccess = false` (typical CLI), those HTTP objects stay `null` and you usually do **not** call `webRun()`.
+
+**Before the constructor** the process loads Composer and builds `Container`. Construction registers Config, MeowBase, Profiler, and SysLog. Cache, CachedDB, Mail, and Queue factories stay unloaded until the first `get()` or `make()` of that service. `has()` still reports those services as present. A definition passed to `new Container([...])` is kept and the matching factory file is not loaded for that id. On this XAMPP PHP, OPcache is commented out (`zend_extension=opcache` in `php.ini`), so files that do load are parsed on every request. A cold CLI run, measured before this deferral, spent about 136 ms in `vendor/autoload.php` and another 144 ms in `new Container()` before `MeowBase::__construct` ran. Enabling OPcache for Apache (`zend_extension=opcache` and `opcache.enable=1`) keeps the compiled files in the server process. `opcache.enable_cli=1` does not speed the next `php.exe` by itself, because that cache dies with the process. Config loading is not the slow part: with `checkUpdate` false, `loadConfig()` reads the serialized `MeowBase.conf`.
+
+The security chain is not part of construction. Call `$meow->router->buildSecurityChain($users)` after bootstrap when the request should pass CORS, rate limit, body checks, and optional authentication. See [Router](Router.md).
 
 ## Usage
 
@@ -186,7 +191,7 @@ if ($ok) {
 | :--- | :--- |
 | `__construct(Container $container, Config $config, array $localConfig = [], ?bool $webAccess = null)` | Initializes the framework, config, profiler, logger, and web objects. |
 | `clearAllCache(): ?bool` | Clears all cache tagged with `MEOWBASE2` and `MEOW_ROUTER`. |
-| `webRun(): void` | Routes, instantiates the Controller with `routeInfo`, calls `$controller->{$action}()`, then `response->send()`. |
+| `webRun(): void` | Routes, instantiates the Controller with `routeInfo`, calls `$controller->{$action}()`, applies security headers, then `response->send()` once. |
 | `getCache(): ?Cache` | Lazy-inits `$cache` from the container when it is still null. |
 | `$devMode` (bool) | Development mode flag (accessible via magic getter). |
 | `$webAccess` (bool) | Web access flag (accessible via magic getter). |

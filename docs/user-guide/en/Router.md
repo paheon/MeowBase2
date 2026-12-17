@@ -14,7 +14,7 @@ Use `Router` to map URL paths to Controllers in your web application. Typically 
 4. `MeowBase::webRun()` does `new $class($meow, $routeInfo)` and `$controller->{$action}()`.
 5. If an exception occurs, or no hop matches, `RouteException::handle()` provides a fallback recipe (`ExceptionController` + `notFound` / `error` / …).
 
-Path matching uses `$meow->request->getPath()` (not the full URL) when `$relUrl === ""`. Nested hops receive a remainder `$relUrl` and do **not** re-read the original request path. Miss or wrong HTTP method → `ROUTE_EXP_SKIP` (try the next hop). There is no 405 in v1. `HEAD` is **not** implied by `GET`.
+Path matching uses `$meow->request->getPath()` (not the full URL) when `$relUrl === ""`. Nested hops receive a remainder `$relUrl` and do **not** re-read the original request path. A path miss returns `ROUTE_EXP_SKIP` so a later hop can match. A method miss also returns `ROUTE_EXP_SKIP` from that hop, but if some hop matched the path and none accepted the method, `route()` returns `ROUTE_EXP_METHOD_NOT_ALLOWED` (HTTP 405). `HEAD` is **not** implied by `GET`.
 
 The router also features built-in caching (`cacheEnable`, `cacheExpire`) to bypass the hop iteration for heavily accessed, unchanging routes. Cache lookup and save happen **inside** `Router::route()`.
 
@@ -47,7 +47,7 @@ MeowBase::webRun() / app entry
 
 | Step | Who | What |
 |------|-----|------|
-| Cache lookup | `Router::loadControllerFromCache` | Key = `request->getURL()`; skipped when `cacheEnable` is false |
+| Cache lookup | `Router::loadControllerFromCache` | Key = `METHOD` + normalized path, for example `POST /notes`. Query and host are not part of the key. Skipped when `cacheEnable` is false. A security result other than SKIP never reads this cache. |
 | Register | `register` | Append a `RouteHandler` or `Middleware` (order matters) |
 | Match | each `handle()` | RouteHandler: normalize path, `match()`, check methods, write `$this->routeInfo`, walk `$link` with remainder `$relUrl`. Middleware: filter or return a result |
 | Win | first success array | Early-exit; `route()` returns a class-string recipe; later hops are not called |
@@ -55,6 +55,28 @@ MeowBase::webRun() / app entry
 | Special | other `ROUTE_EXP_*` int | Stop; `RouteException::handle(code)` |
 | Fallback | `RouteException` | 404 / error / redirect / prohibited / unknown → `ExceptionController` action |
 | Cache store | `saveControllerToCache` | Persist `{controller, method, routeInfo}` when cache enabled |
+
+## Security pipeline
+
+`buildSecurityChain()` is off until the application calls it. The chain runs at the start of `route()`, before the route cache and the handlers. The first result other than `ROUTE_EXP_SKIP` becomes the route result.
+
+Order: trusted client IP, CORS, rate limit, body size / JSON content type, then `AuthMiddleware` when a `UserManager` is passed.
+
+```php
+$meow->router->buildSecurityChain($users); // omit $users to skip auth
+$recipe = $meow->router->route();
+```
+
+| Piece | Behavior |
+|---|---|
+| Trusted proxies | `Request::applyTrustedProxies()`. An empty list ignores `X-Forwarded-For`. |
+| CORS | Empty `origins` does not handle `OPTIONS`. A listed origin on `OPTIONS` returns 204 and stops. Any other present origin is 403. |
+| Rate limit | Fixed window. HTTP 429 sets `Retry-After` to the window in seconds. |
+| Body | `Content-Length` above `maxBytes` is 413. `requireJson` checks `POST`, `PUT`, and `PATCH`. |
+| Auth | See [UserCtrl](UserCtrl.md). A route-level `AuthMiddleware` can narrow the site method list. |
+| Headers | `SecurityHeaders::apply()` runs in `webRun()` immediately before the single `send()`. |
+
+A security middleware must not link to the next security middleware. The router walks the list. Returning `ROUTE_EXP_SKIP` continues.
 
 ## Usage
 
@@ -299,7 +321,7 @@ $router->register(new ExactRouteHandler($meow, '/', $leaf));
 // First request: miss → hops run → saveControllerToCache
 $recipe = $router->route();
 
-// Later request with the same URL (cache key = getURL()):
+// Later request with the same method and path (cache key = "POST /notes"):
 $recipe = $router->route(); // onRouteCacheHit; hops skipped
 ```
 
@@ -336,7 +358,7 @@ $router->register(
 );
 ```
 
-Default codes: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `ROUTE_EXP_REDIRECT`, `ROUTE_EXP_PROHITBITED`, `ROUTE_EXP_ERROR`. Actions on `ExceptionController`: `notFound()`, `redirect()`, `prohibited()`, `error()`, `unknown()`.
+Default codes: `ROUTE_EXP_SKIP` 0, `ROUTE_EXP_UNKNOWN` 1, `ROUTE_EXP_NOT_FOUND` 2, `ROUTE_EXP_REDIRECT` 3, `ROUTE_EXP_PROHITBITED` 4, `ROUTE_EXP_RATE_LIMIT` 5, `ROUTE_EXP_ERROR` 6, `ROUTE_EXP_UNAUTHORIZED` 7, `ROUTE_EXP_METHOD_NOT_ALLOWED` 8, `ROUTE_EXP_PAYLOAD_TOO_LARGE` 9, `ROUTE_EXP_UNSUPPORTED_MEDIA` 10, `ROUTE_EXP_PREFLIGHT` 11. Actions on `ExceptionController` prepare the response and return; they do not call `send()`. `webRun()` sends once, then `SecurityHeaders::apply()`.
 
 ## Common members (concise)
 
@@ -360,7 +382,7 @@ Default codes: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `RO
 | `__construct` | `__construct(MeowBase $meow, array $config = [])` | Initializes the router and cache settings. |
 | `register`| `register(RouteHandlerInterface\|MiddlewareInterface $handler): int` | Registers a hop and returns its serial number. |
 | `clearCache` | `clearCache(): ?bool` | Clears items tagged `MEOW_ROUTER`. |
-| `loadControllerFromCache` | `loadControllerFromCache(): ?array` | Recipe `{controller, method, routeInfo}` for the current URL, or null. Key = `request->getURL()`. |
+| `loadControllerFromCache` | `loadControllerFromCache(): ?array` | Recipe `{controller, method, routeInfo}` or null. Key = uppercase method, a space, and the normalized path. |
 | `saveControllerToCache` | `saveControllerToCache(array $result): ?bool` | Saves a success-shaped array. Called from `route()` on a hop win. |
 | `route` | `route(): ?array` | `{controller, action, routeInfo}`. Events: `onRouteExceptionReady`, `onRouteCacheHit`, `onRouteComplete`, `onRouteResultReady`. |
 
@@ -408,7 +430,7 @@ Default codes: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `RO
 
 *(Read-only properties via `PropertyCtrl`: `$meow`, `$exceptionList`, `$currentExceptionCode`)*
 
-*(Constants available: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `ROUTE_EXP_REDIRECT`, `ROUTE_EXP_PROHITBITED`, `ROUTE_EXP_ERROR`)*
+*(Constants available: `ROUTE_EXP_SKIP` through `ROUTE_EXP_PREFLIGHT`, codes 0–11. `ROUTE_EXP_RATE_LIMIT` stays 5. `ROUTE_EXP_ERROR` stays 6.)*
 
 ## Config Reference
 
@@ -418,5 +440,13 @@ Default codes: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `RO
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `cacheEnable` | `bool` | `true` | Controls whether the router checks and saves controllers in the cache. |
-| `cacheExpire` | `int` | `604800` | Cache duration in seconds (default is 7 days). |
+| `Router.cacheEnable` | `bool` | constructor default `true` | Nested under the inner `Router` key in this file, so `Router::__construct` does not see it. Pass `cacheEnable` in the constructor array, or set `data['Router']['cacheEnable']`. |
+| `Router.cacheExpire` | `int` | constructor default `604800` | Same nesting as `cacheEnable`. Seconds. |
+| `trustedProxies` | `list<string>` | `[]` | Exact peer IPs allowed to supply a forwarded client address. Empty keeps `REMOTE_ADDR`. |
+| `ratelimit` | `array` | file store, limit 60, window 3 | Defaults for `RateLimitMiddleware` when limit, window, or store are omitted. |
+| `apiPrefix` | `string` | `/api` | Paths under this prefix get a JSON error body. `/apiv2` does not match. |
+| `cors.origins` | `list<string>` | `[]` | Empty: no CORS headers, and `OPTIONS` keeps routing. A match echoes that origin, never `*`. |
+| `cors.methods` / `cors.headers` | `list<string>` | GET…OPTIONS / Authorization, Content-Type, X-Api-Key | Sent on a matching preflight. |
+| `body.maxBytes` | `int` | `1048576` | `Content-Length` above this is HTTP 413. The rest of the body is not read. |
+| `body.requireJson` | `bool` | `false` | When true, `POST`, `PUT`, and `PATCH` must be `application/json`, with an optional charset. |
+| `securityHeaders` | `array` | nosniff, DENY, no-referrer, `hsts` false | Applied by `webRun()` immediately before `send()`. `hsts` true sets `max-age=31536000`. |

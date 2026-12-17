@@ -2,11 +2,12 @@
 /**
  * Container.php - PHP-DI container with MeowBase2 service definitions
  *
- * Extends DI\Container. Registers factories for Cache, CachedDB, Profiler,
- * SysLog, Mailer, MailBox, Queue, and MeowBase. Supports extra constructor
- * definitions and transient (non-shared) bindings so tests can bind() a fresh
- * instance per get(). invalidateServiceEntries() is called when Config is reloaded
- * during MeowBase construction so stale cached entries are not reused.
+ * Extends DI\Container. Registers Config, MeowBase, Profiler, and SysLog at
+ * construction. Cache, CachedDB, Mailer, MailBox, and Queue factories load on
+ * the first get() or make(). Supports extra constructor definitions and
+ * transient (non-shared) bindings so tests can bind() a fresh instance per
+ * get(). invalidateServiceEntries() is called when Config is reloaded during
+ * MeowBase construction so stale cached entries are not reused.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -32,9 +33,15 @@ use Paheon\MeowBase2\Profiler\Profiler;
 use Paheon\MeowBase2\Profiler\ProfilerFactory;
 use Paheon\MeowBase2\Profiler\ProfilerInterface;
 use Paheon\MeowBase2\SysLog\SysLogFactory;
-use Paheon\MeowBase2\Mail\MailerFactory;
+use Paheon\MeowBase2\Mail\MailBox;
 use Paheon\MeowBase2\Mail\MailBoxFactory;
+use Paheon\MeowBase2\Mail\Mailer;
+use Paheon\MeowBase2\Mail\MailerFactory;
+use Paheon\MeowBase2\Queue\QueueDispatcher;
 use Paheon\MeowBase2\Queue\QueueFactory;
+use Paheon\MeowBase2\Queue\QueueReceiver;
+use Paheon\MeowBase2\Queue\QueueWorker;
+use Paheon\MeowBase2\Queue\Transport\QueueTransportInterface;
 
 class Container extends DiContainer {
 
@@ -42,11 +49,43 @@ class Container extends DiContainer {
     private array $transientBindings = [];
 
     /**
+     * Service id => factory group. The group file loads on the first get() or make()
+     * of an id that the caller did not already define.
+     *
+     * @var array<string, string>
+     */
+    private array $lazyGroups = [
+        Cache::class => 'cache',
+        CachedDBInterface::class => 'cachedDb',
+        Mailer::class => 'mailer',
+        MailBox::class => 'mailbox',
+        QueueTransportInterface::class => 'queue',
+        QueueDispatcher::class => 'queue',
+        QueueWorker::class => 'queue',
+        QueueReceiver::class => 'queue',
+    ];
+
+    /** @var array<string, true> Factory groups whose registerContainerBindings() has run. */
+    private array $lazyReady = [];
+
+    /** @var array<string, true> Ids supplied by the caller. Lazy registration must not replace them. */
+    private array $userDefined = [];
+
+    private bool $registeringDefaults = false;
+
+    private bool $applyingLazyDefaults = false;
+
+    /**
      * @param array<string, mixed> $extraDefinitions Additional or overriding definitions (merged after defaults).
      */
     public function __construct(array $extraDefinitions = []) {
         parent::__construct([]);
-        $this->registerDefaults();
+        $this->registeringDefaults = true;
+        try {
+            $this->registerDefaults();
+        } finally {
+            $this->registeringDefaults = false;
+        }
 
         foreach ($extraDefinitions as $id => $definition) {
             $this->set((string)$id, $definition);
@@ -60,6 +99,9 @@ class Container extends DiContainer {
      * @param class-string|callable|mixed|null $concrete Class name, factory, or PHP-DI definition helper; null = autowire $abstract.
      */
     public function singleton(string $abstract, mixed $concrete = null): void {
+        if ($this->applyingLazyDefaults && isset($this->userDefined[$abstract])) {
+            return;
+        }
         unset($this->transientBindings[$abstract]);
         $this->applyDefinition($abstract, $concrete, transient: false);
     }
@@ -71,16 +113,45 @@ class Container extends DiContainer {
      * @param class-string|callable|mixed|null $concrete Class name, factory, or PHP-DI definition helper; null = new $abstract each time.
      */
     public function bind(string $abstract, mixed $concrete = null): void {
+        if ($this->applyingLazyDefaults && isset($this->userDefined[$abstract])) {
+            return;
+        }
         $this->transientBindings[$abstract] = true;
         $this->applyDefinition($abstract, $concrete, transient: true);
     }
 
     public function get(string $id): mixed {
+        $this->registerLazy($id);
         if (isset($this->transientBindings[$id])) {
             return $this->make($id);
         }
 
         return parent::get($id);
+    }
+
+    public function make(string $name, array $parameters = []): mixed {
+        $this->registerLazy($name);
+        return parent::make($name, $parameters);
+    }
+
+    public function has(string $id): bool {
+        $group = $this->lazyGroups[$id] ?? null;
+        if (
+            $group !== null
+            && !isset($this->userDefined[$id])
+            && !isset($this->lazyReady[$group])
+        ) {
+            return true;
+        }
+
+        return parent::has($id);
+    }
+
+    public function set(string $name, mixed $value): void {
+        parent::set($name, $value);
+        if (!$this->registeringDefaults && !$this->applyingLazyDefaults) {
+            $this->userDefined[$name] = true;
+        }
     }
 
     /**
@@ -169,11 +240,35 @@ class Container extends DiContainer {
         );
         ProfilerFactory::registerContainerBindings($this);
         SysLogFactory::registerContainerBindings($this);
-        CacheFactory::registerContainerBindings($this);
-        CachedDBFactory::registerContainerBindings($this);
-        MailerFactory::registerContainerBindings($this);
-        MailBoxFactory::registerContainerBindings($this);
-        QueueFactory::registerContainerBindings($this);
+    }
+
+    /**
+     * Load one deferred factory group. A caller-supplied id in that group is left in place.
+     */
+    private function registerLazy(string $id): void {
+        $group = $this->lazyGroups[$id] ?? null;
+        if ($group === null || isset($this->lazyReady[$group]) || isset($this->userDefined[$id])) {
+            return;
+        }
+
+        $this->lazyReady[$group] = true;
+        $this->applyingLazyDefaults = true;
+        try {
+            $this->registerLazyGroup($group);
+        } finally {
+            $this->applyingLazyDefaults = false;
+        }
+    }
+
+    private function registerLazyGroup(string $group): void {
+        match ($group) {
+            'cache' => CacheFactory::registerContainerBindings($this),
+            'cachedDb' => CachedDBFactory::registerContainerBindings($this),
+            'mailer' => MailerFactory::registerContainerBindings($this),
+            'mailbox' => MailBoxFactory::registerContainerBindings($this),
+            'queue' => QueueFactory::registerContainerBindings($this),
+            default => throw new InvalidArgumentException('Unknown lazy service group: ' . $group),
+        };
     }
 
     private function applyDefinition(string $abstract, mixed $concrete, bool $transient): void {

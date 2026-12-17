@@ -129,6 +129,26 @@ class Controller implements ControllerInterface {
     }
 
     /**
+     * Default action used by a route that names Controller::run.
+     * Fires the controller events and renders the view with no template.
+     */
+    public function run(): Response {
+        $this->meow->triggerEvent('onControllerRunBegin', $this);
+        $response = $this->render();
+        $this->meow->triggerEvent('onControllerRunEnd', $this);
+        return $response;
+    }
+
+    protected function response(): Response {
+        if (!$this->response instanceof Response) {
+            $this->response = $this->meow->response instanceof Response
+                ? $this->meow->response
+                : new Response($this->meow);
+        }
+        return $this->response;
+    }
+
+    /**
      * @param array<string, mixed> $data
      */
     public function render(array $data = [], ?string $template = null): Response {

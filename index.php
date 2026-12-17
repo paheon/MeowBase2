@@ -56,6 +56,10 @@ $meow->router->register(new ExactRouteHandler($meow, '/login', $leaf, 'GET'));
 $meow->router->register(new PatternRouteHandler($meow, '/users/{id:\d+}', $leaf, 'GET'));
 $meow->router->register(new PrefixRouteHandler($meow, '/api', $leaf, '*'));
 
+// Optional security chain (CORS, rate limit, body, and auth when $users is passed).
+// It stays off until the application calls it. See docs/user-guide/en/Router.md.
+// $meow->router->buildSecurityChain();
+
 // Run MeowBase //
 $meow->webRun();
 echo "index.php: MeowBase created\n";

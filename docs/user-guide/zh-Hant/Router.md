@@ -14,7 +14,7 @@ MeowBase2 的 Router 子系統把 HTTP 請求轉成 controller **配方** `{cont
 4. `MeowBase::webRun()` 執行 `new $class($meow, $routeInfo)` 與 `$controller->{$action}()`。
 5. 若發生例外或沒有 hop 配對，`RouteException::handle()` 提供後備配方（`ExceptionController` + `notFound`／`error` 等）。
 
-當 `$relUrl === ""` 時，路徑配對使用 `$meow->request->getPath()`（不是完整 URL）。巢狀 hops 收到剩餘路徑 `$relUrl`，**不會**再讀原始請求路徑。未命中或 HTTP 方法不符 → `ROUTE_EXP_SKIP`（略過／交給下一個 hop）。v1 沒有 405。`HEAD` **不會**因註冊 `GET` 而自動允許。
+當 `$relUrl === ""` 時，路徑配對使用 `$meow->request->getPath()`（不是完整 URL）。巢狀 hops 收到剩餘路徑 `$relUrl`，**不會**再讀原始請求路徑。路徑未命中回傳 `ROUTE_EXP_SKIP`，後面的 hop 仍可配對。方法不符時該 hop 也回傳 `ROUTE_EXP_SKIP`；若已有 hop 配對到路徑、卻沒有一個接受這個方法，`route()` 回傳 `ROUTE_EXP_METHOD_NOT_ALLOWED`（HTTP 405）。`HEAD` **不會**因註冊 `GET` 而自動允許。
 
 Router 也具備內建的快取機制（`cacheEnable`，`cacheExpire`），能讓被頻繁存取且不常改變的路由跳過 hop 巡覽過程。快取查詢與寫入都在 `Router::route()` **內部**完成。
 
@@ -47,7 +47,7 @@ MeowBase::webRun() / 應用進入點
 
 | 步驟 | 誰做 | 做什麼 |
 |------|------|--------|
-| 快取查詢 | `Router::loadControllerFromCache` | 鍵值 = `request->getURL()`；`cacheEnable` 為 false 時略過 |
+| 快取查詢 | `Router::loadControllerFromCache` | 鍵值 = `METHOD` 加規範化路徑，例如 `POST /notes`。不含 query 與 host。`cacheEnable` 為 false 時略過。安全鏈回傳非 SKIP 時不會讀這份快取。 |
 | 註冊 | `register` | 附加 `RouteHandler` 或 `Middleware`（順序重要） |
 | 配對 | 各 `handle()` | RouteHandler：正規化路徑、`match()`、檢查 methods、寫入 `$this->routeInfo`、以剩餘 `$relUrl` 走訪 `$link`。Middleware：過濾或回傳結果 |
 | 獲勝 | 第一個成功陣列 | 提早離開；Router 實例化 Controller；後續 hop 不會執行 |
@@ -55,6 +55,28 @@ MeowBase::webRun() / 應用進入點
 | 特殊 | 其他 `ROUTE_EXP_*` 整數 | 停止；`RouteException::handle(code)` |
 | 備援 | `RouteException` | 404／錯誤／導向／禁止／未知 → 預設 `Controller` |
 | 快取寫入 | `saveControllerToCache` | 快取開啟時寫入 controller class 與 `routeInfo` |
+
+## 安全鏈 (Security pipeline)
+
+`buildSecurityChain()` 要等應用程式呼叫才會啟用。它在 `route()` 開頭執行，早於路由快取和 handlers。第一個不是 `ROUTE_EXP_SKIP` 的結果就是這次路由的結果。
+
+順序：可信客戶端 IP、CORS、速率限制、正文大小與 JSON Content-Type，若傳入 `UserManager` 再加上 `AuthMiddleware`。
+
+```php
+$meow->router->buildSecurityChain($users); // 不傳 $users 就不做認證
+$recipe = $meow->router->route();
+```
+
+| 項目 | 行為 |
+|---|---|
+| 可信代理 | `Request::applyTrustedProxies()`。空清單會忽略 `X-Forwarded-For`。 |
+| CORS | `origins` 為空時不處理 `OPTIONS`。`OPTIONS` 且來源在清單中回 204 並停止。其他已出現的來源是 403。 |
+| 速率限制 | 固定窗口。HTTP 429 的 `Retry-After` 是窗口秒數。 |
+| 正文 | `Content-Length` 超過 `maxBytes` 為 413。`requireJson` 檢查 `POST`、`PUT`、`PATCH`。 |
+| 認證 | 見 [UserCtrl](UserCtrl.md)。路由級 `AuthMiddleware` 可以再縮小網站允許的方法。 |
+| 安全頭 | `SecurityHeaders::apply()` 在 `webRun()` 唯一一次 `send()` 之前執行。 |
+
+安全中介軟體不要把下一個安全中介軟體放進 `$link`。由路由器走這份清單。回傳 `ROUTE_EXP_SKIP` 表示繼續。
 
 ## 使用說明 (Usage)
 
@@ -302,7 +324,7 @@ if ($controller === null) {
     $controller = $router->route(); // 執行 hops；結束時 saveControllerToCache
 }
 
-// 之後相同 request URL（快取鍵值 = getURL()）：
+// 之後相同方法與路徑（快取鍵值 = "POST /notes"）：
 $cached = $router->loadControllerFromCache(); // hit → Controller；跳過 hop 巡覽
 ```
 
@@ -350,7 +372,7 @@ $meow->registerEvent('onRouteNotFound', static function (array $args): void {
 });
 ```
 
-預設代碼：`ROUTE_EXP_SKIP`、`ROUTE_EXP_UNKNOWN`、`ROUTE_EXP_NOT_FOUND`、`ROUTE_EXP_REDIRECT`、`ROUTE_EXP_PROHITBITED`、`ROUTE_EXP_ERROR`。方法：`notFound()`、`redirect()`、`prohibited()`、`error()`、`unknown()`。
+預設代碼：`ROUTE_EXP_SKIP` 0、`ROUTE_EXP_UNKNOWN` 1、`ROUTE_EXP_NOT_FOUND` 2、`ROUTE_EXP_REDIRECT` 3、`ROUTE_EXP_PROHITBITED` 4、`ROUTE_EXP_RATE_LIMIT` 5、`ROUTE_EXP_ERROR` 6、`ROUTE_EXP_UNAUTHORIZED` 7、`ROUTE_EXP_METHOD_NOT_ALLOWED` 8、`ROUTE_EXP_PAYLOAD_TOO_LARGE` 9、`ROUTE_EXP_UNSUPPORTED_MEDIA` 10、`ROUTE_EXP_PREFLIGHT` 11。`ExceptionController` 的 action 只準備回應，不呼叫 `send()`。`webRun()` 送出一次，然後 `SecurityHeaders::apply()`。
 
 ## 常用 members（精簡）
 
@@ -428,7 +450,7 @@ $meow->registerEvent('onRouteNotFound', static function (array $args): void {
 
 *(透過 `PropertyCtrl` 提供唯讀屬性: `$meow`, `$exceptionList`, `$currentExceptionCode`)*
 
-*(可用常數: `ROUTE_EXP_SKIP`, `ROUTE_EXP_UNKNOWN`, `ROUTE_EXP_NOT_FOUND`, `ROUTE_EXP_REDIRECT`, `ROUTE_EXP_PROHITBITED`, `ROUTE_EXP_ERROR`)*
+*(可用常數：`ROUTE_EXP_SKIP` 到 `ROUTE_EXP_PREFLIGHT`，代碼 0–11。`ROUTE_EXP_RATE_LIMIT` 維持 5。`ROUTE_EXP_ERROR` 維持 6。)*
 
 ## Config Reference
 
@@ -438,5 +460,13 @@ $meow->registerEvent('onRouteNotFound', static function (array $args): void {
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `cacheEnable` | `bool` | `true` | 控制 Router 是否將 Controller 儲存並讀取自快取中。 |
-| `cacheExpire` | `int` | `604800` | 快取的有效時間，單位為秒（預設為 7 天）。 |
+| `Router.cacheEnable` | `bool` | 建構子預設 `true` | 寫在這個檔案的內層 `Router` 鍵，`Router::__construct` 讀不到。請在建構子陣列傳入 `cacheEnable`，或設定 `data['Router']['cacheEnable']`。 |
+| `Router.cacheExpire` | `int` | 建構子預設 `604800` | 與 `cacheEnable` 同一層。單位為秒。 |
+| `trustedProxies` | `list<string>` | `[]` | 允許提供轉發客戶端位址的對端 IP，必須完全相符。空陣列維持 `REMOTE_ADDR`。 |
+| `ratelimit` | `array` | 檔案儲存、上限 60、窗口 3 秒 | 未傳入上限、窗口或儲存時，`RateLimitMiddleware` 用這些預設值。 |
+| `apiPrefix` | `string` | `/api` | 這個前綴下的路徑使用 JSON 錯誤正文。`/apiv2` 不算。 |
+| `cors.origins` | `list<string>` | `[]` | 空陣列不寫 CORS 頭，`OPTIONS` 繼續路由。相符時回顯該來源，不用 `*`。 |
+| `cors.methods` / `cors.headers` | `list<string>` | GET…OPTIONS / Authorization, Content-Type, X-Api-Key | 相符的預檢回應會帶上。 |
+| `body.maxBytes` | `int` | `1048576` | `Content-Length` 超過此值回 HTTP 413，不再讀取其餘正文。 |
+| `body.requireJson` | `bool` | `false` | 為 true 時，`POST`、`PUT`、`PATCH` 必須是 `application/json`，charset 可有可無。 |
+| `securityHeaders` | `array` | nosniff、DENY、no-referrer、`hsts` false | `webRun()` 在唯一一次 `send()` 之前套用。`hsts` 為 true 時設定 `max-age=31536000`。 |

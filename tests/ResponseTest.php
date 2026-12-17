@@ -24,7 +24,7 @@ final class ResponseTest extends TestCase {
         $container = new Container();
         $config = $container->get(Config::class);
 
-        return new MeowBase($container, $config, true);
+        return new MeowBase($container, $config, [], false);
     }
 
     public function testDefaultHtmlResponseProperties(): void {
@@ -33,6 +33,9 @@ final class ResponseTest extends TestCase {
 
         self::assertSame(Response::TYPE_HTML, $response->outputType);
         self::assertSame('text/html', $response->contentType);
+        $filter = new \ReflectionMethod(Response::class, 'filterHTML');
+        $filter->invoke($response);
+        self::assertSame('text/html; charset=utf-8', $response->header['Content-Type'] ?? null);
         self::assertSame(200, $response->statusCode);
         self::assertFalse($response->sendOut);
         self::assertIsArray($response->header);

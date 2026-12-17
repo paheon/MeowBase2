@@ -49,9 +49,36 @@ logout() → clear session → updateUserStatus(logout)
 | Login | `login` | Password check → session; optional `singleLogin` invalidates older sessions |
 | Session | `isLoggedIn` / `continueLogin` / `touchSession` | Validate / restore / extend lifetime |
 | Check | `checkUserPermission` | True when effective value is **strictly greater than** `$level` |
-| Logout | `logout` | End session and patch logout status |
+| Logout | `logout` | End session and patch logout status. Does not revoke API keys or JWTs. |
 
 Defaults live in `meow-data/config/UserCtrl/000-UserCtrl.php` under `Config::$data['UserCtrl']['system']`. Constructor `$localConfig` merges on top (see Config Reference).
+
+## API key, JWT, and authenticate
+
+`UserManager` can also accept an API key or an HS256 JWT. Pass `UserApiKey` and `UserJwt` as the last two constructor arguments. The site method list is `auth.methods` (default `['session']`). `auth.require` defaults to false: no credential skips, and a bad credential for an enabled method is 401 with no fall-through.
+
+Credential order: `Authorization: Bearer` is a JWT, `X-Api-Key` is an API key, otherwise a session with `login` and `userID`. A presented method that is not in the allowed list is 401.
+
+```php
+$keys = new UserApiKey($meow, $keySource);
+$jwt = new UserJwt($meow, $revokeSource, $secret); // secret must be at least 32 bytes
+$manager = new UserManager($meow, $user, null, null, null, [
+    'auth' => ['methods' => ['session', 'apiKey', 'jwt'], 'require' => false],
+], 'system', $keys, $jwt);
+
+$token = $manager->issueApiKey($userID, 'ci'); // plaintext once; store is a prefix plus a hash
+$code = $manager->authenticate($request);      // SKIP or ROUTE_EXP_UNAUTHORIZED
+```
+
+| Credential | Storage | Success |
+|---|---|---|
+| API key | Token text is `mbk_`, an 8-character prefix, `_`, and 32 random bytes as hex. The row stores `password_hash()` of `hash('sha256', $token)`. `ttl` 0 does not expire. | `resolveUserID()` returns that user. Read the API identity from `resolveUserID()`, not from `isLoggedIn()`. |
+| JWT | Claims `iss`, `sub` (user id string), `iat`, `exp`, `jti`. Default ttl 900, issuer `meowbase`, algorithm HS256. Revoke stores `jti`. | Same as an API key. An empty or short secret throws `UserManager::ERR_JWT` (14). |
+| Session | Existing `login()` session. | Also checks `loginLifeTime` and, when `singleLogin` is true, `sessionID`. Failure is 401 and does not call `logout()`. |
+
+`authenticate()` does not call `updateUserStatus()` and does not rewrite `sessionID`. A public path (`auth.publicPaths`, exact, or a prefix when the entry ends with `/`) returns SKIP before credentials. `/login/` matches public `/login`.
+
+`Router::buildSecurityChain($manager)` registers the site-wide auth hop. A route-level `AuthMiddleware` with its own method list requires a credential and intersects that list with the site list. Permission failure stays `ROUTE_EXP_PROHITBITED` (403).
 
 ## Usage
 
@@ -162,7 +189,7 @@ if ($userManager->isLoggedIn()) {
 
 ## Common members (concise)
 
-- **UserManager**: `login()`, `logout()`, `isLoggedIn()`, `checkUserPermission()`, `createUser()`, `addUserToGroup()`
+- **UserManager**: `login()`, `logout()`, `isLoggedIn()`, `authenticate()`, `issueApiKey()`, `issueJwt()`, `checkUserPermission()`, `createUser()`, `addUserToGroup()`
 - **User**: `getUserByID()`, `getUserByLoginName()`
 - **UserGroup**: `getUserGroupByID()`, `getGroupsByUser()`
 - **UserPerm**: `getUserPerm()`, `getGroupPerm()`
@@ -177,12 +204,17 @@ if ($userManager->isLoggedIn()) {
 | `const` | `PASSWORD_ENCRYPTED` | Indicates passwords are hashed (`encrypted`). |
 | `const` | `LOGIN_LIFE_TIME` | Default login life time in seconds (3600). |
 | `method` | `static resetSharedLocalSessions(): void` | Clears `$_SESSION` keys used by UserCtrl demos/tests (`meow_user*` / `userctrl_*`). |
-| `method` | `__construct(MeowBase $meow, User $userObj, ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null, array $localConfig = [], string $configName = 'system')` | Builds the manager from pre-constructed storage objects. `$localConfig` merges over `Config::$data['UserCtrl'][$configName]`. |
+| `method` | `__construct(MeowBase $meow, User $userObj, ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null, array $localConfig = [], string $configName = 'system', ?UserApiKey $apiKey = null, ?UserJwt $jwt = null)` | Builds the manager from pre-constructed storage objects. `$localConfig` merges over `Config::$data['UserCtrl'][$configName]`. The two credential stores are optional and last. |
+| `method` | `authenticate(Request $request, ?array $methods = null, ?bool $require = null): int` | Returns `ROUTE_EXP_SKIP` or `ROUTE_EXP_UNAUTHORIZED`. Does not start or end a browser session. |
+| `method` | `issueApiKey(int $userID, string $name = ''): string` | Returns the plaintext API key once. Throws `ERR_API_KEY` (13) when no `UserApiKey` was passed. |
+| `method` | `revokeApiKey(string $token): bool` | Revokes the key after the SHA-256 digest matches. A wrong secret returns false. |
+| `method` | `issueJwt(int $userID): string` | Returns an HS256 JWT. Throws `ERR_JWT` (14) when no `UserJwt` was passed. |
+| `method` | `revokeJwt(string $token): bool` | Stores the token's `jti`. A token that does not decode returns false. |
 | `method` | `login(string $loginName, string $password, ?bool $forceLogin = null): bool` | Authenticates a user and starts a session. |
 | `method` | `logout(): void` | Terminates the user's session and updates their status. |
 | `method` | `continueLogin(): bool` | Validates and restores an existing session. |
 | `method` | `isLoggedIn(bool $forceLogout = true): bool` | Checks if the current session is active and valid. |
-| `method` | `resolveUserID(?int $userID = null): ?int` | Returns the provided ID or the current logged-in user's ID. |
+| `method` | `resolveUserID(?int $userID = null): ?int` | Returns the provided ID. After an API key or JWT success, returns that user before `isLoggedIn()`. A session user still goes through `isLoggedIn()`. |
 | `method` | `touchSession(?int $currTime = null): bool` | Extends the active session's lifetime. |
 | `method` | `getSessionID(): ?string` | Returns the current database session ID. |
 | `method` | `changePassword(?string $newPassword = null, ?string $oldPassword = null): string\|false` | Changes the current user's password. |

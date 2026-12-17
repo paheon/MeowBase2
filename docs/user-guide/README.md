@@ -23,10 +23,10 @@ This is the English index for the MeowBase2 User Guide.
 | ProcessPool | [en](en/ProcessPool.md) | [zh-Hant](zh-Hant/ProcessPool.md) | start/tick/stop; EXIT_HAD_WORK / IDLE                                         |
 | Profiler    | [en](en/Profiler.md)    | [zh-Hant](zh-Hant/Profiler.md)    | record → report; memory / file drivers                                        |
 | Queue       | [en](en/Queue.md)       | [zh-Hant](zh-Hant/Queue.md)       | Transports + Dispatcher/Receiver/Worker; `bin/queue.php` |
-| Router      | [en](en/Router.md)      | [zh-Hant](zh-Hant/Router.md)      | Handler chain → Controller; cache; RouteException                             |
+| Router      | [en](en/Router.md)      | [zh-Hant](zh-Hant/Router.md)      | Handler chain → Controller; security chain before cache; RouteException       |
 | SysLog      | [en](en/SysLog.md)      | [zh-Hant](zh-Hant/SysLog.md)      | PSR-3 + backTrace; Log/SysLog config note                                     |
 | Tools       | [en](en/Tools.md)       | [zh-Hant](zh-Hant/Tools.md)       | File, Mime, Password, PHPTools, Url                                           |
 | Trait       | [en](en/Trait.md)       | [zh-Hant](zh-Hant/Trait.md)       | PropertyCtrl, EventList, ErrorCtrl                                            |
-| UserCtrl    | [en](en/UserCtrl.md)    | [zh-Hant](zh-Hant/UserCtrl.md)    | Login → permission → logout                                                   |
+| UserCtrl    | [en](en/UserCtrl.md)    | [zh-Hant](zh-Hant/UserCtrl.md)    | Session, API key, and JWT through authenticate(); then permission             |
 
 

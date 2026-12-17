@@ -23,10 +23,10 @@
 | ProcessPool | [zh-Hant](zh-Hant/ProcessPool.md) | [en](en/ProcessPool.md) | start/tick/stop；EXIT_HAD_WORK / IDLE                                       |
 | Profiler    | [zh-Hant](zh-Hant/Profiler.md)    | [en](en/Profiler.md)    | record → report；記憶體／檔案驅動                                                   |
 | Queue       | [zh-Hant](zh-Hant/Queue.md)       | [en](en/Queue.md)       | Transport + Dispatcher/Receiver/Worker；`bin/queue.php` |
-| Router      | [zh-Hant](zh-Hant/Router.md)      | [en](en/Router.md)      | Handler 鏈 → Controller；快取；RouteException                                   |
+| Router      | [zh-Hant](zh-Hant/Router.md)      | [en](en/Router.md)      | Handler 鏈 → Controller；快取前的安全鏈；RouteException                         |
 | SysLog      | [zh-Hant](zh-Hant/SysLog.md)      | [en](en/SysLog.md)      | PSR-3 + backTrace；Log/SysLog 設定注意                                          |
 | Tools       | [zh-Hant](zh-Hant/Tools.md)       | [en](en/Tools.md)       | File、Mime、Password、PHPTools、Url                                            |
 | Trait       | [zh-Hant](zh-Hant/Trait.md)       | [en](en/Trait.md)       | PropertyCtrl、EventList、ErrorCtrl                                           |
-| UserCtrl    | [zh-Hant](zh-Hant/UserCtrl.md)    | [en](en/UserCtrl.md)    | 登入 → 權限 → 登出                                                               |
+| UserCtrl    | [zh-Hant](zh-Hant/UserCtrl.md)    | [en](en/UserCtrl.md)    | Session、API key、JWT 經 authenticate()，再檢查權限                           |
 
 

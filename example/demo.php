@@ -3,8 +3,9 @@
  * demo.php - MeowBase2 interactive showcase
  *
  * A long-form walkthrough of MeowBase2 modules in a recommended learning order
- * (Core, Config, Cache, CachedDB, CsvDB, DataSource, Queue, Mail, Router, and
- * others). Each section shows purpose, sample code, and before/after behaviour.
+ * (Core, Config, Cache, CachedDB, CsvDB, DataSource, Queue, Mail, Router,
+ * router security, and others). Each section shows purpose, sample code, and
+ * before/after behaviour.
  * Intended for CLI or a local PHP server as a living example, not as production
  * bootstrap. Keep this file in sync when public APIs change.
  *
@@ -54,7 +55,10 @@ use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Handler\PatternRouteHandler;
 use Paheon\MeowBase2\Router\Handler\PrefixRouteHandler;
 use Paheon\MeowBase2\Router\Middleware;
+use Paheon\MeowBase2\Router\Middleware\CorsMiddleware;
+use Paheon\MeowBase2\Router\Middleware\RequestConstraintMiddleware;
 use Paheon\MeowBase2\Router\RouteException;
+use Paheon\MeowBase2\Router\SecurityHeaders;
 use Paheon\MeowBase2\Router\RouteHandler;
 use Paheon\MeowBase2\Router\Router;
 use Paheon\MeowBase2\SysLog\SysLog;
@@ -73,6 +77,8 @@ use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\EventList;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
 use Paheon\MeowBase2\UserCtrl\User;
+use Paheon\MeowBase2\UserCtrl\UserApiKey;
+use Paheon\MeowBase2\UserCtrl\UserJwt;
 use Paheon\MeowBase2\UserCtrl\UserGroup;
 use Paheon\MeowBase2\UserCtrl\UserManager;
 use Paheon\MeowBase2\UserCtrl\UserPerm;
@@ -1863,6 +1869,7 @@ $guideCatalog = [
     ['num' => '22', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'response', 'title' => 'Response', 'desc' => 'Build headers, status and body'],
     ['num' => '23', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'router', 'title' => 'Router', 'desc' => 'Exact / Pattern / Prefix handlers and Controller resolution'],
     ['num' => '24', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'mvc', 'title' => 'MVC', 'desc' => 'Basic Model, View, Controller, and Router'],
+    ['num' => '25', 'category' => 'Web', 'categorySlug' => 'web', 'slug' => 'security', 'title' => 'Router security', 'desc' => 'CORS, body limit, security headers, API key, and JWT'],
 ];
 $lastCategory = '';
 foreach ($guideCatalog as $item) {
@@ -6353,12 +6360,225 @@ guideSection(
 }
 );
 
-section('Showcase & Profiler Report');
-
 // Close overall demo.php timing window //
 $meow->profiler->setGroup('demo.php');
+// --- Guide: Router security --- //
+guideSection(
+    'Web',
+    'security',
+    'Router security',
+    'CORS, body size, security headers, API keys, and JWTs. The chain stays off until buildSecurityChain() is called.',
+    'Security hops run before the route cache. Authorization Bearer is a JWT, X-Api-Key is an API key, and anything else can be a session. A successful API key makes resolveUserID() return that user.',
+    static function () use ($meow): void {
+        subtestRun('25.1 CORS — listed origin on OPTIONS is a preflight', static function (): void {
+            $server = $_SERVER;
+            try {
+                $demo = demoCreateRoutedMeow('/notes', 'OPTIONS');
+                $_SERVER['HTTP_ORIGIN'] = 'https://app.example';
+                $cors = new CorsMiddleware(
+                    $demo,
+                    ['https://app.example'],
+                    ['GET', 'POST', 'OPTIONS'],
+                    ['Authorization', 'Content-Type', 'X-Api-Key']
+                );
+                code(
+                    '$cors = new CorsMiddleware($meow, [\'https://app.example\'], [\'GET\', \'POST\', \'OPTIONS\'], [\'Authorization\', \'Content-Type\', \'X-Api-Key\']);' . "\n"
+                    . '$cors->handle();  // ROUTE_EXP_PREFLIGHT, Access-Control-Allow-Origin echoed'
+                );
+                $codeResult = $cors->handle();
+                demoVar('code', $codeResult);
+                demoVar('allow-origin', $demo->response->header['Access-Control-Allow-Origin'] ?? null);
+                check($codeResult === RouteException::ROUTE_EXP_PREFLIGHT, 'listed OPTIONS origin returns PREFLIGHT');
+                check(
+                    ($demo->response->header['Access-Control-Allow-Origin'] ?? '') === 'https://app.example',
+                    'allow-origin echoes the request origin'
+                );
+                check(
+                    str_contains((string) ($demo->response->header['Access-Control-Allow-Headers'] ?? ''), 'X-Api-Key'),
+                    'preflight lists X-Api-Key'
+                );
+            } finally {
+                $_SERVER = $server;
+            }
+        }, 'An empty origins list does not handle OPTIONS. A matching origin is echoed; * is never sent.');
+
+        subtestRun('25.2 Body — Content-Length above maxBytes is 413', static function (): void {
+            $server = $_SERVER;
+            try {
+                $demo = demoCreateRoutedMeow('/notes', 'POST');
+                $_SERVER['CONTENT_LENGTH'] = '1048577';
+                $_SERVER['CONTENT_TYPE'] = 'text/plain';
+                $guard = new RequestConstraintMiddleware($demo, 1048576, true);
+                code(
+                    '$guard = new RequestConstraintMiddleware($meow, 1048576, true);' . "\n"
+                    . '// CONTENT_LENGTH 1048577 → ROUTE_EXP_PAYLOAD_TOO_LARGE'
+                );
+                $tooBig = $guard->handle();
+                $_SERVER['CONTENT_LENGTH'] = '12';
+                $_SERVER['CONTENT_TYPE'] = 'application/json; charset=utf-8';
+                $json = $guard->handle();
+                demoVar('too big', $tooBig);
+                demoVar('json post', $json);
+                check($tooBig === RouteException::ROUTE_EXP_PAYLOAD_TOO_LARGE, 'length above 1048576 is payload too large');
+                check($json === RouteException::ROUTE_EXP_SKIP, 'application/json with a charset is accepted');
+            } finally {
+                $_SERVER = $server;
+            }
+        }, 'requireJson applies to POST, PUT, and PATCH. The body itself is not read.');
+
+        subtestRun('25.3 Security headers — defaults, then HSTS', static function () use ($meow): void {
+            code(
+                'SecurityHeaders::apply($response, [' . "\n"
+                . '    \'enable\' => true,' . "\n"
+                . '    \'hsts\' => false,' . "\n"
+                . ']);'
+            );
+            $response = new Response($meow);
+            SecurityHeaders::apply($response, [
+                'enable' => true,
+                'xContentTypeOptions' => 'nosniff',
+                'xFrameOptions' => 'DENY',
+                'referrerPolicy' => 'no-referrer',
+                'hsts' => false,
+            ]);
+            demoVar('nosniff', $response->header['X-Content-Type-Options'] ?? null);
+            check(($response->header['X-Content-Type-Options'] ?? '') === 'nosniff', 'X-Content-Type-Options is nosniff');
+            check(($response->header['X-Frame-Options'] ?? '') === 'DENY', 'X-Frame-Options is DENY');
+            check(($response->header['Referrer-Policy'] ?? '') === 'no-referrer', 'Referrer-Policy is no-referrer');
+            check(!isset($response->header['Strict-Transport-Security']), 'hsts false leaves HSTS unset');
+            SecurityHeaders::apply($response, ['enable' => true, 'hsts' => true]);
+            check(
+                ($response->header['Strict-Transport-Security'] ?? '') === 'max-age=31536000',
+                'hsts true sets max-age=31536000'
+            );
+        }, 'webRun() applies the configured headers once, immediately before send().');
+
+        subtestRun('25.4 API key — hash is not the token, and authenticate resolves the user', static function () use ($meow): void {
+            $server = $_SERVER;
+            try {
+                $demo = demoCreateRoutedMeow('/notes', 'GET');
+                $user = new User($demo, new DataSource($demo, new ArraySourceAdapter([[
+                    'user_id' => 4,
+                    'user_name' => 'Ada',
+                    'login_name' => 'ada',
+                    'password' => 'x',
+                    'email' => 'ada@example.test',
+                    'status' => 1,
+                    'login_time' => 0,
+                    'logout_time' => 0,
+                    'last_active' => 0,
+                    'session_id' => '',
+                ]])));
+                $keys = new UserApiKey($demo, new DataSource($demo, new ArraySourceAdapter([])));
+                $manager = new UserManager($demo, $user, null, null, null, [
+                    'singleLogin' => false,
+                    'enableLog' => false,
+                    'sessionVarName' => 'demo_security_session',
+                    'auth' => ['methods' => ['session', 'apiKey', 'jwt'], 'require' => false],
+                ], 'system', $keys, null);
+                $token = $manager->issueApiKey(4, 'ci');
+                $row = $keys->findByPrefix(explode('_', $token, 3)[1]);
+                code(
+                    '$token = $manager->issueApiKey(4, \'ci\');' . "\n"
+                    . '$_SERVER[\'HTTP_X_API_KEY\'] = $token;' . "\n"
+                    . '$manager->authenticate($request);' . "\n"
+                    . '$manager->resolveUserID();'
+                );
+                demoVar('prefix', explode('_', $token, 3)[1] ?? '');
+                check(str_starts_with($token, 'mbk_'), 'token starts with mbk_');
+                check(is_array($row) && ($row['keyHash'] ?? '') !== $token, 'stored value is not the plaintext token');
+                check(
+                    is_array($row) && password_verify(hash('sha256', $token), (string) $row['keyHash']),
+                    'stored hash matches the SHA-256 digest'
+                );
+                unset($_SERVER['HTTP_AUTHORIZATION']);
+                $_SERVER['HTTP_X_API_KEY'] = $token;
+                $codeResult = $manager->authenticate($demo->request);
+                demoVar('authenticate', $codeResult);
+                demoVar('resolveUserID', $manager->resolveUserID());
+                check($codeResult === RouteException::ROUTE_EXP_SKIP, 'valid API key returns SKIP');
+                check($manager->resolveUserID() === 4, 'resolveUserID() returns the API-key user');
+            } finally {
+                $_SERVER = $server;
+            }
+        }, 'issueApiKey() returns the plaintext once. Revoke checks the digest, so a wrong secret with the same prefix does not revoke the key.');
+
+        subtestRun('25.5 JWT — round trip, and a short secret is rejected', static function () use ($meow): void {
+            $secret = str_repeat('demo-jwt-secret-', 2);
+            $revocations = new DataSource($meow, new ArraySourceAdapter([]));
+            code(
+                '$jwt = new UserJwt($meow, $revocations, $secret);' . "\n"
+                . '$token = $jwt->issue(9);' . "\n"
+                . '$jwt->verify($token);'
+            );
+            $jwt = new UserJwt($meow, $revocations, $secret);
+            $token = $jwt->issue(9);
+            demoVar('verify', $jwt->verify($token));
+            check($jwt->verify($token) === 9, 'issued JWT verifies as user 9');
+            check($jwt->revoke($token) === true, 'revoke stores the jti');
+            check($jwt->verify($token) === null, 'revoked JWT does not verify');
+            $threw = false;
+            try {
+                new UserJwt($meow, $revocations, 'too-short');
+            } catch (InvalidArgumentException $e) {
+                $threw = $e->getCode() === UserManager::ERR_JWT;
+            }
+            check($threw, 'a secret shorter than 32 bytes throws ERR_JWT');
+        }, 'Algorithm is HS256. Claims are iss, sub, iat, exp, and jti. Default ttl is 900 seconds.');
+
+        subtestRun('25.6 Public path — /login/ matches public /login', static function (): void {
+            $server = $_SERVER;
+            try {
+                $demo = demoCreateRoutedMeow('/login/', 'GET');
+                $user = new User($demo, new DataSource($demo, new ArraySourceAdapter([])));
+                $manager = new UserManager($demo, $user, null, null, null, [
+                    'singleLogin' => false,
+                    'enableLog' => false,
+                    'sessionVarName' => 'demo_security_public',
+                    'auth' => [
+                        'methods' => ['session'],
+                        'require' => true,
+                        'publicPaths' => ['/login'],
+                    ],
+                ]);
+                unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['HTTP_X_API_KEY']);
+                code(
+                    '\'publicPaths\' => [\'/login\'],' . "\n"
+                    . '$manager->authenticate($request);  // path /login/ is SKIP even when require is true'
+                );
+                $codeResult = $manager->authenticate($demo->request);
+                demoVar('code', $codeResult);
+                check($codeResult === RouteException::ROUTE_EXP_SKIP, '/login/ is public when the entry is /login');
+            } finally {
+                $_SERVER = $server;
+            }
+        }, 'A public entry that ends with / is a prefix. Other paths still need a credential when require is true.');
+
+        subtestRun('25.7 buildSecurityChain — a normal GET still reaches the leaf', static function (): void {
+            $demo = demoCreateRoutedMeow('/', 'GET');
+            $dir = $demo->config->data['Router']['ratelimit']['filePath'] ?? '';
+            if (is_string($dir) && $dir !== '' && !is_dir($dir)) {
+                mkdir($dir, 0777, true);
+            }
+            code(
+                '$demo->router->buildSecurityChain();' . "\n"
+                . '$demo->router->register(new ExactRouteHandler($demo, \'/\', new DemoEchoLeaf($demo), \'GET\'));' . "\n"
+                . '$demo->router->route();'
+            );
+            $demo->router->buildSecurityChain();
+            $demo->router->register(new ExactRouteHandler($demo, '/', new DemoEchoLeaf($demo), 'GET'));
+            $recipe = $demo->router->route();
+            demoVar('controller', $recipe['controller'] ?? null);
+            check(($recipe['controller'] ?? null) === DemoEcho::class, 'empty CORS list does not stop a GET');
+            check(($recipe['action'] ?? null) === 'run', 'the leaf action is still run');
+        }, 'Pass a UserManager to buildSecurityChain() when the same request must be authenticated. Without that argument the chain is CORS, rate limit, and the body check.');
+    }
+);
+
 $meow->profiler->record('Showcase Program Completed', 'demo.php');
 $meow->profiler->resetGroup();
+
+section('Showcase & Profiler Report');
 
 section('Showcase Report');
 

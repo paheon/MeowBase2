@@ -71,8 +71,8 @@ class Response {
         $defHeaders = $this->meow->config->data['MeowBase']['htmlHeaders']['default'];
         $this->header = (is_array($defHeaders) && $defHeaders) ? $defHeaders : [];
 
-        // Default content type from output type (optional explicit override) //
-        $this->contentType = $this->setContentType($outputType);
+        // setContentType() writes the property. It returns void, so do not assign the call.
+        $this->setContentType($outputType);
     }
 
     public function setContentType(string $contentType): void {
@@ -221,6 +221,9 @@ class Response {
             $this->content = $content;
         }
 
+        // Content type follows the current output type, including changes made after construction.
+        $this->setContentType($this->outputType);
+
         // Content Filter //
         $prepare = match ($this->outputType) {
             self::TYPE_HTML => $this->filterHTML(),
@@ -276,7 +279,7 @@ class Response {
                 ob_flush();
             }
             // Set content //
-            echo $this->content;
+            echo $this->content ?? '';
         }    
 
         // End output buffer //

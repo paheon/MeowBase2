@@ -30,6 +30,7 @@ MeowBase::webRun()
    $this->response = $this->controller->{$info['action']}()
 6. triggerEvent("onAfterController")
 7. triggerEvent("onBeforeResponse")
+   SecurityHeaders::apply()
    $this->response->send()
 8. triggerEvent("onAfterResponse")
 9. 若有緩衝則 ob_end_flush()
@@ -42,10 +43,14 @@ MeowBase::webRun()
 | 解析控制器 | `Router::route()` | 快取命中或 hop 巡覽 → `{controller, action, routeInfo}` |
 | 路由後 | 事件 `onAfterRouting` | 路由完成後掛鉤 |
 | 執行控制器 | `MeowBase::webRun()` | 以 `routeInfo` 實例化 Controller，呼叫 `$controller->{$action}()` |
-| 送出回應 | `MeowBase::webRun()` | 呼叫 `$meow->response->send()`（事件 `onBeforeResponse`／`onAfterResponse`） |
+| 送出回應 | `MeowBase::webRun()` | 先 `SecurityHeaders::apply()`，再唯一一次 `$meow->response->send()`（事件 `onBeforeResponse`／`onAfterResponse`） |
 | 沖洗 | `MeowBase::webRun()` | 結束／沖洗輸出緩衝 |
 
 **建構期 (Bootstrap)** 發生在 `webRun()` 之前：`Config::initialize()` + `loadConfig()`、`Container::invalidateServiceEntries()`、解析 `SysLog` 與 `Profiler`。若 `webAccess` 為 true（非 CLI 時預設），另建立 `Request`、`Router`、`Response`。`webAccess = false`（典型 CLI）時這些 HTTP 物件為 `null`，通常**不要**呼叫 `webRun()`。
+
+**建構函式之前**，行程會先載入 Composer，並建立 `Container`。建構時註冊 Config、MeowBase、Profiler 和 SysLog。Cache、CachedDB、Mail 和 Queue 的工廠要等到該服務第一次 `get()` 或 `make()` 才載入。`has()` 仍會把這些服務視為存在。傳給 `new Container([...])` 的定義會保留，該 id 不會因此載入對應的工廠檔。這台 XAMPP 的 PHP 把 OPcache 註解掉了（`php.ini` 裡的 `zend_extension=opcache`），所以有載入的檔案每個請求都會重新解析。延遲註冊之前的一次冷啟動 CLI 量測裡，`vendor/autoload.php` 約 136 ms，`new Container()` 又約 144 ms，之後才進入 `MeowBase::__construct`。Apache 打開 OPcache（`zend_extension=opcache` 與 `opcache.enable=1`）後，編譯結果會留在伺服器行程裡。只開 `opcache.enable_cli=1` 不會讓下一次 `php.exe` 變快，因為那個快取會跟行程一起結束。設定載入不是慢的部分：`checkUpdate` 為 false 時，`loadConfig()` 讀的是已序列化的 `MeowBase.conf`。
+
+安全鏈不是建構的一部分。需要 CORS、速率限制、正文檢查和可選認證時，在啟動後呼叫 `$meow->router->buildSecurityChain($users)`。見 [Router](Router.md)。
 
 ## 使用說明 (Usage)
 
@@ -186,7 +191,7 @@ if ($ok) {
 | :--- | :--- |
 | `__construct(Container $container, Config $config, array $localConfig = [], ?bool $webAccess = null)` | 初始化框架、設定、效能分析器、日誌記錄器和 Web 物件。 |
 | `clearAllCache(): ?bool` | 清除所有標記為 `MEOWBASE2` 和 `MEOW_ROUTER` 的快取。 |
-| `webRun(): void` | 路由、以 `routeInfo` 實例化 Controller、呼叫 `$controller->{$action}()`，再 `response->send()`。 |
+| `webRun(): void` | 路由、以 `routeInfo` 實例化 Controller、呼叫 `$controller->{$action}()`、套用安全頭，再 `response->send()` 一次。 |
 | `getCache(): ?Cache` | `$cache` 仍為 null 時從容器延遲初始化。 |
 | `$devMode` (bool) | 開發模式標記 (透過魔術 Getter 存取)。 |
 | `$webAccess` (bool) | Web 存取標記 (透過魔術 Getter 存取)。 |

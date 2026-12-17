@@ -49,9 +49,36 @@ logout() → 清除 session → updateUserStatus(logout)
 | 登入 | `login` | 驗證密碼 → session；可選 `singleLogin` 使舊工作階段失效 |
 | Session | `isLoggedIn` / `continueLogin` / `touchSession` | 驗證／還原／延長存活時間 |
 | 檢查 | `checkUserPermission` | 有效值**嚴格大於** `$level` 時為 true |
-| 登出 | `logout` | 結束 session 並更新登出狀態 |
+| 登出 | `logout` | 結束 session 並更新登出狀態。不會撤銷 API key 或 JWT。 |
 
 預設值在 `meow-data/config/UserCtrl/000-UserCtrl.php`，對應 `Config::$data['UserCtrl']['system']`。建構子 `$localConfig` 會蓋上去（見 Config Reference）。
+
+## API key、JWT 與 authenticate
+
+`UserManager` 也可以接受 API key 或 HS256 JWT。把 `UserApiKey` 和 `UserJwt` 放在建構子最後兩個參數。網站允許的方法是 `auth.methods`（預設 `['session']`）。`auth.require` 預設 false：沒有憑證就略過；已啟用的方法若憑證不正確則回 401，不會改試下一種。
+
+憑證順序：`Authorization: Bearer` 是 JWT，`X-Api-Key` 是 API key，否則是帶有 `login` 與 `userID` 的 session。提交的方法若不在允許清單中，回 401。
+
+```php
+$keys = new UserApiKey($meow, $keySource);
+$jwt = new UserJwt($meow, $revokeSource, $secret); // secret 至少 32 位元組
+$manager = new UserManager($meow, $user, null, null, null, [
+    'auth' => ['methods' => ['session', 'apiKey', 'jwt'], 'require' => false],
+], 'system', $keys, $jwt);
+
+$token = $manager->issueApiKey($userID, 'ci'); // 明文只回傳一次；儲存的是前綴加上雜湊
+$code = $manager->authenticate($request);      // SKIP 或 ROUTE_EXP_UNAUTHORIZED
+```
+
+| 憑證 | 儲存 | 成功時 |
+|---|---|---|
+| API key | 文字是 `mbk_`、8 字元前綴、`_`、再加 32 個隨機位元組的十六進位。資料列儲存 `password_hash(hash('sha256', $token))`。`ttl` 為 0 表示不過期。 | `resolveUserID()` 回傳該使用者。API 身分請讀 `resolveUserID()`，不要用 `isLoggedIn()`。 |
+| JWT | 聲明為 `iss`、`sub`（使用者 ID 字串）、`iat`、`exp`、`jti`。預設 ttl 900、發行者 `meowbase`、演算法 HS256。撤銷時儲存 `jti`。 | 與 API key 相同。空的或短於 32 位元組的 secret 會拋出 `UserManager::ERR_JWT`（14）。 |
+| Session | 既有的 `login()` session。 | 另外檢查 `loginLifeTime`；`singleLogin` 為 true 時也檢查 `sessionID`。失敗是 401，而且不會呼叫 `logout()`。 |
+
+`authenticate()` 不呼叫 `updateUserStatus()`，也不改寫 `sessionID`。公開路徑（`auth.publicPaths`，完全相符，或以 `/` 結尾的前綴）會在檢查憑證前回傳 SKIP。`/login/` 能對上公開路徑 `/login`。
+
+`Router::buildSecurityChain($manager)` 會註冊全站認證。路由級 `AuthMiddleware` 若自帶方法清單，就一定要有憑證，並與網站清單取交集。權限失敗維持 `ROUTE_EXP_PROHITBITED`（403）。
 
 ## 使用說明 (Usage)
 
@@ -162,7 +189,7 @@ if ($userManager->isLoggedIn()) {
 
 ## 常用 members（精簡）
 
-- **UserManager**: `login()`, `logout()`, `isLoggedIn()`, `checkUserPermission()`, `createUser()`, `addUserToGroup()`
+- **UserManager**: `login()`, `logout()`, `isLoggedIn()`, `authenticate()`, `issueApiKey()`, `issueJwt()`, `checkUserPermission()`, `createUser()`, `addUserToGroup()`
 - **User**: `getUserByID()`, `getUserByLoginName()`
 - **UserGroup**: `getUserGroupByID()`, `getGroupsByUser()`
 - **UserPerm**: `getUserPerm()`, `getGroupPerm()`
@@ -177,12 +204,17 @@ if ($userManager->isLoggedIn()) {
 | `const` | `PASSWORD_ENCRYPTED` | 標示密碼會進行雜湊處理 (`encrypted`)。 |
 | `const` | `LOGIN_LIFE_TIME` | 預設登入的有效存活時間 (秒) (3600)。 |
 | `method` | `static resetSharedLocalSessions(): void` | 清除 UserCtrl demo/測試使用的 `$_SESSION` 鍵（`meow_user*` / `userctrl_*`）。 |
-| `method` | `__construct(MeowBase $meow, User $userObj, ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null, array $localConfig = [], string $configName = 'system')` | 以已建構的儲存物件建立管理員。`$localConfig` 會蓋過 `Config::$data['UserCtrl'][$configName]`。 |
+| `method` | `__construct(MeowBase $meow, User $userObj, ?Password $pwdObj = null, ?UserGroup $userGroupObj = null, ?UserPerm $userPermObj = null, array $localConfig = [], string $configName = 'system', ?UserApiKey $apiKey = null, ?UserJwt $jwt = null)` | 以已建構的儲存物件建立管理員。`$localConfig` 會蓋過 `Config::$data['UserCtrl'][$configName]`。兩個憑證儲存是最後的可選參數。 |
+| `method` | `authenticate(Request $request, ?array $methods = null, ?bool $require = null): int` | 回傳 `ROUTE_EXP_SKIP` 或 `ROUTE_EXP_UNAUTHORIZED`。不會開始或結束瀏覽器 session。 |
+| `method` | `issueApiKey(int $userID, string $name = ''): string` | 明文 API key 只回傳一次。沒有傳入 `UserApiKey` 時拋出 `ERR_API_KEY`（13）。 |
+| `method` | `revokeApiKey(string $token): bool` | SHA-256 摘要相符才撤銷。錯誤密鑰回傳 false。 |
+| `method` | `issueJwt(int $userID): string` | 回傳 HS256 JWT。沒有傳入 `UserJwt` 時拋出 `ERR_JWT`（14）。 |
+| `method` | `revokeJwt(string $token): bool` | 儲存令牌的 `jti`。無法解碼時回傳 false。 |
 | `method` | `login(string $loginName, string $password, ?bool $forceLogin = null): bool` | 驗證使用者並啟動 Session 登入。 |
 | `method` | `logout(): void` | 終止使用者 Session 並更新其登出狀態。 |
 | `method` | `continueLogin(): bool` | 驗證並恢復現有 Session。 |
 | `method` | `isLoggedIn(bool $forceLogout = true): bool` | 檢查當前 Session 是否處於活躍及有效狀態。 |
-| `method` | `resolveUserID(?int $userID = null): ?int` | 回傳傳入的 ID，若未傳入則自動解析當前登入者的 ID。 |
+| `method` | `resolveUserID(?int $userID = null): ?int` | 回傳傳入的 ID。API key 或 JWT 成功後，會在 `isLoggedIn()` 之前回傳該使用者。Session 使用者仍走 `isLoggedIn()`。 |
 | `method` | `touchSession(?int $currTime = null): bool` | 延長當前 Session 的有效存活時間。 |
 | `method` | `getSessionID(): ?string` | 獲取當前 Session 的 ID。 |
 | `method` | `changePassword(?string $newPassword = null, ?string $oldPassword = null): string\|false` | 變更當前使用者的密碼。 |
