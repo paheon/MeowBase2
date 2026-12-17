@@ -1044,10 +1044,10 @@ class UserManager {
             return RouteException::ROUTE_EXP_UNAUTHORIZED;
         }
         $this->user = $userRec;
-        $this->loadCurrentUserData($userID);
         if ($presented === 'apiKey' || $presented === 'jwt') {
             $this->credentialAuthenticated = true;
         }
+        $this->loadCurrentUserData($userID);
         return RouteException::ROUTE_EXP_SKIP;
     }
 

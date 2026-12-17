@@ -28,6 +28,7 @@ use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\SysLog\SysLog;
 use Paheon\MeowBase2\UserCtrl\User;
 use Paheon\MeowBase2\UserCtrl\UserApiKey;
+use Paheon\MeowBase2\UserCtrl\UserGroup;
 use Paheon\MeowBase2\UserCtrl\UserJwt;
 use Paheon\MeowBase2\UserCtrl\UserManager;
 use PHPUnit\Framework\TestCase;
@@ -174,12 +175,28 @@ final class AuthenticateTest extends TestCase {
         self::assertTrue($_SESSION['userctrl_auth_session']['login'] ?? false);
     }
 
+    public function testApiKeyWithGroupAndSingleLoginKeepsUser(): void {
+        $stack = $this->manager([], ['singleLogin' => true], true);
+        $manager = $stack['manager'];
+        $userID = $this->createUser($stack['user']);
+        $token = $manager->issueApiKey($userID, 'ci');
+        unset($_SERVER['HTTP_AUTHORIZATION']);
+        $_SERVER['HTTP_X_API_KEY'] = $token;
+
+        $code = $manager->authenticate($this->request('/notes'));
+
+        self::assertSame(RouteException::ROUTE_EXP_SKIP, $code);
+        self::assertSame($userID, $manager->resolveUserID());
+        self::assertIsArray($manager->user);
+        self::assertSame($userID, (int) $manager->user['userID']);
+    }
+
     /**
      * @param array<string, mixed> $auth
      * @param array<string, mixed> $config
      * @return array{manager: UserManager, user: User}
      */
-    private function manager(array $auth = [], array $config = []): array {
+    private function manager(array $auth = [], array $config = [], bool $withGroup = false): array {
         $meow = $this->meow();
         $userDb = $this->userDb();
         $user = new User($meow, new DataSource($meow, new CachedDBSourceAdapter($userDb, 'users')));
@@ -194,7 +211,15 @@ final class AuthenticateTest extends TestCase {
             'require' => false,
         ], $auth);
 
-        $manager = new UserManager($meow, $user, null, null, null, array_merge([
+        $group = null;
+        if ($withGroup) {
+            $group = new UserGroup(
+                $meow,
+                new DataSource($meow, new ArraySourceAdapter([])),
+                new DataSource($meow, new ArraySourceAdapter([]))
+            );
+        }
+        $manager = new UserManager($meow, $user, null, $group, null, array_merge([
             'sessionVarName' => 'userctrl_auth_session',
             'singleLogin' => false,
             'enableLog' => false,
