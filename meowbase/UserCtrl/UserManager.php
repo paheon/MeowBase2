@@ -14,11 +14,13 @@
 namespace Paheon\MeowBase2\UserCtrl;
 
 use InvalidArgumentException;
+use Paheon\MeowBase2\HTML\Request;
 use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\SysLog\SysLog;
+use Paheon\MeowBase2\Tools\Password;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
-use Paheon\MeowBase2\Tools\Password;
 
 class UserManager {
 
@@ -354,6 +356,9 @@ class UserManager {
 
         if ($userID !== null) {
             return $userID;
+        }
+        if (is_array($this->user) && array_key_exists('userID', $this->user)) {
+            return (int) $this->user['userID'];
         }
         if (!$this->isLoggedIn()) {
             $this->lastError = "User not logged in";
@@ -1002,6 +1007,113 @@ class UserManager {
             'ttl' => (int) ($apiKey['ttl'] ?? 0),
             'prefixLength' => (int) ($apiKey['prefixLength'] ?? 8),
         ];
+    }
+
+    /**
+     * Resolve session, API key, or JWT into the current user.
+     * Returns ROUTE_EXP_SKIP or ROUTE_EXP_UNAUTHORIZED. Does not touch login status.
+     */
+    public function authenticate(Request $request, ?array $methods = null, ?bool $require = null): int {
+        $configured = $this->userConfig['auth']['methods'] ?? ['session'];
+        if (!is_array($configured)) {
+            $configured = ['session'];
+        }
+        $allowed = $methods === null ? $configured : array_values(array_intersect($configured, $methods));
+        $require = $require ?? (bool) ($this->userConfig['auth']['require'] ?? false);
+        $public = $this->userConfig['auth']['publicPaths'] ?? [];
+        $path = $request->getPath();
+        if ($this->isPublicPath($path, is_array($public) ? $public : [])) {
+            return RouteException::ROUTE_EXP_SKIP;
+        }
+        $presented = $this->presentedMethod($request);
+        if ($presented !== null && !in_array($presented, $allowed, true)) {
+            return RouteException::ROUTE_EXP_UNAUTHORIZED;
+        }
+        $userID = $this->userIdFromCredential($request, $presented);
+        if ($userID === null) {
+            if ($presented !== null || $require) {
+                return RouteException::ROUTE_EXP_UNAUTHORIZED;
+            }
+            return RouteException::ROUTE_EXP_SKIP;
+        }
+        $userRec = $this->getUserByID($userID, true, false);
+        if (!$userRec) {
+            return RouteException::ROUTE_EXP_UNAUTHORIZED;
+        }
+        $this->user = $userRec;
+        $this->loadCurrentUserData($userID);
+        return RouteException::ROUTE_EXP_SKIP;
+    }
+
+    private function presentedMethod(Request $request): ?string {
+        $authorization = $this->credentialHeader($request, 'Authorization', 'HTTP_AUTHORIZATION');
+        if ($authorization !== '' && strncasecmp($authorization, 'Bearer ', 7) === 0) {
+            return 'jwt';
+        }
+        $apiKey = $this->credentialHeader($request, 'X-Api-Key', 'HTTP_X_API_KEY');
+        if ($apiKey !== '') {
+            return 'apiKey';
+        }
+        $session = $this->getSessionVar();
+        if (($session['login'] ?? null) === true && array_key_exists('userID', $session)) {
+            return 'session';
+        }
+        return null;
+    }
+
+    private function userIdFromCredential(Request $request, ?string $presented): ?int {
+        if ($presented === 'jwt') {
+            if ($this->jwt === null) {
+                return null;
+            }
+            $token = trim(substr($this->credentialHeader($request, 'Authorization', 'HTTP_AUTHORIZATION'), 7));
+            if ($token === '') {
+                return null;
+            }
+            return $this->jwt->verify($token);
+        }
+        if ($presented === 'apiKey') {
+            if ($this->apiKeys === null) {
+                return null;
+            }
+            return $this->apiKeys->verify($this->credentialHeader($request, 'X-Api-Key', 'HTTP_X_API_KEY'));
+        }
+        if ($presented === 'session') {
+            $session = $this->getSessionVar();
+            if (!array_key_exists('userID', $session) || $session['userID'] === null || $session['userID'] === '') {
+                return null;
+            }
+            return (int) $session['userID'];
+        }
+        return null;
+    }
+
+    /**
+     * @param list<mixed> $public
+     */
+    private function isPublicPath(string $path, array $public): bool {
+        foreach ($public as $entry) {
+            $entry = (string) $entry;
+            if ($path === $entry) {
+                return true;
+            }
+            if (str_ends_with($entry, '/') && str_starts_with($path, $entry)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function credentialHeader(Request $request, string $infoKey, string $serverKey): string {
+        $info = $request->info;
+        if (is_array($info) && array_key_exists($infoKey, $info) && is_scalar($info[$infoKey])) {
+            $value = trim((string) $info[$infoKey]);
+            if ($value !== '') {
+                return $value;
+            }
+        }
+        $server = $_SERVER[$serverKey] ?? '';
+        return is_scalar($server) ? trim((string) $server) : '';
     }
 
 }

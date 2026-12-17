@@ -17,15 +17,20 @@
 namespace Paheon\MeowBase2\Router;
 
 use Paheon\MeowBase2\Cache\Cache;
-use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\MeowBase;
+use Paheon\MeowBase2\Router\Middleware\AuthMiddleware;
+use Paheon\MeowBase2\Router\Middleware\CorsMiddleware;
+use Paheon\MeowBase2\Router\Middleware\RateLimitMiddleware;
+use Paheon\MeowBase2\Router\Middleware\RequestConstraintMiddleware;
 use Paheon\MeowBase2\Router\MiddlewareInterface;
 use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\Router\RouteExceptionInterface;
 use Paheon\MeowBase2\Router\RouteHandlerInterface;
-use Paheon\MeowBase2\Trait\PropertyCtrl;
-use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\SysLog\SysLog;
+use Paheon\MeowBase2\Trait\ErrorCtrl;
+use Paheon\MeowBase2\Trait\PropertyCtrl;
+use Paheon\MeowBase2\UserCtrl\UserManager;
 
 class Router {
 
@@ -73,6 +78,46 @@ class Router {
 
     public function registerSecurity(MiddlewareInterface $middleware): void {
         $this->securityChain[] = $middleware;
+    }
+
+    public function buildSecurityChain(?UserManager $users = null): void {
+        $this->securityChain = [];
+        $routerConfig = $this->meow->config->data['Router'] ?? [];
+        if (!is_array($routerConfig)) {
+            $routerConfig = [];
+        }
+        $cors = is_array($routerConfig['cors'] ?? null) ? $routerConfig['cors'] : [];
+        $this->registerSecurity(new CorsMiddleware(
+            $this->meow,
+            $this->securityStringList($cors['origins'] ?? null, []),
+            $this->securityStringList($cors['methods'] ?? null, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']),
+            $this->securityStringList($cors['headers'] ?? null, ['Authorization', 'Content-Type', 'X-Api-Key'])
+        ));
+        $this->registerSecurity(new RateLimitMiddleware($this->meow));
+        $body = is_array($routerConfig['body'] ?? null) ? $routerConfig['body'] : [];
+        $maxBytes = array_key_exists('maxBytes', $body) ? (int) $body['maxBytes'] : 1048576;
+        $requireJson = array_key_exists('requireJson', $body) ? (bool) $body['requireJson'] : false;
+        $this->registerSecurity(new RequestConstraintMiddleware($this->meow, $maxBytes, $requireJson));
+        if ($users !== null) {
+            $this->registerSecurity(new AuthMiddleware($this->meow, null, $users, null));
+        }
+    }
+
+    /**
+     * @param list<string> $default
+     * @return list<string>
+     */
+    private function securityStringList(mixed $value, array $default): array {
+        if (!is_array($value)) {
+            return $default;
+        }
+        $out = [];
+        foreach ($value as $item) {
+            if (is_scalar($item)) {
+                $out[] = (string) $item;
+            }
+        }
+        return $out;
     }
 
     public function cacheKey(): string {
