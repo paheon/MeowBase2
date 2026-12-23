@@ -7,7 +7,7 @@
  * share the same rules.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 1.3.3
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\Tools
  */
@@ -29,6 +29,9 @@ class Url  {
     protected bool      $fullUrl;           // Default not to use full Url
 
     // Constructor //
+    /**
+     * Stores the home base URL via setHome and whether genUrl should emit absolute URLs by default.
+     */
     public function __construct(?string $home = null, bool $fullUrl = false) {
         //$this->denyWrite = array_merge($this->denyWrite, [ 'home' ]);
         $this->setHome($home);
@@ -36,6 +39,10 @@ class Url  {
     }
 
     // Setter //
+    /**
+     * Sets the home base to scheme, host, optional port, and path from $home. Query and fragment are dropped.
+     * A null or empty $home clears the stored base.
+     */
     public function setHome(?string $home = null):void {
         if ($home) {
             // Recons
@@ -52,6 +59,10 @@ class Url  {
     }
 
     // Convert full URL to relative URL //
+    /**
+     * Converts $fullUrl to a path relative to home when scheme, host, and port match.
+     * Returns null when home is unset, $fullUrl is not absolute, or the origin differs. Query and fragment are kept.
+     */
     public function full2rel(string $fullUrl):?string {
         if (!$this->home) {
             return null;
@@ -100,6 +111,9 @@ class Url  {
     }
 
     // Convert relative URL to full URL //
+    /**
+     * Joins $relUrl onto the home base. Returns null when home is unset, $relUrl is empty, or $relUrl already looks absolute.
+     */
     public function rel2full(string $relUrl):?string {
         if (!$this->home) {
             return null;
@@ -117,12 +131,19 @@ class Url  {
     }
 
     // Join path //
+    /**
+     * Joins one or two path segments and collapses backslashes and repeated slashes to a single slash.
+     */
     static public function joinPath(string $path1, ?string $path2 = null):string {
         $path = (is_null($path2)) ? $path1 : $path1."/".$path2;
         return preg_replace('/[\\\\]|[\/]{2,}/', '/', $path);
     }
 
     // Build Url base on home url //
+    /**
+     * Builds a URL from $path plus optional query and fragment.
+     * When full-URL mode is on and home is set, prefixes home. $fullUrl overrides the instance default when not null.
+     */
     public function genUrl(string $path, array $query = [], string $fragment = "", ?bool $fullUrl = null):string {
         $fullUrl = $fullUrl ?? $this->fullUrl;
         if ($fullUrl && $this->home) {
@@ -135,6 +156,10 @@ class Url  {
     }
 
     // Compose Url //
+    /**
+     * Assembles a URL from scheme, host, port, path, query, and fragment.
+     * Ensures the path starts with /. If $path already contains ?, that query is used only when $query is empty.
+     */
     static public function composeUrl(string $scheme = "", string $host = "", ?int $port = null, string $path = "", string|array $query = "", string $fragment = ""):string {
         $url = "";
         if ($scheme)    $url .= $scheme."://";
@@ -161,6 +186,10 @@ class Url  {
     }
 
     // Modify Url //
+    /**
+     * Rebuilds $srcUrl, substituting keys present in $replace (scheme, user, pass, host, port, path, query, fragment).
+     * Query replacements are merged into the existing query. Userinfo currently reads an undefined $option for the user part.
+     */
     static public function modifyUrl(string $srcUrl, array $replace):string {
 
         $url = parse_url($srcUrl);
@@ -211,6 +240,10 @@ class Url  {
     } 
 
     // Get url info //
+    /**
+     * Performs a HEAD-style cURL request to $url and returns curl_getinfo, or false on init or transfer failure.
+     * Default options skip TLS verification, follow redirects, and send a browser User-Agent. $curlOptList overrides those defaults.
+     */
     public function urlInfo(string $url, array $curlOptList = []):array|false {
         $this->lastError = "";
         $header = "";
@@ -250,6 +283,9 @@ class Url  {
     }
 
     // Convert to string //
+    /**
+     * Returns the stored home base URL, or an empty string when home is unset.
+     */
     public function __toString():string {
         return $this->home ?? "";
     }

@@ -352,3 +352,10 @@ Date `transform` closures are **not** stored in the config file (it is serialize
 | `userGroupLink.table` / `userGroupLink.schema` | | `users_groups_link` | User–group link resource. |
 | `userPerm.table` / `userPerm.schema` | | `users_perm` | Direct user permissions. |
 | `userGroupPerm.table` / `userGroupPerm.schema` | | `users_groups_perm` | Group permissions. |
+| `userApiKey.table` / `userApiKey.schema` | | `user_api_key` | API key prefix, hash, expiry, and revoked flag. |
+| `userJwtRevoke.table` / `userJwtRevoke.schema` | | `user_jwt_revoke` | Revoked JWT `jti` values. |
+| `auth.methods` | list | `['session']` | Enabled credential methods. A route list is intersected with this. |
+| `auth.require` | bool | `false` | `false`: no credential skips auth. A bad credential for an enabled method is 401. |
+| `auth.publicPaths` | list | `[]` | Exact path, or a prefix when the entry ends with `/`. Checked before methods and `require`. |
+| `auth.jwt.secret` / `ttl` / `issuer` | | `''` / `900` / `meowbase` | HS256 secret must be at least 32 bytes. `ttl` is seconds. |
+| `auth.apiKey.ttl` / `prefixLength` | | `0` / `8` | `ttl` 0 means no expiry until revoked. |

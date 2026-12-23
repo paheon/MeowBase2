@@ -60,6 +60,9 @@ class ProcessPool {
     protected int $desiredWorkers;
 
     /**
+     * Stores worker launch settings, clamps min/max counts, and enables RuntimeException on errors.
+     * Throws InvalidArgumentException when phpBinary, scriptPath, or workerFlag is empty.
+     *
      * @param list<string> $workerArgs Base CLI args passed to each worker.
      *     - Standby workers get these args as-is.
      *     - Burst workers will auto-add `--once` and `--max=<burstMaxJobs>`
@@ -111,6 +114,9 @@ class ProcessPool {
         }
     }
 
+    /**
+     * Returns true when $exitCode equals EXIT_HAD_WORK (0), meaning the child processed at least one job.
+     */
     public static function exitCodeMeansHadWork(int $exitCode): bool {
         return $exitCode === self::EXIT_HAD_WORK;
     }
@@ -122,7 +128,11 @@ class ProcessPool {
         return $this->desiredWorkers;
     }
 
-    /** @return list<string> */
+    /**
+     * Returns the standby-mode argv used to launch a worker: php binary, script, worker flag, then workerArgs.
+     *
+     * @return list<string>
+     */
     public function buildWorkerCommand(): array {
         return $this->buildWorkerCommandForMode(self::MODE_STANDBY);
     }
@@ -152,6 +162,10 @@ class ProcessPool {
         ], Syslog::DEBUG);
     }
 
+    /**
+     * Reaps exited children, restores standby workers to workerMin, then spawns burst workers up to the target count.
+     * When the pool is idle at workerMin and workerMax is higher, temporarily raises the target by one as a probe.
+     */
     public function tick(): void {
         //$this->log->sysLogContext(__METHOD__." - Tick the process pool", ['children' => $this->children], Syslog::DEBUG);
         $this->reapExited(true);
@@ -191,6 +205,10 @@ class ProcessPool {
         ], Syslog::DEBUG);
     }
 
+    /**
+     * Sends SIGTERM to every child, waits up to $timeoutSec while reaping, then SIGKILLs leftovers and closes pipes.
+     * Clears the children list when finished.
+     */
     public function stop(int $timeoutSec = 5): void {
         $this->log->sysLogContext(__METHOD__." - Stopping the process pool", ['children' => $this->children], Syslog::DEBUG);
 
@@ -223,11 +241,19 @@ class ProcessPool {
         $this->log->sysLog(__METHOD__." - Successfully stopped the process pool", Syslog::DEBUG);
     }
 
+    /**
+     * Returns true when at least one child process is still tracked.
+     */
     public function hasChildren(): bool {
         return $this->children !== [];
     }
 
-    /** @return list<string> */
+    /**
+     * Builds the worker argv for $mode. Burst mode adds --once and --max=burstMaxJobs when those flags are missing.
+     * Throws InvalidArgumentException for an unknown mode.
+     *
+     * @return list<string>
+     */
     protected function buildWorkerCommandForMode(string $mode): array {
         $args = $this->workerArgs;
         if ($mode === self::MODE_BURST) {
@@ -256,6 +282,9 @@ class ProcessPool {
         );
     }
 
+    /**
+     * Clamps desiredWorkers into [workerMin, workerMax] and returns the clamped value.
+     */
     protected function clampDesiredToBounds(): int {
         if ($this->desiredWorkers < $this->workerMin) {
             $this->desiredWorkers = $this->workerMin;
@@ -268,6 +297,9 @@ class ProcessPool {
     }
 
     /**
+     * Starts one worker in $mode with piped stdio, sets pipes non-blocking, and appends the child to the pool.
+     * Throws RuntimeException when proc_open fails.
+     *
      * @throws RuntimeException
      */
     protected function spawnOne(string $mode): void {
@@ -305,6 +337,9 @@ class ProcessPool {
     }
 
     /**
+     * Closes finished children, drains their pipes, and optionally scales desiredWorkers from burst exit codes.
+     * EXIT_HAD_WORK grows the pool toward workerMax; any other burst exit shrinks it toward workerMin.
+     *
      * @param bool $adjustDesired Whether to adjust desired worker count based on burst exits.
      */
     protected function reapExited(bool $adjustDesired): void {

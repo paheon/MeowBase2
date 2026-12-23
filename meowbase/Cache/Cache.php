@@ -43,6 +43,10 @@ class Cache {
     public      bool    	$enable     = true;         	// Cache enable
 	
     // Constructor //
+    /**
+     * Stores cache config, the TagAwareAdapter pool, adapter name, and enable flag.
+     * The current CacheItem starts unset until findItem() or isHit().
+     */
     public function __construct(
         array $cacheConfig,
         ?TagAwareAdapter $pool,
@@ -58,24 +62,39 @@ class Cache {
     }
 
     // Getter //
+    /**
+     * Returns the siteID from cache config, used to isolate keys and tags.
+     */
     public function getSiteID():string {
         return $this->config['siteID'];
     }
 
+    /**
+     * Returns the adapter name this Cache was constructed with (files, array, memcached, redis).
+     */
     public function getAdapter(): string {
         return $this->adpater;
     }
 
+	/**
+	 * Returns the current cache item key, or null when no item is loaded.
+	 */
 	public function getKey():?string {
 		if (is_null($this->item)) return null;
 		return $this->item->getKey();
 	}
+	/**
+	 * Returns metadata for the current cache item, or null when no item is loaded.
+	 */
 	public function getMetadata():?array {
 		if (is_null($this->item)) return null;
 		return $this->item->getMetadata();
 	}
 
     // Clear cache //
+    /**
+     * Clears the whole cache pool. When $prune is true, expired filesystem entries are also pruned.
+     */
     public function clear(bool $prune = true): void {
         if (is_object($this->pool))  { 
 			$this->pool->clear();
@@ -86,11 +105,18 @@ class Cache {
     }
     
     // Clear site cache //
+	/**
+	 * Invalidates every cache entry tagged with this siteID.
+	 */
 	public function clearSite(bool $prune = true):?bool {
 	    return $this->delItemByTag($this->config["siteID"], $prune);
 	}
 
     // Safe Key //
+    /**
+     * Hashes siteID plus $key into an md5 cache key. Arrays and objects are JSON-encoded.
+     * Null, resources, or failed JSON encoding return null.
+     */
     public function safeKey(mixed $key):?string {
 		if (is_null($key) || is_resource($key)) {
 			return null;
@@ -102,6 +128,9 @@ class Cache {
         return md5($this->config['siteID'].$key);
     }
 	
+    /**
+     * Hashes one tag or each tag in an array via safeKey(). Returns null if any tag cannot be hashed.
+     */
     public function safeTag(mixed $tag):mixed {
 		if (is_array($tag)) {
 			$newTag = [];
@@ -120,6 +149,10 @@ class Cache {
     }
 
 	// Get cache item by key //
+	/**
+	 * Loads the cache item for a raw key (hashed with safeKey) and stores it as the current item.
+	 * Returns null when cache is disabled, the pool is missing, or the key is invalid.
+	 */
 	public function findItem(mixed $key):?CacheItem {
         if (!$this->enable || !is_object($this->pool)) return null;
 		$key = $this->safeKey($key);	
@@ -127,6 +160,10 @@ class Cache {
 		$this->item = $this->pool->getItem($key);				
 		return $this->item;
 	}
+	/**
+	 * Loads the cache item for an already-hashed key and stores it as the current item.
+	 * Returns null when cache is disabled, the pool is missing, or $key is empty.
+	 */
 	public function findItemBySafeKey(string $key):?CacheItem {
         if (!$this->enable || !is_object($this->pool) || $key == "") return null;
 		$this->item = $this->pool->getItem($key);				
@@ -134,6 +171,10 @@ class Cache {
 	}
 
 	// Delete cache item //
+	/**
+	 * Deletes one cache item. A null $key deletes the current item's key.
+	 * Returns the pool delete result, or null when cache is disabled.
+	 */
 	public function delItem(mixed $key = null, bool $prune = false):?bool {
         if (!$this->enable || !is_object($this->pool)) return null;
         $result = null;
@@ -153,6 +194,10 @@ class Cache {
 	}
 
 	// Delete cache item by tags //
+	/**
+	 * Invalidates items matching hashed $tags (string or list). Returns the pool
+	 * result, or null when cache is disabled or tags cannot be hashed.
+	 */
 	public function delItemByTag(mixed $tags, bool $prune = false):?bool {
         if (!$this->enable || !is_object($this->pool)) return null;
 		$result = null;
@@ -168,6 +213,10 @@ class Cache {
 	}
 	
 	// Check cache hit //
+    /**
+     * Loads $key via findItem() and returns whether it is a hit.
+     * Returns null when cache is disabled, the pool is missing, or $key is null.
+     */
     public function isHit(mixed $key = null):?bool {
         if (!$this->enable || !is_object($this->pool) || is_null($key)) return null;
 		
@@ -179,6 +228,9 @@ class Cache {
 		return $this->item->isHit();
 	}
 	
+    /**
+     * Loads an already-hashed key and returns whether it is a hit, or null when unavailable.
+     */
     public function isHitBySafeKey(string $key):?bool {
         if (!$this->enable || !is_object($this->pool) || $key == "") return null;
 
@@ -191,12 +243,18 @@ class Cache {
 	}
 	
     // Get Data //
+	/**
+	 * Returns the current cache item value, or null when cache is disabled or no item is loaded.
+	 */
 	public function get():mixed {
         if (!$this->enable || !is_object($this->pool) || !is_object($this->item)) return null;
 		return $this->item->get();
 	}	
 
 	// Set Data //
+    /**
+     * Sets the current cache item value when cache is enabled. Does not persist until save().
+     */
     public function set(mixed $value):static {
 		if ($this->enable && is_object($this->pool) && is_object($this->item)) {
 			$this->item->set($value);
@@ -205,6 +263,9 @@ class Cache {
     }
 	
 	// Set Tag //
+    /**
+     * Tags the current cache item with hashed $tags. Does not persist until save().
+     */
     public function tag(mixed $tags):static {
 		if ($this->enable && is_object($this->pool) && is_object($this->item)) {
 			$tags = $this->safeTag($tags);
@@ -214,12 +275,18 @@ class Cache {
 	}
 	
 	// Set expire time //
+	/**
+	 * Sets a relative expiry on the current cache item. Does not persist until save().
+	 */
 	public function expiresAfter(mixed $time):static {	
 		if ($this->enable && is_object($this->pool) && is_object($this->item)) {
 			$this->item->expiresAfter($time);
 		}
 		return $this;
 	}
+    /**
+     * Sets an absolute expiry on the current cache item. Does not persist until save().
+     */
     public function expiresAt(?\DateTimeInterface $expiration):static {
 		if ($this->enable && is_object($this->pool) && is_object($this->item)) {
 			$this->item->expiresAt($expiration);
@@ -228,6 +295,10 @@ class Cache {
 	}
 
 	// Save data to cache //
+	/**
+	 * Adds the siteID tag and writes the current item to the pool.
+	 * $defer queues the write until commit(). Returns false when cache is disabled or no item is loaded.
+	 */
 	public function save(bool $defer = false):bool {
 		$result = false;
 		if ($this->enable && is_object($this->pool) && is_object($this->item)) {
@@ -246,6 +317,9 @@ class Cache {
 	}
 
 	// Commit defered cache data //
+	/**
+	 * Flushes deferred saves on the pool. Returns false when cache is disabled or the pool is missing.
+	 */
 	public function commit():bool {
 		$result = false;
 		if ($this->enable && is_object($this->pool)) {

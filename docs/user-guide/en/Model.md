@@ -8,7 +8,7 @@ The `Model` class serves as the foundational base class for application models i
 
 ## How it works & when to use
 
-During a web request, the [Router](Router.md) iterates through registered `RouteHandler`s until one returns a `Controller`. Controllers may use `Model` subclasses for business logic. The default `Model::run()` method simply triggers `onModelRunBegin` and `onModelRunEnd` events on the `MeowBase` instance, allowing you to hook into the model's lifecycle.
+During a web request, the [Router](Router.md) returns a controller recipe. Controllers may use `Model` subclasses for rows. `Model` has no `run()`. Pass at least one `DataSource` to the constructor. `find`, `select`, `insert`, `update`, and `delete` forward to that source. `merge()` reshapes rows from one source. An empty source list throws `ERR_MISSING_SOURCE`.
 
 **When to use:**
 - As the base class for application business-logic models used from Controllers or other services.
@@ -29,39 +29,36 @@ Router::route()
     │  returns {controller, action, routeInfo}
     ▼
 MeowBase instantiates Controller and calls the named action
-    │  ──►  (optional) new YourModel($meow)->run()
+    │  ──►  (optional) new YourModel($meow, $dataSource)
                             │
-                            ├─ onModelRunBegin
-                            ├─ subclass business logic
-                            ├─ set $meow->response content
-                            └─ onModelRunEnd
+                            ├─ find / select / insert / update / delete
+                            └─ Controller sets the response
 ```
 
 | Step | Who | What |
 |------|-----|------|
-| Resolve | `Router` / `RouteHandler` | Match path; return a `Controller` (see [Router](Router.md)) |
-| Store | `MeowBase::webRun()` | Instantiates Controller from the `route()` recipe (`routeInfo` + named action) |
-| Model | App / Controller | Construct and call `$model->run()` when needed |
-| Begin/end | `Model::run()` | Fire `onModelRunBegin` / `onModelRunEnd` (keep via `parent::run()`) |
+| Resolve | `Router::route()` | Return `{controller, action, routeInfo}` (see [Router](Router.md)) |
+| Store | `MeowBase::webRun()` | Instantiates Controller from the recipe and calls the action |
+| Model | App / Controller | `new YourModel($meow, $dataSource)`, then `find` / `select` / `insert` / `update` / `delete` |
 
 ## Usage
 
-You should create your own model classes that extend `Paheon\MeowBase2\Model\Model`. Your custom models will typically override the `run()` method to execute specific business logic, interact with the database, and prepare a response using the [HTML](HTML.md) component. Call `parent::run()` so the default lifecycle events still fire.
+Create a class that extends `Paheon\MeowBase2\Model\Model` and pass a `DataSource`. Call `find` or `select` from the Controller. The Controller, not the Model, prepares the [HTML](HTML.md) response.
 
-Register Controllers with the [Router](Router.md) (Exact / Pattern / Prefix, or a custom `RouteHandler`). Controllers may construct and run Models from `Controller::run()`.
+Register Controllers with the [Router](Router.md). `Controller::run()` may construct the Model. A controller can keep it with `setModel()` and read it with `model()`. Read the request with `request()`. A session form should call `csrfField()` and `csrfValid()`.
 
 ```php
+use Paheon\MeowBase2\DataSource\DataSource;
 use Paheon\MeowBase2\Model\Model;
 
 class MyCustomModel extends Model {
-    public function run(): void {
-        parent::run();
-
-        // ... your business logic ...
-
-        $this->meow->response->content = "Hello from MyCustomModel";
+    public function titleRow(int $id): ?array {
+        return $this->find(['id' => $id]);
     }
 }
+
+$model = new MyCustomModel($meow, $dataSource);
+$row = $model->titleRow(1);
 ```
 
 ## Examples
@@ -76,17 +73,15 @@ use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Middleware;
 
 final class PageModel extends Model {
-    public function run(): void {
-        parent::run(); // onModelRunBegin / onModelRunEnd
-
-        $path = $this->meow->request->getPath();
-        $this->meow->response->content = '<h1>Path: ' . htmlspecialchars($path) . '</h1>';
+    public function heading(): string {
+        return (string) ($this->find(['id' => 1])['title'] ?? 'Page');
     }
 }
 
 final class PageController extends Controller {
     public function run(): Response {
-        (new PageModel($this->meow))->run();
+        $model = new PageModel($this->meow, $dataSource);
+        $this->meow->response->content = '<h1>' . htmlspecialchars($model->heading()) . '</h1>';
         return $this->meow->response;
     }
 }
@@ -108,24 +103,18 @@ $meow->webRun();
 
 ### 2. Model that returns JSON via Response
 
-`$meow->response` is constructed as HTML by default and is read-only on `MeowBase`. Build a JSON `Response` and `send()` it from the model:
+`$meow->response` starts as HTML. The Controller builds a JSON `Response`. Prefer `$this->json()` on the Controller so `webRun()` sends it once.
 
 ```php
-use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\Model\Model;
 
 final class ApiHelloModel extends Model {
-    public function run(): void {
-        parent::run();
-
-        $response = new Response($this->meow, Response::TYPE_JSON_ENCODE);
-        $response->content = [
+    public function payload(string $path): array {
+        return [
             'ok' => true,
             'message' => 'Hello API',
-            'path' => $this->meow->request->getPath(),
+            'path' => $path,
         ];
-        $response->statusCode = 200;
-        $response->send();
     }
 }
 ```
@@ -139,9 +128,7 @@ use Paheon\MeowBase2\Model\Model;
 use Paheon\MeowBase2\SysLog\SysLog;
 
 final class ReportModel extends Model {
-    public function run(): void {
-        parent::run();
-
+    public function note(): string {
         $debug = $this->meow->config->getConfigByPath('MeowBase/debug');
         $queue = $this->meow->config->getConfigByName('Queue'); // no leading slash
 
@@ -151,18 +138,15 @@ final class ReportModel extends Model {
             SysLog::DEBUG
         );
 
-        $this->meow->response->content = '<p>Report queued with driver '
-            . htmlspecialchars((string) ($queue['driver'] ?? 'n/a'))
-            . '</p>';
-        $this->meow->response->send();
+        return 'driver=' . (string) ($queue['driver'] ?? 'n/a');
     }
 }
 ```
 
 ## Common members (concise)
 
-- `__construct($meow)`: Initializes the model with the `MeowBase` instance.
-- `run()`: The main execution method. Triggers `onModelRunBegin` and `onModelRunEnd`.
+- `__construct($meow, $dataSource)`: Stores one or more DataSources. An empty list throws.
+- `find` / `select` / `insert` / `update` / `delete`: Forward to the default source, or to the named source.
 
 ## Public API Reference
 
@@ -174,10 +158,16 @@ final class ReportModel extends Model {
 
 | Method / Property | Type | Description |
 | :--- | :--- | :--- |
-| `__construct(MeowBase $meow)` | `void` | Initializes the model and stores the `MeowBase` instance. |
-| `run()` | `void` | Executes the model logic. By default, it triggers `onModelRunBegin` and `onModelRunEnd` events on the `MeowBase` instance. |
+| `__construct(MeowBase $meow, array\|DataSource\|null $dataSource = null, string $defaultSource = '')` | `void` | Stores the sources. Empty input throws `ERR_MISSING_SOURCE` when exceptions are on. |
+| `getDataSource(?string $name = null)` | `DataSource` | Returns the named source, or the default. |
+| `find(array $where, ?string $source = null)` | `?array` | One row from `DataSource::get`. |
+| `select(?string $source = null, ?array $where = null)` | `array` | Rows from `DataSource::select`. |
+| `insert(array $data, ?string $source = null)` | `bool` | Inserts one row. |
+| `update(array $where, array $data, ?string $source = null)` | `int` | Updates matching rows. |
+| `delete(array $where, ?string $source = null)` | `int` | Deletes matching rows. |
+| `merge(string $from, callable $view, ?array $where = null)` | `array` | Calls `$view` for each matching row and keeps the array it returns. |
 
-*(Read-only properties via `PropertyCtrl`: `$meow`)*
+*(Read-only properties via `PropertyCtrl`: `$meow`, `$sources`, `$defaultSource`)*
 
 #### Inherited from traits (see [`Trait.md`](Trait.md))
 

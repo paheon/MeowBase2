@@ -56,6 +56,10 @@ class DataSource {
     protected array $schema = [];
     protected bool $skipInvalid = true;
 
+    /**
+     * Binds this DataSource to an adapter and an optional application schema.
+     * An empty schema means field names pass through unchanged.
+     */
     public function __construct(MeowBase $meow, SourceAdapterInterface $adapter, array $schema = []) {
         $this->denyWrite = array_merge($this->denyWrite, ['meow', 'adapter']);
         $this->meow = $meow;
@@ -63,15 +67,26 @@ class DataSource {
         $this->schema = $schema;
     }
 
+    /**
+     * Returns whether the backing adapter currently allows writes.
+     */
     public function canWrite(): bool {
         return $this->adapter->canWrite();
     }
 
+    /**
+     * Returns matching rows as application-field arrays after schema mapping.
+     * A pipeline failure yields an empty list and sets lastError (and may throw).
+     */
     public function select(?array $columns = null, ?array $where = null): array {
         $rows = $this->pipelineSelect($columns, $where);
         return $rows ?? [];
     }
 
+    /**
+     * Returns the first matching mapped row, or null when none match or the
+     * select pipeline failed.
+     */
     public function get(?array $columns = null, ?array $where = null): ?array {
         $rows = $this->pipelineSelect($columns, $where);
         if ($rows === null) {
@@ -80,14 +95,26 @@ class DataSource {
         return $rows[0] ?? null;
     }
 
+    /**
+     * Returns true when count() finds at least one mapped row for $where.
+     */
     public function has(?array $where = null): bool {
         return $this->count($where) > 0;
     }
 
+    /**
+     * Returns how many mapped rows select() produces for $where.
+     * Invalid rows skipped by the pipeline are not counted.
+     */
     public function count(?array $where = null): int {
         return count($this->select(null, $where));
     }
 
+    /**
+     * Validates and reverse-maps $row, then inserts it through the adapter.
+     * Calc and readonly fields are dropped. Returns false on a read-only adapter,
+     * validation failure, or adapter error (and may throw).
+     */
     public function insert(array $row): bool {
         if (!$this->canWrite()) {
             return $this->fail('DataSource: adapter is read-only', self::ERR_READ_ONLY, false);
@@ -106,6 +133,10 @@ class DataSource {
         return true;
     }
 
+    /**
+     * Validates a partial write, reverse-maps $data and $where, then updates
+     * matching adapter rows. Returns the affected-row count, or 0 on failure.
+     */
     public function update(array $data, ?array $where = null): int {
         if (!$this->canWrite()) {
             return $this->fail('DataSource: adapter is read-only', self::ERR_READ_ONLY, 0);
@@ -127,6 +158,10 @@ class DataSource {
         return $this->writeCountOrFail($n);
     }
 
+    /**
+     * Validates and reverse-maps $where, then deletes matching adapter rows.
+     * Returns the affected-row count, or 0 on a read-only adapter or failure.
+     */
     public function delete(?array $where = null): int {
         if (!$this->canWrite()) {
             return $this->fail('DataSource: adapter is read-only', self::ERR_READ_ONLY, 0);
@@ -144,16 +179,27 @@ class DataSource {
         return $this->writeCountOrFail($n);
     }
 
+    /**
+     * Records $message as lastError, optionally throws, and returns $empty so
+     * callers can use a typed failure value (false, 0, or null).
+     */
     private function fail(string $message, int $code, mixed $empty): mixed {
         $this->lastError = $message;
         $this->throwException($message, $code);
         return $empty;
     }
 
+    /**
+     * Copies the adapter's lastError onto this DataSource.
+     */
     private function copyAdapterError(): void {
         $this->lastError = (string) $this->adapter->lastError;
     }
 
+    /**
+     * Returns the adapter write count, or fails when the adapter reported an
+     * error and changed no rows. Clears lastError on success.
+     */
     private function writeCountOrFail(int $n): int {
         $adapterError = (string) $this->adapter->lastError;
         if ($n === 0 && $adapterError !== '') {
@@ -163,6 +209,10 @@ class DataSource {
         return $n;
     }
 
+    /**
+     * Maps an application field to its source column name.
+     * Returns null for unknown or calc fields; with an empty schema the name is unchanged.
+     */
     private function sourceName(string $appField): ?string {
         if ($this->schema === []) {
             return $appField;
@@ -177,11 +227,18 @@ class DataSource {
         return $appField;
     }
 
+    /**
+     * Returns true when the schema defines a calc callback for $appField.
+     */
     private function isCalc(string $appField): bool {
         return isset($this->schema[$appField]['calc']);
     }
 
     /**
+     * Rewrites application field names in $where to source column names,
+     * including nested AND/OR/HAVING and ORDER/GROUP. Returns false when a
+     * field cannot be mapped (unknown or calc).
+     *
      * @param array<string, mixed>|null $where
      * @return array<string, mixed>|false|null
      */
@@ -233,6 +290,10 @@ class DataSource {
         return $out;
     }
 
+    /**
+     * Maps ORDER or GROUP field names to source columns. Accepts a string,
+     * a list of names, or a field => direction map. Returns false on an unmapped field.
+     */
     private function reverseMapOrderOrGroup(mixed $value): mixed {
         if (is_string($value)) {
             $source = $this->sourceName($value);
@@ -261,6 +322,9 @@ class DataSource {
     }
 
     /**
+     * Maps requested application columns to source names, skipping calc fields.
+     * Returns an error string when a column is unknown, or null when $columns is null.
+     *
      * @param list<string>|null $columns
      * @return list<string>|string|null
      */
@@ -286,6 +350,9 @@ class DataSource {
     }
 
     /**
+     * Checks that every field in $where exists in the schema and is not calc.
+     * Sets $code and returns an error message, or null when valid or schema is empty.
+     *
      * @param array<string, mixed>|null $where
      */
     private function validateWhereFields(?array $where, int &$code): ?string {
@@ -327,6 +394,10 @@ class DataSource {
         return null;
     }
 
+    /**
+     * Validates field names inside an ORDER or GROUP clause against the schema.
+     * Returns an error message, or null when every name is allowed.
+     */
     private function validateOrderOrGroupFields(mixed $value, int &$code): ?string {
         if (is_string($value)) {
             return $this->validateWhereFieldName($value, $code);
@@ -344,6 +415,10 @@ class DataSource {
         return null;
     }
 
+    /**
+     * Rejects unknown where fields and calc fields used as filters.
+     * Sets $code and returns an error message, or null when the field is allowed.
+     */
     private function validateWhereFieldName(string $field, int &$code): ?string {
         if (!isset($this->schema[$field])) {
             $code = self::ERR_UNKNOWN_WHERE;
@@ -357,6 +432,9 @@ class DataSource {
     }
 
     /**
+     * Ensures each requested column is a string present in the schema.
+     * Returns an error message, or null when $columns is null or schema is empty.
+     *
      * @param list<string>|null $columns
      */
     private function validateColumnFields(?array $columns, int &$code): ?string {
@@ -377,6 +455,10 @@ class DataSource {
     }
 
     /**
+     * Converts a source row into application fields: rename, coerce types,
+     * check required/type, run transforms, then calc fields. Returns an error
+     * string when required or type checks fail.
+     *
      * @param array<string, mixed> $raw
      * @return array<string, mixed>|string
      */
@@ -441,6 +523,10 @@ class DataSource {
         return $mapped;
     }
 
+    /**
+     * Coerces $v toward the schema type (int, float, string, bool, array, datetime).
+     * Arrays and objects are left unchanged for scalar types; unknown types pass through.
+     */
     private function coerce(mixed $v, string $type): mixed {
         return match ($type) {
             'int' => (is_array($v) || is_object($v)) ? $v : (int) $v,
@@ -453,6 +539,10 @@ class DataSource {
         };
     }
 
+    /**
+     * Treats null, false, 0, empty string, "0", "false", and "no" as false;
+     * every other value becomes true.
+     */
     private function coerceBool(mixed $v): bool {
         if ($v === null || $v === false || $v === 0 || $v === 0.0 || $v === '' || $v === '0') {
             return false;
@@ -463,6 +553,10 @@ class DataSource {
         return true;
     }
 
+    /**
+     * Returns $v when it is already an array, or JSON-decodes a string into an
+     * array. Non-array JSON and other types are returned unchanged.
+     */
     private function coerceArray(mixed $v): mixed {
         if (is_array($v)) {
             return $v;
@@ -474,6 +568,10 @@ class DataSource {
         return $v;
     }
 
+    /**
+     * Formats a numeric timestamp as Y-m-d H:i:s. Non-numeric strings and other
+     * types are returned unchanged.
+     */
     private function coerceDateTime(mixed $v): mixed {
         if (is_int($v) || is_float($v) || (is_string($v) && is_numeric($v))) {
             return date('Y-m-d H:i:s', (int) $v);
@@ -484,6 +582,10 @@ class DataSource {
         return $v;
     }
 
+    /**
+     * Returns null when $v matches the schema type after coercion, otherwise a
+     * short error such as "expected int". Unknown types are accepted.
+     */
     private function validateType(mixed $v, string $type): ?string {
         return match ($type) {
             'int' => gettype($v) === 'integer' ? null : 'expected int',
@@ -497,6 +599,9 @@ class DataSource {
     }
 
     /**
+     * Keeps only the requested application columns from a mapped row.
+     * A null column list returns the row unchanged.
+     *
      * @param array<string, mixed> $row
      * @param list<string>|null $columns
      * @return array<string, mixed>
@@ -518,6 +623,10 @@ class DataSource {
     }
 
     /**
+     * Prepares a write payload: keep schema fields, coerce and validate types,
+     * drop calc/readonly keys, then reverse-map names to source columns.
+     * $partial skips missing required fields (used by update). Returns an error string on failure.
+     *
      * @param array<string, mixed> $row
      * @return array<string, mixed>|string
      */
@@ -575,6 +684,11 @@ class DataSource {
     }
 
     /**
+     * Shared read path: validate columns/where, reverse-map them, fetch from the
+     * adapter, map each row, then project requested columns. When a schema is set,
+     * the adapter is asked for every schema source column so calc/transform can run.
+     * Returns null on failure. Invalid rows are skipped when skipInvalid is true.
+     *
      * @param list<string>|null $columns
      * @param array<string, mixed>|null $where
      * @return list<array<string, mixed>>|null

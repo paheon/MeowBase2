@@ -24,7 +24,12 @@ class ApcuQueueTransport extends AbstractKeyedQueueTransport {
 
     public const ERR_EXTENSION = 1;
 
-    /** @param array{prefix?: string} $config */
+    /**
+     * Require APCu with apc.enabled, then construct the keyed transport with
+     * an ApcuQueueStore and optional key prefix. Throws when APCu is unavailable.
+     *
+     * @param array{prefix?: string} $config
+     */
     public function __construct(array $config = []) {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;

@@ -17,6 +17,9 @@ namespace Paheon\MeowBase2\Queue;
 
 interface QueueEnvelopeHandlerInterface {
     /**
+     * Process one request envelope. Return a response payload array, or null
+     * which workers treat as an empty successful payload.
+     *
      * @return array<string, mixed>|null Response payload; null treated as empty array on success
      */
     public function handle(QueueEnvelope $envelope): ?array;

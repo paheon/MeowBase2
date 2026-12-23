@@ -223,7 +223,8 @@ final class EventListDemoSubject {
 
 /** Demo Controller used by Test 23 — leaf Middleware returns this class. */
 final class DemoEcho extends Controller {
-    public function run(): void {
+    public function run(): Response {
+        return $this->response();
     }
 }
 

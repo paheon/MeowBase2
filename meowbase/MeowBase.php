@@ -64,6 +64,10 @@ class MeowBase {
 
 
     /**
+     * Bootstraps Config, starts a PHP session, and resolves SysLog and Profiler from the container.
+     * When web access is on, also creates Request, Response, and Router. CLI starts a named session
+     * and leaves those web objects unset unless $webAccess is forced true.
+     *
      * @param bool|null $webAccess null = init when not CLI; true/false forces for tests
      */
     public function __construct(Container $container, Config $config, array $localConfig = [], ?bool $webAccess = null) {
@@ -76,7 +80,7 @@ class MeowBase {
         // Set config //
         $this->config = $config;
         $this->config->initialize($localConfig['configName'] ?? null, $localConfig['meowDocRoot'] ?? null, $localConfig['meowDataPath'] ?? null, $localConfig['meowAppPath'] ?? null);
-        $this->config->loadConfig($localConfig['checkUpdate'] ?? false);
+        $this->config->loadConfig($localConfig['checkUpdate'] ?? true);
 
         // CLI session //
         if (session_status() !== PHP_SESSION_ACTIVE) {
@@ -102,6 +106,11 @@ class MeowBase {
         // MeowBase is still being constructed (circular: MeowBase -> Router -> MeowBase).
         if ($this->webAccess) {
             $this->request = $this->container->get(Request::class);
+            $trusted = $this->config->data['Router']['trustedProxies'] ?? [];
+            if (!is_array($trusted)) {
+                $trusted = [];
+            }
+            $this->request->applyTrustedProxies(array_values(array_map('strval', $trusted)));
             $this->response = new Response($this);
             $this->router = new Router($this, $this->config->data['Router'] ?? []);
             //$this->HTML = $this->container->get(HTML::class);
@@ -112,6 +121,12 @@ class MeowBase {
     }
 
     // Get cache //
+    /**
+     * Returns the Cache service, resolving it from the container on first use.
+     * Stores the instance on this object so later calls reuse the same Cache.
+     *
+     * @return Cache|null The shared Cache, or null if the container cannot provide one.
+     */
     public function getCache() : ?Cache {
         if ($this->cache === null) {
             $this->cache = $this->container->get(Cache::class);
@@ -120,6 +135,14 @@ class MeowBase {
     }
 
     // Register cache object //
+    /**
+     * Ensures a Cache instance is stored on this object and returns it.
+     * When $cache is null, resolves Cache from the container. A non-null argument is ignored
+     * and is not assigned; the existing stored instance is returned.
+     *
+     * @param Cache|null $cache Unused when non-null; null triggers container resolution.
+     * @return Cache|null The Cache currently stored on this object.
+     */
     public function registerCache(?Cache $cache=null) : ?Cache {
         if ($cache === null) {
             $this->cache = $this->container->get(Cache::class);
@@ -128,6 +151,12 @@ class MeowBase {
     }
 
     // Clear all cache //
+    /**
+     * Deletes cached items tagged for MeowBase and the Router.
+     * Resolves Cache from the container if it has not been loaded yet, and writes a debug log line.
+     *
+     * @return bool|null True when tagged items were deleted, or null/false from the cache backend.
+     */
     public function clearAllCache() : ?bool {
         $tags = [ self::CACHE_TAG, Router::CACHE_TAG ];
         $this->log->sysLog(__METHOD__." - Clearing all cache", SysLog::DEBUG);
@@ -138,6 +167,12 @@ class MeowBase {
     }
 
     // Run ! // 
+    /**
+     * Runs one web request: optional output buffering, routing, controller action, then Response::send().
+     * Fires onBefore/onAfter events around routing, the controller, and the response when those events exist.
+     * Applies security headers before send(). Stops early if routing returns no controller recipe.
+     * The controller action's return value replaces $this->response when the named method exists.
+     */
     public function webRun() {
         $this->lastError = "";
 

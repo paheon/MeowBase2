@@ -36,6 +36,9 @@ class CachedDBSQL implements CachedDBInterface {
 	public		bool	$enableTrace	= false;		// Enable trace query data and cache key
 
     // Constructor //
+    /**
+     * Stores the Medoo connection, cache, and logger used by later queries.
+     */
     function __construct(Medoo $db, Cache $cache, SysLog $log) {
         $this->db       = $db;
         $this->cache    = $cache;
@@ -43,6 +46,9 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Get SQL error message from PDO //
+    /**
+     * Returns PDO errorInfo as SQLSTATE, code, and message, or null when PDO is unavailable.
+     */
     public function getSQLError(): ?array {
         if (isset($this->db->pdo) && $this->db->pdo instanceof \PDO) {
             $errorInfo = $this->db->pdo->errorInfo();
@@ -58,6 +64,9 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Append SQL error message to lastError if exists //
+    /**
+     * Appends the current PDO error text onto $errorMessage when getSQLError() finds one.
+     */
     protected function appendSQLError(string &$errorMessage): void {
         $sqlError = $this->getSQLError();
         if ($sqlError) {
@@ -66,6 +75,10 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Rebuild parameters for Medoo methods //
+    /**
+     * Rebuilds Medoo-style argument positions for cache keys: when $where is null,
+     * $join/$columns shift left. Returns a table/join/columns/where map.
+     */
     protected function buildQueryParams(string $table, string|array|null $join, string|array|null $columns, ?array $where = null): array {
         $args['table'] = $table;
         if ($where !== null) {
@@ -82,6 +95,10 @@ class CachedDBSQL implements CachedDBInterface {
     }
     
     // Extract join tables //
+    /**
+     * Builds cache tags: SQL{type}, SQLTbl-{table}, plus SQLTbl- names parsed from
+     * join keys. Extra $tags are kept.
+     */
     protected function buildTableTags(string $type, string $table, ?array $join, ?array $tags):array {
         if (is_null($tags)) $tags = [];
         if (!in_array("SQL".trim($type), $tags))              $tags[] = "SQL".$type;
@@ -102,17 +119,30 @@ class CachedDBSQL implements CachedDBInterface {
 
 
     // Delete cache //
+    /**
+     * Invalidates SQL query cache tags (Sel, Get, Has, Cnt, Avg, Max, Min, Sum).
+     */
     public function delQueryCache():?bool {
         return $this->cache->delItemByTag(["SQLSel", "SQLGet", "SQLHas", "SQLCnt", "SQLAvg", "SQLMax", "SQLMin", "SQLSum"]);
     }
+    /**
+     * Invalidates cache entries tagged SQLTbl-{table}.
+     */
     public function delTableCache(string $table):?bool {
         return $this->cache->delItemByTag(["SQLTbl-".$table]);
     }
+    /**
+     * Invalidates cache entries tagged with $tag.
+     */
     public function delTagCache(string $tag):?bool {
         return $this->cache->delItemByTag($tag);
     }
 
     // Generate cache key by SQL query //
+    /**
+     * Builds a URL-encoded cache key from method, table, join, columns, and where
+     * after rebuilding omitted Medoo arguments. Arrays are JSON-encoded. May log the key.
+     */
     public function getCacheKey(string $method, string $table, string|array|null $join = null, string|array|null $columns = null, ?array $where = null): string {
         // Build parameters //
         $params = $this->buildQueryParams($table, $join, $columns, $where);
@@ -138,6 +168,10 @@ class CachedDBSQL implements CachedDBInterface {
     /////////////////////////////
 
     // Cached select statement //
+    /**
+     * Runs Medoo select, using cache unless a callable column, where, or fetchFunc is given.
+     * On a miss the result is stored with table tags until $expire or the default lifetime.
+     */
     public function select(string $table, array|string|null $join, array|string|callable|null $columns = null, array|callable|null $where = null, ?callable $fetchFunc = null, ?array $extraTags = null, ?int $expire = null): ?array {
         // Generate cache key //
         $key = $this->getCacheKey("Sel", $table, $join, is_array($columns) || is_string($columns) ? $columns : null, is_array($where) ? $where : null);
@@ -180,6 +214,9 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Cached get statement //
+    /**
+     * Runs Medoo get for the first matching row. Cached like select(); callables are not skipped.
+     */
     public function get(string $table, $join = null, $columns = null, $where = null, ?array $extraTags = null, ?int $expire = null): ?array {
         // Generate cache key //
         $key = $this->getCacheKey("Get", $table, $join, $columns, $where);
@@ -220,6 +257,9 @@ class CachedDBSQL implements CachedDBInterface {
         return $data;
     }
 
+    /**
+     * Runs Medoo has and caches the boolean result with table tags.
+     */
     public function has(string $table, array|string|null $join = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): bool {
         // Generate cache key //
         $key = $this->getCacheKey("Has", $table, $join, $where);
@@ -262,6 +302,10 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Cached value of count, avg, max, min, sum //
+    /**
+     * Shared cached aggregate via Medoo count/avg/max/min/sum. Unknown $type logs
+     * and returns null. On a miss the current cache item is tagged, given an expiry, and saved.
+     */
     protected function calc(string $type, string $table, array|string|null $join = null, array|string|null $columns = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): int|string|null {
         // check value type //
         $typeList = ["count" => "Cnt", "avg" => "Avg", "max" => "Max", "min" => "Min", "sum" => "Sum"];
@@ -310,26 +354,41 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Count with log //
+    /**
+     * Returns the cached Medoo count for matching rows, or null.
+     */
     public function count(string $table, array|string|null $join = null, array|string|null $column = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?int {
         return $this->calc("count", $table, $join, $column, $where, $extraTags, $expire);
     }
 
     // Avg with log //
+    /**
+     * Returns the cached Medoo average as a string, or null.
+     */
     public function avg(string $table, array|string|null $join, array|string|null $columns = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?string {
         return $this->calc("avg", $table, $join, $columns, $where, $extraTags, $expire);
     }
 
     // Max with log //
+    /**
+     * Returns the cached Medoo maximum as a string, or null.
+     */
     public function max(string $table, array|string|null $join, array|string|null $columns = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?string {
         return $this->calc("max", $table, $join, $columns, $where, $extraTags, $expire);
     }
 
     // Min with log //
+    /**
+     * Returns the cached Medoo minimum as a string, or null.
+     */
     public function min(string $table, array|string|null $join, array|string|null $columns = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?string {
         return $this->calc("min", $table, $join, $columns, $where, $extraTags, $expire);
     }
 
     // Sum with log //
+    /**
+     * Returns the cached Medoo sum as a string, or null.
+     */
     public function sum(string $table, array|string|null $join, array|string|null $columns = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?string {
         return $this->calc("sum", $table, $join, $columns, $where, $extraTags, $expire);
     }
@@ -339,6 +398,10 @@ class CachedDBSQL implements CachedDBInterface {
     /////////////////////////////////
 
     // Insert statement with log //
+    /**
+     * Inserts via Medoo. Writes the row count into $rowInsert when provided.
+     * When rows were inserted and $autoClear is true, table cache tags are dropped.
+     */
     public function insert(string $table, array $values, ?string $primaryKey = null, ?int &$rowInsert = null, bool $autoClear = true): ?PDOStatement {
         
         // Execut Insert Statement //
@@ -361,6 +424,9 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Update statement with log //
+    /**
+     * Updates via Medoo. Writes the row count into $rowUpdate. May clear table cache.
+     */
     public function update(string $table, array $data, ?array $where = null, ?int &$rowUpdate = null, bool $autoClear = true): ?PDOStatement {
 
         // Execut Update Statement //
@@ -383,6 +449,9 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Delete statement with log //
+    /**
+     * Deletes via Medoo. Writes the row count into $rowDelete. May clear table cache.
+     */
     public function delete(string $table, mixed $where, ?int &$rowDelete = null, bool $autoClear = true): ?PDOStatement {
 
         // Execut Delete Statement //
@@ -405,6 +474,9 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Replace statment with log //
+    /**
+     * Replaces via Medoo. Writes the row count into $rowReplace. May clear table cache.
+     */
     public function replace(string $table, array $columns, $where = null, ?int &$rowReplace = null, bool $autoClear = true): ?PDOStatement {
 
         // Execut Replace Statement //
@@ -427,6 +499,9 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Create table with log //
+    /**
+     * Creates a table via Medoo and optionally logs the statement. Does not clear cache.
+     */
     public function create(string $table, array $columns, array|string|null $options = null): ?PDOStatement  {
 
         // Execut Create Statement //
@@ -441,6 +516,10 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Drop table with log //
+    /**
+     * Drops a table via Medoo. When the statement reports rows and $autoClear is true,
+     * table cache tags are dropped.
+     */
     public function drop(string $table,bool $autoClear = true): ?PDOStatement {
 
         // Execut Create Statement //
@@ -458,6 +537,10 @@ class CachedDBSQL implements CachedDBInterface {
         return $result;
     }
 
+	/**
+	 * Runs a raw Medoo query. When $data is provided, fetchAll() results are written into it.
+	 * Not cached.
+	 */
 	public function query(string $statement, array $map = [], ?array &$data = null): ?PDOStatement {
 		$result = $this->db->query($statement, $map);
         $rowCount = 0;
@@ -472,6 +555,9 @@ class CachedDBSQL implements CachedDBInterface {
 	}
 
    // Rand with log //
+   /**
+    * Returns Medoo rand() rows in random order. Not cached.
+    */
    public function rand(string $table, array|string|null $join = null, array|string|null $columns = null, ?array $where = null): array {
         $result = $this->db->rand($table, $join, $columns, $where);
         $rowCount = (!is_null($result)) ? count($result) : 0;
@@ -480,6 +566,9 @@ class CachedDBSQL implements CachedDBInterface {
     }
 
     // Get last inserted ID //
+    /**
+     * Returns Medoo's last insert id, optionally for a named sequence.
+     */
     public function id(?string $name = null): ?string {
         return $this->db->id($name);
     }
@@ -488,6 +577,9 @@ class CachedDBSQL implements CachedDBInterface {
     // Medoo Wrapper //
     ///////////////////
 
+    /**
+     * Builds a Medoo Raw expression from SQL text and optional bind map.
+     */
     public static function raw(string $string, array $map = []): Raw {
         $raw = new Raw();
 
@@ -497,10 +589,17 @@ class CachedDBSQL implements CachedDBInterface {
         return $raw;
     }
 
+    /**
+     * Quotes $string through Medoo/PDO for safe SQL embedding.
+     */
     public function quote(string $string): string {
         return $this->db->quote($string);
     }
 
+    /**
+     * Runs $actions inside a PDO transaction. Returning false rolls back;
+     * any other return commits. Exceptions roll back and are rethrown.
+     */
     public function action(callable $actions): void {
         if (is_callable($actions)) {
             $this->db->pdo->beginTransaction();

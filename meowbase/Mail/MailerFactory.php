@@ -24,6 +24,8 @@ use function DI\factory;
 class MailerFactory {
 
     /**
+     * Reads Config Mail/Mailer and fills default spoolPath and logPath when those keys are empty.
+     *
      * @return array<string, mixed>
      */
     public static function buildMailerConfig(Config $config): array {
@@ -43,6 +45,9 @@ class MailerFactory {
         return $settings;
     }
 
+    /**
+     * Constructs a Mailer from Config and attaches $dispatcher when one is provided.
+     */
     public static function createFromConfig(Config $config, ?QueueDispatcher $dispatcher = null): Mailer {
         $mailer = new Mailer(self::buildMailerConfig($config));
         if ($dispatcher !== null) {
@@ -70,6 +75,8 @@ class MailerFactory {
     }
 
     /**
+     * Registers a MailSendHandler on $worker for mail.send jobs, resolving MeowBase from $container.
+     *
      * @deprecated Register `mail.send` in Config Queue.handler instead.
      */
     public static function registerQueueHandlers(QueueWorker $worker, ContainerInterface $container): void {
@@ -79,9 +86,15 @@ class MailerFactory {
         );
     }
 
+    /**
+     * Binds Mailer in $container so it is built from Config and an optional QueueDispatcher.
+     */
     public static function registerContainerBindings(Container $container): void {
         $container->bind(
             Mailer::class,
+            /**
+             * Resolves Mailer from the container Config and optional QueueDispatcher.
+             */
             static function (ContainerInterface $c): Mailer {
                 return self::createFromConfig(
                     $c->get(Config::class),
@@ -92,11 +105,16 @@ class MailerFactory {
     }
 
     /**
+     * Returns PHP-DI definitions that construct Mailer from Config and an optional QueueDispatcher.
+     *
      * @return array<string, mixed>
      */
     public static function getDefinitionsFromContainer(): array {
         return [
             Mailer::class => factory(
+                /**
+                 * Resolves Mailer from the container Config and optional QueueDispatcher.
+                 */
                 function (ContainerInterface $c): Mailer {
                     return self::createFromConfig(
                         $c->get(Config::class),

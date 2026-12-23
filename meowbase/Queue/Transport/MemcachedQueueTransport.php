@@ -26,7 +26,12 @@ class MemcachedQueueTransport extends AbstractKeyedQueueTransport {
     public const ERR_EXTENSION = 1;
     public const ERR_DSN = 2;
 
-    /** @param array<string, mixed> $config */
+    /**
+     * Require ext-memcached, build a DSN from driver config, and construct the
+     * keyed transport with a MemcachedQueueStore. Throws when the extension or DSN is missing.
+     *
+     * @param array<string, mixed> $config
+     */
     public function __construct(array $config) {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;

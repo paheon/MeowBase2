@@ -76,6 +76,9 @@ class Container extends DiContainer {
     private bool $applyingLazyDefaults = false;
 
     /**
+     * Builds an empty PHP-DI container, registers Config, MeowBase, Profiler, and SysLog, then applies $extraDefinitions.
+     * Extra entries are stored with set() and marked as caller-supplied so lazy factories will not replace them.
+     *
      * @param array<string, mixed> $extraDefinitions Additional or overriding definitions (merged after defaults).
      */
     public function __construct(array $extraDefinitions = []) {
@@ -120,6 +123,13 @@ class Container extends DiContainer {
         $this->applyDefinition($abstract, $concrete, transient: true);
     }
 
+    /**
+     * Resolves a service by id, loading its lazy factory group on first use.
+     * Transient bindings always go through make() and return a new instance; other ids use the shared PHP-DI cache.
+     *
+     * @param string $id Service id, usually a class name.
+     * @return mixed The resolved service.
+     */
     public function get(string $id): mixed {
         $this->registerLazy($id);
         if (isset($this->transientBindings[$id])) {
@@ -129,11 +139,26 @@ class Container extends DiContainer {
         return parent::get($id);
     }
 
+    /**
+     * Builds a new instance of $name without using the shared cache, after loading any lazy factory group.
+     *
+     * @param string $name Service or class name.
+     * @param array<string, mixed> $parameters Constructor arguments forwarded to PHP-DI.
+     * @return mixed The newly created instance.
+     */
     public function make(string $name, array $parameters = []): mixed {
         $this->registerLazy($name);
         return parent::make($name, $parameters);
     }
 
+    /**
+     * Reports whether $id can be resolved.
+     * Returns true for a deferred factory id that has not been loaded yet and was not supplied by the caller,
+     * even before that factory is registered.
+     *
+     * @param string $id Service id.
+     * @return bool True when get() can resolve the id.
+     */
     public function has(string $id): bool {
         $group = $this->lazyGroups[$id] ?? null;
         if (
@@ -147,6 +172,13 @@ class Container extends DiContainer {
         return parent::has($id);
     }
 
+    /**
+     * Stores a PHP-DI definition or value under $name.
+     * When this is not default or lazy registration, marks the id as caller-supplied so later lazy factories leave it alone.
+     *
+     * @param string $name Service id.
+     * @param mixed $value Definition, factory, or instance.
+     */
     public function set(string $name, mixed $value): void {
         parent::set($name, $value);
         if (!$this->registeringDefaults && !$this->applyingLazyDefaults) {
@@ -155,12 +187,21 @@ class Container extends DiContainer {
     }
 
     /**
+     * Returns the full default PHP-DI definition map, including Cache, CachedDB, Mail, and Queue factories.
+     * MeowBase is built from this Container plus Config; a foreign container throws InvalidArgumentException.
+     *
      * @return array<string, mixed>
      */
     public static function getDefinitions(): array {
         return [
             Config::class => create(Config::class),
             MeowBase::class => factory(
+                /**
+                 * Builds MeowBase from this Container and Config. Throws InvalidArgumentException if PHP-DI injects a different container.
+                 *
+                 * @param ContainerInterface $c Active container.
+                 * @return MeowBase New framework hub.
+                 */
                 static function (ContainerInterface $c): MeowBase {
                     if (!$c instanceof self) {
                         throw new InvalidArgumentException(
@@ -220,14 +261,29 @@ class Container extends DiContainer {
         }
     }
 
+    /**
+     * Returns this container instance.
+     *
+     * @return self This Container.
+     */
     public function getContainer(): self {
         return $this;
     }
 
+    /**
+     * Registers the services needed at construction: Config, MeowBase, Profiler, and SysLog.
+     * Cache, CachedDB, Mail, and Queue stay deferred until the first get() or make().
+     */
     private function registerDefaults(): void {
         $this->singleton(Config::class);
         $this->singleton(
             MeowBase::class,
+            /**
+             * Builds MeowBase from this Container and Config. Throws InvalidArgumentException if PHP-DI injects a different container.
+             *
+             * @param ContainerInterface $c Active container.
+             * @return MeowBase New framework hub.
+             */
             static function (ContainerInterface $c): MeowBase {
                 if (!$c instanceof self) {
                     throw new InvalidArgumentException(
@@ -260,6 +316,12 @@ class Container extends DiContainer {
         }
     }
 
+    /**
+     * Calls the factory that binds one deferred service group onto this container.
+     * Throws InvalidArgumentException when $group is not a known lazy group name.
+     *
+     * @param string $group One of cache, cachedDb, mailer, mailbox, or queue.
+     */
     private function registerLazyGroup(string $group): void {
         match ($group) {
             'cache' => CacheFactory::registerContainerBindings($this),
@@ -271,6 +333,15 @@ class Container extends DiContainer {
         };
     }
 
+    /**
+     * Writes a singleton or transient definition for $abstract.
+     * Null $concrete autowires the abstract class; a class name autowires that class; a callable becomes a factory.
+     * Transient bindings also drop any previously resolved shared instance.
+     *
+     * @param string $abstract Service id.
+     * @param mixed $concrete Class name, factory, PHP-DI helper, or raw definition.
+     * @param bool $transient True to resolve a new instance on each get().
+     */
     private function applyDefinition(string $abstract, mixed $concrete, bool $transient): void {
         if ($transient) {
             unset($this->resolvedEntries[$abstract]);

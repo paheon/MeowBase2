@@ -16,7 +16,13 @@ namespace Paheon\MeowBase2\Router;
 use Paheon\MeowBase2\HTML\Response;
 
 class SecurityHeaders {
-    /** @param array<string, mixed> $config */
+    /**
+     * Writes default browser security headers onto $response when enable is not false.
+     * Sets X-Content-Type-Options, X-Frame-Options, and Referrer-Policy from $config or defaults.
+     * Adds Strict-Transport-Security only when hsts is true. Mutates $response->header. Does not send the response.
+     *
+     * @param array<string, mixed> $config
+     */
     public static function apply(Response $response, array $config): void {
         if (($config['enable'] ?? true) !== true) {
             return;

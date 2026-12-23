@@ -33,7 +33,12 @@ class RedisQueueTransport extends AbstractKeyedQueueTransport implements QueueRe
     /** @var array<string, mixed> */
     protected array $connectionOptions = [];
 
-    /** @param array<string, mixed> $config */
+    /**
+     * Require ext-redis, ext-relay, or Predis, build a DSN, and construct the
+     * keyed transport with a RedisQueueStore. Throws when no client or DSN is available.
+     *
+     * @param array<string, mixed> $config
+     */
     public function __construct(array $config) {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
@@ -63,6 +68,11 @@ class RedisQueueTransport extends AbstractKeyedQueueTransport implements QueueRe
         $this->denyWrite = array_merge($this->denyWrite, ['dsn', 'connectionOptions']);
     }
 
+    /**
+     * Enqueue via the keyed transport. Response-channel dispatches also publish
+     * the replyTo (or envelope id) on the notify channel so waiters can wake.
+     * Publish failures are ignored.
+     */
     public function dispatch(QueueEnvelope $envelope, string $channel = self::CHANNEL_REQUEST): string {
         $id = parent::dispatch($envelope, $channel);
         if ($channel === self::CHANNEL_RESPONSE) {
@@ -83,11 +93,19 @@ class RedisQueueTransport extends AbstractKeyedQueueTransport implements QueueRe
         return $id;
     }
 
+    /**
+     * Return true only when the store uses a native `\Redis` client that can subscribe.
+     */
     public function supportsNotify(): bool {
         return $this->store instanceof RedisQueueStore
             && $this->store->getClient() instanceof \Redis;
     }
 
+    /**
+     * Open a dedicated Redis connection and subscribe until one of `$ids` is
+     * published or the timeout fires. Does not claim or ack the envelope.
+     * Returns the matching id, or null.
+     */
     public function waitForNotify(array $ids, float $timeoutSec): ?string {
         if (!$this->supportsNotify() || $ids === []) {
             return null;
@@ -118,6 +136,9 @@ class RedisQueueTransport extends AbstractKeyedQueueTransport implements QueueRe
         return $got;
     }
 
+    /**
+     * Build the Redis pub/sub channel name used for response-ready notifications.
+     */
     protected function notifyChannel(): string {
         return $this->prefix . ':response:notify';
     }

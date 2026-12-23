@@ -19,11 +19,16 @@ use Paheon\MeowBase2\SysLog\SysLog;
 
 class CachedDB {
 
+    /**
+     * Builds a CachedDB engine from Config by delegating to CachedDBFactory.
+     */
     public static function createFromConfig(Config $config, Cache $cache, SysLog $log): CachedDBInterface {
         return CachedDBFactory::createFromConfig($config, $cache, $log);
     }
 
     /**
+     * Builds a CachedDB engine from a settings array by delegating to CachedDBFactory.
+     *
      * @param array<string, mixed> $settings
      */
     public static function create(array $settings, Cache $cache, SysLog $log): CachedDBInterface {

@@ -39,6 +39,9 @@ class File {
     protected ?\ZipArchive $zip = null;          // Zip archive object
 
     // Constructor //
+    /**
+     * Sets the optional home path and creates a ZipArchive when the zip extension is loaded.
+     */
     public function __construct(?string $home = null) {
         //$this->denyWrite = array_merge($this->denyWrite, [ 'urlHome' ]);
         $this->setHome($home);
@@ -46,6 +49,11 @@ class File {
     }   
 
     // Setter //
+    /**
+     * Resolves $home with realpath when it is non-empty. On realpath failure, clears home and throws ERR_DIRECTORY.
+     * After a successful resolve, throws ERR_DIRECTORY and returns if the path exists on disk; otherwise falls through and clears home.
+     * A null or empty $home always clears the stored path.
+     */
     public function setHome(?string $home = null):void {
         $this->lastError = "";
         if ($home) {
@@ -68,22 +76,35 @@ class File {
     }
 
     // Set home to current directory //
+    /**
+     * Sets home to the process current working directory from getcwd().
+     */
     public function setHomeToCurrent():void {
         $this->home = getcwd();
     }
 
     // Trim sperators from path //
+    /**
+     * Trims $path and collapses runs of slashes and backslashes to a single forward slash.
+     */
     public static function trimPath(string $path):string {
         return preg_replace('/[\\\\|\/]+/', '/', trim($path));
     }
 
     // Check if path is absolute //
+    /**
+     * Returns true when $path starts with / or with a Windows drive letter such as C:.
+     */
     public static function isAbsolutePath(string $path):bool {
         $path = trim($path);
         return ($path !== '' && $path[0] === '/') || (strlen($path) > 1 && preg_match('/^[a-zA-Z]:/i', $path));
     }
 
     // Build File with home path //
+    /**
+     * Builds a path from home plus $relativePath after replacing [key] tokens from $substituteList.
+     * Returns the trimmed result. Home is omitted when unset.
+     */
     public function genFile(string $relativePath, array $substituteList = []):string {
         // Substitute variables //
         $out = "";
@@ -100,24 +121,38 @@ class File {
     }
 
     // Get file path //
+    /**
+     * Returns the directory portion of $fileWithPath via pathinfo, or an empty string when missing.
+     */
     public static function getFilePath(string $fileWithPath):string {
         $path_parts = pathinfo($fileWithPath);
         return $path_parts['dirname'] ?? "";
     }
 
     // Get file name //
+    /**
+     * Returns the basename of $fileWithPath via pathinfo, or an empty string when missing.
+     */
     public static function getFileName(string $fileWithPath):string {
         $path_parts = pathinfo($fileWithPath);
         return $path_parts['basename'] ?? "";
     }
 
     // Get file extension //
+    /**
+     * Returns the extension of $fileWithPath via pathinfo, or an empty string when missing.
+     */
     public static function getFileExt(string $fileWithPath):string {
         $path_parts = pathinfo($fileWithPath);
         return $path_parts['extension'] ?? "";
     }
 
     // Remove all files in directory and sub-directories //
+    /**
+     * Deletes files under $directory, optionally recursing and removing directories.
+     * When $underHome is true, $directory is resolved with genFile. $ignoreError continues past unlink/rmdir failures.
+     * Returns false when the directory is missing or a non-ignored error occurs.
+     */
     public function removeAll(string $directory = "", bool $removeDir = true, bool $recursive = true, bool $underHome = true, bool $ignoreError = true):bool {
         $this->lastError = "";
 
@@ -188,6 +223,10 @@ class File {
     }
 
     // Generate a temp file by path and prefix //
+    /**
+     * Creates a unique empty file with tempnam in $path (system temp dir when empty) and $prefix.
+     * Returns the file path, or false when creation fails. The file is not auto-deleted.
+     */
     public function uniqueFile(string $path = "", string $prefix = ""):mixed {
         $this->lastError = "";
         $path = (trim($path) === "") ? sys_get_temp_dir() : $path;
@@ -201,6 +240,10 @@ class File {
     }
 
     // Create temp file (remove the temp file after close) //
+    /**
+     * Opens a temporary file with tmpfile, which is removed when the handle is closed.
+     * When $filePath is provided, it is set to the stream URI. Returns the handle, or false on failure.
+     */
     public function tempFile(?string &$filePath = null):mixed {
         $this->lastError = "";
         $tmpFile = tmpfile();
@@ -217,6 +260,11 @@ class File {
 
 
     // Zip files or directories into an archive //
+    /**
+     * Packs one path or a list of files/directories into $destination.
+     * Creates the destination directory when needed. Files are stored by basename; directories keep their folder name.
+     * Returns false when zip is unavailable or any add/open/close step fails.
+     */
     public function zip(string|array $sources, string $destination, bool $overwrite = true): bool {
         $this->lastError = "";
 
@@ -292,6 +340,11 @@ class File {
     }
 
     // Unzip archive to destination directory //
+    /**
+     * Extracts $zipFile into $destination. Relative paths are resolved against home.
+     * $fileList limits extraction when set. Creates $destination when $createDir is true.
+     * Returns false on missing zip support, missing file, or extract failure.
+     */
     public function unzip(string $zipFile, string $destination, array|string|null $fileList = null, bool $createDir = true): bool {
         $this->lastError = "";
 
@@ -356,6 +409,10 @@ class File {
     }
 
     // Unzip archive from string //
+    /**
+     * Writes $zipString to a temporary file, extracts it with unzip, then deletes the temp file.
+     * Returns the unzip result, or false when the temp file cannot be created.
+     */
     public function unzipFromString(string $zipString, string $destination, array|string|null $fileList = null, bool $createDir = true): bool {
 
         $this->lastError = "";
@@ -378,6 +435,9 @@ class File {
     }
 
     // Convert to string //
+    /**
+     * Returns the stored home path, or an empty string when home is unset.
+     */
     public function __toString():string {
         return $this->home ?? "";
     }

@@ -8,7 +8,7 @@
 
 ## 運作原理及應用場景 (How it works & when to use)
 
-在 Web 請求期間，[Router](Router.md) 會迭代已註冊的 `RouteHandler`，直到其中一個返回 `Controller`。Controller 可使用 `Model` 子類別處理業務邏輯。預設的 `Model::run()` 方法僅會在 `MeowBase` 實例上觸發 `onModelRunBegin` 和 `onModelRunEnd` 事件，允許您掛鉤 (hook) 到模型的生命週期中。
+在 Web 請求期間，[Router](Router.md) 回傳 controller 配方。Controller 可以用 `Model` 子類別讀列。`Model` 沒有 `run()`。建構子至少要一個 `DataSource`。`find`、`select`、`insert`、`update`、`delete` 會轉給那個來源。`merge()` 重排一個來源的列。來源清單是空的會拋出 `ERR_MISSING_SOURCE`。
 
 **何時使用：**
 - 作為由 Controller 或其他服務使用的業務邏輯模型基底類別。
@@ -29,39 +29,36 @@ Router::route()
     │  回傳 {controller, action, routeInfo}
     ▼
 MeowBase 實例化 Controller 並呼叫指定 action
-    │  ──►  （可選）new YourModel($meow)->run()
+    │  ──►  （可選）new YourModel($meow, $dataSource)
                             │
-                            ├─ onModelRunBegin
-                            ├─ 子類別業務邏輯
-                            ├─ 設定 $meow->response 內容
-                            └─ onModelRunEnd
+                            ├─ find / select / insert / update / delete
+                            └─ Controller 設定回應
 ```
 
 | 步驟 | 誰做 | 做什麼 |
 |------|------|--------|
-| 解析 | `Router` / `RouteHandler` | 比對路徑；回傳 `Controller`（見 [Router](Router.md)） |
-| 存放 | `MeowBase::webRun()` | 依 `route()` 配方實例化 Controller（`routeInfo` + 指定 action） |
-| Model | 應用程式／Controller | 需要時建構並呼叫 `$model->run()` |
-| 開始／結束 | `Model::run()` | 觸發 `onModelRunBegin` / `onModelRunEnd`（請用 `parent::run()` 保留） |
+| 解析 | `Router::route()` | 回傳 `{controller, action, routeInfo}`（見 [Router](Router.md)） |
+| 存放 | `MeowBase::webRun()` | 依配方實例化 Controller 並呼叫 action |
+| Model | 應用程式 / Controller | `new YourModel($meow, $dataSource)`，再呼叫 `find` / `select` / `insert` / `update` / `delete` |
 
 ## 使用說明 (Usage)
 
-您應該建立自己的模型類別並繼承 `Paheon\MeowBase2\Model\Model`。您的自訂模型通常會覆寫 `run()` 方法來執行特定的業務邏輯、與資料庫互動，並使用 [HTML](HTML.md) 元件準備回應。請呼叫 `parent::run()`，以保留預設的生命週期事件。
+建立繼承 `Paheon\MeowBase2\Model\Model` 的類別，並傳入 `DataSource`。由 Controller 呼叫 `find` 或 `select`。回應由 Controller 準備，見 [HTML](HTML.md)。
 
-請以 [Router](Router.md) 註冊 Controllers（Exact／Pattern／Prefix，或自訂 `RouteHandler`）。Controller 可在 `Controller::run()` 中建構並執行 Models。
+請以 [Router](Router.md) 註冊 Controllers。`Controller::run()` 可以建立 Model。Controller 可用 `setModel()` 保存它，再用 `model()` 讀回。讀取請求用 `request()`。使用 session 的表單應呼叫 `csrfField()` 和 `csrfValid()`。
 
 ```php
+use Paheon\MeowBase2\DataSource\DataSource;
 use Paheon\MeowBase2\Model\Model;
 
 class MyCustomModel extends Model {
-    public function run(): void {
-        parent::run();
-
-        // ... 您的業務邏輯 ...
-
-        $this->meow->response->content = "Hello from MyCustomModel";
+    public function titleRow(int $id): ?array {
+        return $this->find(['id' => $id]);
     }
 }
+
+$model = new MyCustomModel($meow, $dataSource);
+$row = $model->titleRow(1);
 ```
 
 ## 應用例子 (Examples)
@@ -76,17 +73,15 @@ use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Middleware;
 
 final class PageModel extends Model {
-    public function run(): void {
-        parent::run(); // onModelRunBegin / onModelRunEnd
-
-        $path = $this->meow->request->getPath();
-        $this->meow->response->content = '<h1>Path: ' . htmlspecialchars($path) . '</h1>';
+    public function heading(): string {
+        return (string) ($this->find(['id' => 1])['title'] ?? 'Page');
     }
 }
 
 final class PageController extends Controller {
     public function run(): Response {
-        (new PageModel($this->meow))->run();
+        $model = new PageModel($this->meow, $dataSource);
+        $this->meow->response->content = '<h1>' . htmlspecialchars($model->heading()) . '</h1>';
         return $this->meow->response;
     }
 }
@@ -108,24 +103,18 @@ $meow->webRun();
 
 ### 2. 透過 Response 回傳 JSON 的 Model
 
-`$meow->response` 預設以 HTML 建構，且在 `MeowBase` 上為唯讀。請在模型中建立 JSON `Response` 並 `send()`：
+`$meow->response` 一開始是 HTML。JSON 由 Controller 建立。建議用 Controller 的 `$this->json()`，讓 `webRun()` 只送出一次。
 
 ```php
-use Paheon\MeowBase2\HTML\Response;
 use Paheon\MeowBase2\Model\Model;
 
 final class ApiHelloModel extends Model {
-    public function run(): void {
-        parent::run();
-
-        $response = new Response($this->meow, Response::TYPE_JSON_ENCODE);
-        $response->content = [
+    public function payload(string $path): array {
+        return [
             'ok' => true,
             'message' => 'Hello API',
-            'path' => $this->meow->request->getPath(),
+            'path' => $path,
         ];
-        $response->statusCode = 200;
-        $response->send();
     }
 }
 ```
@@ -139,9 +128,7 @@ use Paheon\MeowBase2\Model\Model;
 use Paheon\MeowBase2\SysLog\SysLog;
 
 final class ReportModel extends Model {
-    public function run(): void {
-        parent::run();
-
+    public function note(): string {
         $debug = $this->meow->config->getConfigByPath('MeowBase/debug');
         $queue = $this->meow->config->getConfigByName('Queue'); // 沒有前導斜線
 
@@ -151,18 +138,15 @@ final class ReportModel extends Model {
             SysLog::DEBUG
         );
 
-        $this->meow->response->content = '<p>Report queued with driver '
-            . htmlspecialchars((string) ($queue['driver'] ?? 'n/a'))
-            . '</p>';
-        $this->meow->response->send();
+        return 'driver=' . (string) ($queue['driver'] ?? 'n/a');
     }
 }
 ```
 
 ## 常用 members（精簡） (Common members (concise))
 
-- `__construct($meow)`: 使用 `MeowBase` 實例初始化模型。
-- `run()`: 主要的執行方法。觸發 `onModelRunBegin` 和 `onModelRunEnd`。
+- `__construct($meow, $dataSource)`: 儲存一個或多個 DataSource。清單是空的會拋出例外。
+- `find` / `select` / `insert` / `update` / `delete`: 轉給預設來源，或指定名稱的來源。
 
 ## Public API Reference
 
@@ -174,10 +158,16 @@ final class ReportModel extends Model {
 
 | 方法 / 屬性 | 型別 | 描述 |
 | :--- | :--- | :--- |
-| `__construct(MeowBase $meow)` | `void` | 初始化模型並儲存 `MeowBase` 實例。 |
-| `run()` | `void` | 執行模型邏輯。預設情況下，它會在 `MeowBase` 實例上觸發 `onModelRunBegin` 和 `onModelRunEnd` 事件。 |
+| `__construct(MeowBase $meow, array\|DataSource\|null $dataSource = null, string $defaultSource = '')` | `void` | 儲存來源。空清單在例外開啟時拋出 `ERR_MISSING_SOURCE`。 |
+| `getDataSource(?string $name = null)` | `DataSource` | 回傳指定來源，或預設來源。 |
+| `find(array $where, ?string $source = null)` | `?array` | `DataSource::get` 的一列。 |
+| `select(?string $source = null, ?array $where = null)` | `array` | `DataSource::select` 的列。 |
+| `insert(array $data, ?string $source = null)` | `bool` | 插入一列。 |
+| `update(array $where, array $data, ?string $source = null)` | `int` | 更新符合的列。 |
+| `delete(array $where, ?string $source = null)` | `int` | 刪除符合的列。 |
+| `merge(string $from, callable $view, ?array $where = null)` | `array` | 對每一列呼叫 `$view`，保留它回傳的陣列。 |
 
-*(透過 `PropertyCtrl` 的唯讀屬性：`$meow`)*
+*(透過 `PropertyCtrl` 的唯讀屬性：`$meow`、`$sources`、`$defaultSource`)*
 
 #### Inherited from traits (see [`Trait.md`](Trait.md))
 

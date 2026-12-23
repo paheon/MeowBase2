@@ -47,6 +47,9 @@ class MailBox {
     protected array $clientConfig = [];
 
     /**
+     * Applies $config, optionally connecting when autoConnect is true.
+     * Marks manager, client, log, and clientConfig as write-denied.
+     *
      * @param array<string, mixed> $config
      */
     public function __construct(array $config = []) {
@@ -70,6 +73,9 @@ class MailBox {
     }
 
     /**
+     * Applies account, logging, and Webklex client settings, then rebuilds ClientManager.
+     * Clears the current client. Opens a SysLog when logPath is set. A non-empty $setting without a client key is converted via MailBoxFactory.
+     *
      * @param array<string, mixed> $setting
      */
     public function setConfig(array $setting = []): void {
@@ -107,6 +113,10 @@ class MailBox {
         }
     }
 
+    /**
+     * Switches the active IMAP account name and drops the current client so the next operation reconnects.
+     * Returns false when $account is empty after trim.
+     */
     public function setAccount(string $account): bool {
         $this->lastError = '';
         $account = trim($account);
@@ -121,6 +131,10 @@ class MailBox {
         return true;
     }
 
+    /**
+     * Opens an IMAP connection for the current account, or for $account when given.
+     * Returns true on success; false on account or connection failure. Logs connect success and errors.
+     */
     public function connect(?string $account = null): bool {
         $this->lastError = '';
 
@@ -155,6 +169,10 @@ class MailBox {
         }
     }
 
+    /**
+     * Closes the IMAP connection if one is open. Always clears the client in a finally block.
+     * Returns true when already disconnected or disconnect succeeds.
+     */
     public function disconnect(): bool {
         $this->lastError = '';
 
@@ -179,16 +197,24 @@ class MailBox {
         }
     }
 
+    /**
+     * Disconnects, then connects again for the current account. Returns the connect result.
+     */
     public function reconnect(): bool {
         $this->disconnect();
         return $this->connect();
     }
 
+    /**
+     * Returns true when a client exists and Webklex reports it as connected.
+     */
     public function isConnected(): bool {
         return $this->client !== null && $this->client->isConnected();
     }
 
     /**
+     * Returns the Webklex ClientManager configuration currently stored on this mailbox.
+     *
      * @return array<string, mixed>
      */
     public function getClientConfig(): array {
@@ -196,6 +222,9 @@ class MailBox {
     }
 
     /**
+     * Returns Webklex account settings for the current account name.
+     * Returns an empty array when the manager is missing or lookup fails.
+     *
      * @return array<string, mixed>
      */
     public function getAccountConfig(): array {
@@ -231,6 +260,10 @@ class MailBox {
         }
     }
 
+    /**
+     * Returns the named IMAP folder, connecting if needed.
+     * Returns null when the client cannot be resolved or the folder lookup fails.
+     */
     public function getFolder(string $folderName, ?string $delimiter = null, bool $utf7 = false): ?Folder {
         $this->lastError = '';
 
@@ -243,6 +276,10 @@ class MailBox {
         }
     }
 
+    /**
+     * Lists IMAP folders, optionally hierarchical and limited to $parentFolder.
+     * Returns null on failure. $softFail is passed through to Webklex.
+     */
     public function getFolders(bool $hierarchical = true, ?string $parentFolder = null, bool $softFail = false): ?FolderCollection {
         $this->lastError = '';
 
@@ -262,6 +299,9 @@ class MailBox {
     }
 
     /**
+     * Returns folder paths from getFolders with soft-fail enabled.
+     * Returns an empty array when folder listing fails.
+     *
      * @return list<string>
      */
     public function listFolderNames(bool $hierarchical = false): array {
@@ -280,6 +320,10 @@ class MailBox {
         return $names;
     }
 
+    /**
+     * Returns the current IMAP client, creating it from the manager and connecting when $connectIfNeeded is true.
+     * Throws RuntimeException when the manager is not initialized.
+     */
     protected function resolveClient(bool $connectIfNeeded = true): Client {
         if ($this->manager === null) {
             throw new \RuntimeException('IMAP manager is not initialized');

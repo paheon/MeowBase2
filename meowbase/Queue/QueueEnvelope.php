@@ -50,6 +50,10 @@ class QueueEnvelope implements JsonSerializable {
     protected bool $isValid = false;
 
     /**
+     * Create an envelope with a UUID id, job type, service, payload, and stamps.
+     * Invalid UUID throws InvalidArgumentException. Id, type, service, stamps,
+     * and validity are write-denied after construction.
+     *
      * @param array<string, mixed> $data
      * @param array<string, mixed> $stamps
      */
@@ -73,6 +77,9 @@ class QueueEnvelope implements JsonSerializable {
         }
     }
 
+    /**
+     * Return true when `$id` matches an RFC 4122 UUID (versions 1–5).
+     */
     protected function validateId(string $id): bool {
         return preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $id) === 1;
     }
@@ -91,6 +98,10 @@ class QueueEnvelope implements JsonSerializable {
         return $loader;
     }
 
+    /**
+     * Read one payload key. Returns `$default` when the envelope is invalid or
+     * the key is missing.
+     */
     public function getDataValue(string $key, mixed $default = null): mixed {
         if (!$this->isValid) {
             return $default;
@@ -98,22 +109,34 @@ class QueueEnvelope implements JsonSerializable {
         return $this->data[$key] ?? $default;
     }
 
+    /**
+     * Return true when the named stamp is present, including when its value is null.
+     */
     public function hasStamp(string $name): bool {
         return array_key_exists($name, $this->stamps);
     }
 
+    /**
+     * Return a new envelope with the named stamp set. The original instance is unchanged.
+     */
     public function withStamp(string $name, mixed $value): self {
         $stamps = $this->stamps;
         $stamps[$name] = $value;
         return new self($this->id, $this->type, $this->service, $this->data, $stamps);
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * Return a new envelope with replacement payload data. Stamps and identity are copied.
+     *
+     * @param array<string, mixed> $data
+     */
     public function withData(array $data): self {
         return new self($this->id, $this->type, $this->service, $data, $this->stamps);
     }
 
     /**
+     * Export id, type, service, data, and stamps as a plain array for JSON or transport.
+     *
      * @return array{id: string, type: string, service: string, data: array<string, mixed>, stamps: array<string, mixed>}
      */
     public function toArray(): array {
@@ -162,11 +185,19 @@ class QueueEnvelope implements JsonSerializable {
         return new self($payload['id'], $payload['type'], $payload['service'], $data, $stamps);
     }
 
-    /** @param array<string, mixed> $payload */
+    /**
+     * Build an envelope from an array using a constructor-less loader so ErrorCtrl
+     * is available. Returns null when required fields are missing or invalid.
+     *
+     * @param array<string, mixed> $payload
+     */
     public static function createFromArray(array $payload): ?self {
         return self::newLoader()->fromArray($payload);
     }
 
+    /**
+     * Encode the envelope as JSON. Returns false and records lastError when encoding fails.
+     */
     public function toJson(int $flags = 0): false|string {
         $json = json_encode($this->toArray(), $flags);
         if ($json === false) {
@@ -177,6 +208,10 @@ class QueueEnvelope implements JsonSerializable {
         return $json;
     }
 
+    /**
+     * Decode JSON and rebuild an envelope via fromArray(). Returns null when JSON
+     * is not an object/array or required fields are invalid.
+     */
     public function fromJson(string $json): ?self {
         $payload = json_decode($json, true);
         if (!is_array($payload)) {
@@ -187,15 +222,29 @@ class QueueEnvelope implements JsonSerializable {
         return $this->fromArray($payload);
     }
 
+    /**
+     * Static factory that decodes JSON into an envelope using a constructor-less loader.
+     */
     public static function createFromJson(string $json): ?self {
         return self::newLoader()->fromJson($json);
     }
 
+    /**
+     * JsonSerializable hook: same payload as toArray().
+     */
     public function jsonSerialize(): array { return $this->toArray(); }
 
+    /**
+     * PHP serialize hook: same payload as toArray().
+     */
     public function __serialize(): array { return $this->toArray(); }
 
-    /** @param array{id?: mixed, type?: mixed, service?: mixed, data?: mixed, stamps?: mixed} $data */
+    /**
+     * Restore fields from a serialized array. Invalid payload throws
+     * InvalidArgumentException. Re-applies write-deny on identity fields.
+     *
+     * @param array{id?: mixed, type?: mixed, service?: mixed, data?: mixed, stamps?: mixed} $data
+     */
     public function __unserialize(array $data): void {
         $this->exceptionClass = InvalidArgumentException::class;
         $this->useException = true;

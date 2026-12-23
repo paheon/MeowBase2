@@ -191,7 +191,7 @@ echo $host->getElemByPath('options', 'ui/theme'); // dark
 | Method | Description |
 | :--- | :--- |
 | `registerEvent(string $event, callable $callback): int` | 為特定事件名稱註冊 callback。回傳唯一的 handler ID。 |
-| `triggerEvent(string $event, mixed $caller = null, array $args = []): array` | 觸發所有為該事件註冊的 callback。回傳包含它們回傳值的陣列，以 `handlerID` 為 key。 |
+| `triggerEvent(string $event, mixed $caller = null, array $args = []): ?array` | 觸發所有為該事件註冊的 callback。回傳值以 `handlerID` 為 key。沒有 handler 時回傳 `null`。 |
 | `unregisterEvent(string $event, int $handlerID = 0): bool` | 取消註冊特定事件的 handler ID，若 ID 為 `0` 則取消註冊該事件的所有 handler。 |
 
 ### `ErrorCtrl`

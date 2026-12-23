@@ -6,7 +6,7 @@
  * primary-key recovery used by User, UserGroup, and UserPerm.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 2.0.0
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\UserCtrl
  */
@@ -26,6 +26,9 @@ trait UserCtrlTrait {
     use ErrorCtrl;
 
     /**
+     * Merges file config, local overrides, and default schema onto the DataSource, then attaches date transforms.
+     * Returns the same DataSource instance with the merged schema applied.
+     *
      * @param array<string, mixed> $fileSection config file section (table/schema)
      * @param array<string, mixed> $localConfig constructor local overrides
      * @param array<string, array<string, mixed>> $defaults class default schema
@@ -49,6 +52,9 @@ trait UserCtrlTrait {
     }
 
     /**
+     * Adds an inbound Unix-time transform Closure to each listed date field that already exists in the schema.
+     * The Closure is used because DataSource skips a protected method callable from its own scope.
+     *
      * @param array<string, array<string, mixed>> $schema
      * @param list<string> $dateFields
      * @return array<string, array<string, mixed>>
@@ -66,6 +72,8 @@ trait UserCtrlTrait {
     }
 
     /**
+     * Returns one named UserCtrl config subsection, or an empty array when the value is missing or not an array.
+     *
      * @param array<string, mixed> $meowConfig Config::$data['UserCtrl'][$configName]
      */
     protected function userCtrlSection(array $meowConfig, string $section): array {
@@ -73,6 +81,10 @@ trait UserCtrlTrait {
         return is_array($block) ? $block : [];
     }
 
+    /**
+     * Converts a stored date or numeric timestamp into a Unix integer.
+     * Empty values and the zero datetime become 0. Unparseable strings also become 0. $row is unused.
+     */
     protected function inboundUnixTime(mixed $value, array $row = []): int {
         if ($value === null || $value === '' || $value === '0000-00-00 00:00:00') {
             return 0;
@@ -85,6 +97,9 @@ trait UserCtrlTrait {
     }
 
     /**
+     * Converts listed date fields that are present on the record into Y-m-d H:i:s storage strings.
+     * Null, empty, and zero values become the zero datetime 0000-00-00 00:00:00.
+     *
      * @param array<string, mixed> $record
      * @param list<string> $dateFields
      * @return array<string, mixed>
@@ -102,6 +117,9 @@ trait UserCtrlTrait {
         return $record;
     }
 
+    /**
+     * Appends the DataSource lastError to this object's lastError when it is non-empty.
+     */
     protected function appendDataSourceError(DataSource $ds): void {
         $dsError = (string) $ds->lastError;
         if ($dsError !== '') {
@@ -109,6 +127,10 @@ trait UserCtrlTrait {
         }
     }
 
+    /**
+     * Appends JSON-encoded SQL error details from a CachedDBSQL backend when one is available.
+     * No-op for non-SQL or missing adapters.
+     */
     protected function appendDbError(?DataSource $ds = null): void {
         $db = $this->cachedDbFrom($ds);
         if ($db instanceof CachedDBSQL) {
@@ -120,6 +142,9 @@ trait UserCtrlTrait {
     }
 
     /**
+     * Runs the callback, temporarily disabling CachedDB CSV/SQL cache when $forceLoad is true.
+     * Restores the previous enableCache flag afterward. Returns the callback result.
+     *
      * @param callable(): mixed $callback
      */
     protected function withCacheBypass(bool $forceLoad, callable $callback, ?DataSource $ds = null): mixed {
@@ -141,6 +166,9 @@ trait UserCtrlTrait {
         }
     }
 
+    /**
+     * Returns the CachedDB instance behind a CachedDBSourceAdapter, or null when the DataSource is missing or uses another adapter.
+     */
     protected function cachedDbFrom(?DataSource $ds): ?CachedDBInterface {
         if ($ds === null) {
             return null;
@@ -152,6 +180,10 @@ trait UserCtrlTrait {
         return null;
     }
 
+    /**
+     * Returns the schema source column for an application field when it is a non-empty string.
+     * Otherwise returns $default.
+     */
     protected function sourceField(DataSource $ds, string $appField, string $default): string {
         $spec = $ds->schema[$appField] ?? null;
         if (is_array($spec) && isset($spec['source']) && is_string($spec['source']) && $spec['source'] !== '') {
@@ -160,6 +192,10 @@ trait UserCtrlTrait {
         return $default;
     }
 
+    /**
+     * Reads the last insert id from the CachedDB backend.
+     * Returns -1 when there is no CachedDB adapter or the id is empty.
+     */
     protected function lastInsertIdFrom(DataSource $ds): int {
         $db = $this->cachedDbFrom($ds);
         if ($db === null) {
@@ -169,6 +205,10 @@ trait UserCtrlTrait {
         return ($id === null || $id === '') ? -1 : (int)$id;
     }
 
+    /**
+     * Writes the recovered primary key onto the CachedDB row identified by csvRowID.
+     * No-op when the primary key is negative or the DataSource is not CachedDB-backed.
+     */
     protected function syncPrimaryKeyAfterInsert(DataSource $ds, string $sourcePkField, int $primaryKey): void {
         if ($primaryKey < 0) {
             return;
@@ -188,6 +228,9 @@ trait UserCtrlTrait {
     }
 
     /**
+     * Reloads the inserted row by $where. If the id field is missing or zero, recovers it from the last insert id and may sync the CachedDB primary key.
+     * Returns the record, a stub containing the recovered id, or null when reload and last-insert-id both fail.
+     *
      * @return array<string, mixed>|null
      */
     protected function recordAfterInsert(DataSource $ds, array $where, string $idField): ?array {

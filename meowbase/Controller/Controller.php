@@ -44,6 +44,9 @@ class Controller implements ControllerInterface {
     protected ?ViewInterface $view = null;
 
     /**
+     * Stores MeowBase, the routed hop list, and the current Request and Response.
+     * Marks those properties write-protected and uses InvalidArgumentException for ErrorCtrl.
+     *
      * @param array<int|string, mixed> $routeInfo Hop list from Router::route()
      */
     public function __construct(MeowBase $meow, array $routeInfo = []) {
@@ -53,8 +56,17 @@ class Controller implements ControllerInterface {
         $this->request = $meow->request;
         $this->response = $meow->response;
         $this->exceptionClass = InvalidArgumentException::class;
+        $this->useException = true;
     }
 
+    /**
+     * Returns a named route parameter from the hop list, searching from the last hop backward.
+     * A single hop stored as an associative array with a params key is treated as a one-element list.
+     *
+     * @param string $name Parameter name captured by the route.
+     * @param mixed $default Value returned when no hop has that parameter.
+     * @return mixed The parameter value, or $default.
+     */
     public function param(string $name, mixed $default = null): mixed {
         $hops = $this->routeInfo;
         if (isset($hops['params']) && is_array($hops['params'])) {
@@ -71,6 +83,94 @@ class Controller implements ControllerInterface {
             }
         }
         return $default;
+    }
+
+    /**
+     * Returns the Request bound to this controller, or null in a CLI process.
+     *
+     * @return Request|null The current request.
+     */
+    public function request(): ?Request {
+        return $this->request;
+    }
+
+    /**
+     * Stores one model under $name. The default name is "default".
+     *
+     * @param Model $model Model to keep on this controller.
+     * @param string $name Key used by model().
+     */
+    public function setModel(Model $model, string $name = 'default'): void {
+        $this->addModel($model, $name);
+    }
+
+    /**
+     * Returns a model previously stored with setModel() or addModel().
+     * A null name returns the only stored model, or the model named "default".
+     *
+     * @param string|null $name Model key, or null to pick the single model or "default".
+     * @return Model The stored model.
+     */
+    public function model(?string $name = null): Model {
+        if ($name === null) {
+            if (count($this->model) === 1) {
+                $only = reset($this->model);
+                if ($only instanceof Model) {
+                    return $only;
+                }
+            }
+            $name = 'default';
+        }
+        $model = $this->model[$name] ?? null;
+        if (!$model instanceof Model) {
+            $this->lastError = 'Model is not set';
+            $this->throwException($this->lastError, self::ERR_MODEL_NOT_FOUND);
+        }
+        return $model;
+    }
+
+    /**
+     * Returns the session CSRF token, creating one when the session has none.
+     *
+     * @return string Token to place in a form or a request header.
+     */
+    public function csrfToken(): string {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
+        $token = $_SESSION['meow_csrf'] ?? '';
+        if (!is_string($token) || $token === '') {
+            $token = bin2hex(random_bytes(32));
+            $_SESSION['meow_csrf'] = $token;
+        }
+        return $token;
+    }
+
+    /**
+     * Returns a hidden input that submits the CSRF token as _csrf.
+     *
+     * @return string HTML for one hidden field.
+     */
+    public function csrfField(): string {
+        return '<input type="hidden" name="_csrf" value="' . htmlspecialchars($this->csrfToken(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">';
+    }
+
+    /**
+     * Returns true when the posted _csrf field, or the X-CSRF-Token header, matches the session token.
+     *
+     * @return bool True when the submitted token matches.
+     */
+    public function csrfValid(): bool {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
+        $session = $_SESSION['meow_csrf'] ?? '';
+        $sent = $_POST['_csrf'] ?? '';
+        if ((!is_string($sent) || $sent === '') && $this->request !== null) {
+            $header = $this->request->info['X-CSRF-Token'] ?? $this->request->info['x-csrf-token'] ?? '';
+            $sent = is_string($header) ? $header : '';
+        }
+        return is_string($session) && $session !== '' && is_string($sent) && hash_equals($session, $sent);
     }
 
     /**
@@ -106,8 +206,8 @@ class Controller implements ControllerInterface {
                 $this->throwException($this->lastError, self::ERR_MODEL_NOT_FOUND);
             }
         } else {
-            $name = array_search($model, $this->model);
-            if ($delModel !== false) {
+            $name = array_search($model, $this->model, true);
+            if ($name !== false) {
                 unset($this->model[$name]);
             } else {
                 $this->lastError = "Model is not existing in the controller";
@@ -124,6 +224,11 @@ class Controller implements ControllerInterface {
         $this->view = $view;
     }
 
+    /**
+     * Returns the current view, creating a default PHP View bound to MeowBase when none is set.
+     *
+     * @return ViewInterface The view used by render().
+     */
     public function view(): ViewInterface {
         return $this->view ??= new View($this->meow);
     }
@@ -139,6 +244,12 @@ class Controller implements ControllerInterface {
         return $response;
     }
 
+    /**
+     * Returns the controller Response, falling back to MeowBase's response or a new Response.
+     * Stores the chosen object on $this->response.
+     *
+     * @return Response The response that actions should fill.
+     */
     protected function response(): Response {
         if (!$this->response instanceof Response) {
             $this->response = $this->meow->response instanceof Response
@@ -149,6 +260,9 @@ class Controller implements ControllerInterface {
     }
 
     /**
+     * Renders the view with $data and an optional template name, then writes a non-null body onto the Response.
+     * Returns that Response without sending it.
+     *
      * @param array<string, mixed> $data
      */
     public function render(array $data = [], ?string $template = null): Response {
@@ -160,6 +274,13 @@ class Controller implements ControllerInterface {
         return $response;
     }
 
+    /**
+     * Sets the Response to JSON-encode $data, applies the HTTP status, and returns the Response without sending.
+     *
+     * @param mixed $data Payload stored as the response body; send() will json_encode it.
+     * @param int $status HTTP status code.
+     * @return Response The mutated response.
+     */
     public function json(mixed $data, int $status = 200): Response {
         $response = $this->response();
         $response->outputType = Response::TYPE_JSON_ENCODE;
@@ -168,6 +289,13 @@ class Controller implements ControllerInterface {
         return $response;
     }
 
+    /**
+     * Sets the Response to a redirect toward $url with the given status and returns it without sending.
+     *
+     * @param string $url Target URL stored as the response body for the Location header.
+     * @param int $status HTTP redirect status; defaults to 302.
+     * @return Response The mutated response.
+     */
     public function redirect(string $url, int $status = 302): Response {
         $response = $this->response();
         $response->outputType = Response::TYPE_REDIRECT;
@@ -176,6 +304,13 @@ class Controller implements ControllerInterface {
         return $response;
     }
 
+    // content is protected. Set it here so json(), redirect(), and render() share one write.
+    /**
+     * Writes $content onto the protected Response::$content property via reflection.
+     *
+     * @param Response $response Response whose body is replaced.
+     * @param mixed $content New body value.
+     */
     protected function assignContent(Response $response, mixed $content): void {
         $property = new ReflectionProperty(Response::class, 'content');
         $property->setValue($response, $content);

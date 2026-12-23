@@ -16,6 +16,8 @@ namespace Paheon\MeowBase2\Tools;
 final class MimeData {
 
     /**
+     * Returns the built-in map from file extension (no leading dot) to MIME type, used when Shared MIME-Info files are unavailable.
+     *
      * @return array<string, string> extension (no dot) => MIME type
      */
     public static function extensions(): array {
@@ -936,6 +938,8 @@ final class MimeData {
     }
 
     /**
+     * Returns the built-in map from alias MIME types to their canonical MIME types.
+     *
      * @return array<string, string> alias MIME => canonical MIME
      */
     public static function aliases(): array {

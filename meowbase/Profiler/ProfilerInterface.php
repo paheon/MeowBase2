@@ -18,13 +18,25 @@ interface ProfilerInterface {
     public  const   GROUP_ALL = 'all';
 
     // Set and Reset Group //
+    /**
+     * Sets the current recording group used when record() is called without an explicit group.
+     */
     public function setGroup(string $group) : void;
+    /**
+     * Restores the current recording group to GROUP_ALL.
+     */
     public function resetGroup() : void;
 
     // Record timeRec //
+    /**
+     * Records a named timing tag. $group selects the group; $forceTime overrides the current timestamp when set.
+     */
     public function record(string $tag, ?string $group = null, ?float $forceTime = null) : void;
 
     // Performance Report //
+    /**
+     * Builds a performance report string. $webLayout requests HTML line breaks when true.
+     */
     public function report(?bool $webLayout = null) : string;
 
 }

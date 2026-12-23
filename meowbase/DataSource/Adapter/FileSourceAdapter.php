@@ -40,32 +40,56 @@ class FileSourceAdapter implements SourceAdapterInterface {
     protected string $path;
     protected string $format;
 
+    /**
+     * Binds this adapter to a file path and format (json, csv, or serialize).
+     * The file is not read until the first select or write.
+     */
     public function __construct(string $path, string $format) {
         $this->denyWrite = array_merge($this->denyWrite, ['path', 'format']);
         $this->path = $path;
         $this->format = $format;
     }
 
+    /**
+     * Always true: writes rewrite the backing file.
+     */
     public function canWrite(): bool {
         return true;
     }
 
+    /**
+     * Loads the file into an ArraySourceAdapter and returns matching rows.
+     * A missing file is treated as an empty list.
+     */
     public function select(?array $columns = null, ?array $where = null): array {
         return $this->load()->select($columns, $where);
     }
 
+    /**
+     * Loads the file and returns the first matching row, or null.
+     */
     public function get(?array $columns = null, ?array $where = null): ?array {
         return $this->load()->get($columns, $where);
     }
 
+    /**
+     * Loads the file and returns true when at least one row matches $where.
+     */
     public function has(?array $where = null): bool {
         return $this->load()->has($where);
     }
 
+    /**
+     * Loads the file and returns how many rows match $where.
+     */
     public function count(?array $where = null): int {
         return $this->load()->count($where);
     }
 
+    /**
+     * Loads the file, appends $row in memory, then rewrites the file.
+     * Returns false when the load or save failed.
+     */
     public function insert(array $row): bool {
         $inner = $this->load();
         if ($this->lastError !== '') {
@@ -78,6 +102,10 @@ class FileSourceAdapter implements SourceAdapterInterface {
         return $ok;
     }
 
+    /**
+     * Loads the file, merges $data into matching rows, then rewrites the file.
+     * Returns the changed-row count, or 0 when load or save failed.
+     */
     public function update(array $data, ?array $where = null): int {
         $inner = $this->load();
         if ($this->lastError !== '') {
@@ -90,6 +118,10 @@ class FileSourceAdapter implements SourceAdapterInterface {
         return $n;
     }
 
+    /**
+     * Loads the file, removes matching rows, then rewrites the file.
+     * Returns the deleted-row count, or 0 when load or save failed.
+     */
     public function delete(?array $where = null): int {
         $inner = $this->load();
         if ($this->lastError !== '') {
@@ -102,6 +134,11 @@ class FileSourceAdapter implements SourceAdapterInterface {
         return $n;
     }
 
+    /**
+     * Reads and decodes the file into an ArraySourceAdapter. Unknown format,
+     * read failure, or invalid payload set lastError and return an empty adapter.
+     * A missing file is an empty list with lastError cleared.
+     */
     protected function load(): ArraySourceAdapter {
         if (!$this->isKnownFormat()) {
             $this->failFormat();
@@ -125,6 +162,10 @@ class FileSourceAdapter implements SourceAdapterInterface {
         return new ArraySourceAdapter($rows);
     }
 
+    /**
+     * Encodes the inner adapter's rows and writes them to the file.
+     * Returns false on unknown format, encode failure, or write failure.
+     */
     protected function save(ArraySourceAdapter $inner): bool {
         if (!$this->isKnownFormat()) {
             $this->failFormat();
@@ -144,18 +185,27 @@ class FileSourceAdapter implements SourceAdapterInterface {
         return true;
     }
 
+    /**
+     * Returns true when $format is json, csv, or serialize.
+     */
     private function isKnownFormat(): bool {
         return $this->format === self::JSON
             || $this->format === self::CSV
             || $this->format === self::SERIALIZE;
     }
 
+    /**
+     * Sets lastError for an unknown format and may throw ERR_UNKNOWN_FORMAT.
+     */
     private function failFormat(): void {
         $this->lastError = 'FileSourceAdapter: unknown format: ' . $this->format;
         $this->throwException($this->lastError, self::ERR_UNKNOWN_FORMAT);
     }
 
     /**
+     * Decodes file contents according to $format. Returns null when the format
+     * is unknown or decoding fails.
+     *
      * @return list<array<string, mixed>>|null
      */
     private function decode(string $raw): ?array {
@@ -168,6 +218,9 @@ class FileSourceAdapter implements SourceAdapterInterface {
     }
 
     /**
+     * Encodes rows according to $format. Returns null when the format is
+     * unknown or encoding fails.
+     *
      * @param list<array<string, mixed>> $rows
      */
     private function encode(array $rows): ?string {
@@ -180,6 +233,9 @@ class FileSourceAdapter implements SourceAdapterInterface {
     }
 
     /**
+     * Parses JSON as a list of objects and converts each object to an
+     * associative array. Invalid JSON or a non-list sets lastError and returns null.
+     *
      * @return list<array<string, mixed>>|null
      */
     private function decodeJson(string $raw): ?array {
@@ -197,6 +253,9 @@ class FileSourceAdapter implements SourceAdapterInterface {
     }
 
     /**
+     * Encodes rows as a JSON array of objects. Returns null and sets lastError
+     * when json_encode fails.
+     *
      * @param list<array<string, mixed>> $rows
      */
     private function encodeJson(array $rows): ?string {
@@ -211,6 +270,10 @@ class FileSourceAdapter implements SourceAdapterInterface {
     }
 
     /**
+     * Parses CSV with a header row. A UTF-8 BOM is stripped; blank content
+     * yields []. Missing header or a failed temp stream sets lastError and returns null.
+     * JSON-looking cells are decoded to arrays.
+     *
      * @return list<array<string, mixed>>|null
      */
     private function decodeCsv(string $raw): ?array {
@@ -256,6 +319,9 @@ class FileSourceAdapter implements SourceAdapterInterface {
     }
 
     /**
+     * Writes a UTF-8 BOM, a header of all keys seen in $rows, then one line per
+     * row. Arrays and objects become JSON cells. Returns null on encode failure.
+     *
      * @param list<array<string, mixed>> $rows
      */
     private function encodeCsv(array $rows): ?string {
@@ -305,6 +371,10 @@ class FileSourceAdapter implements SourceAdapterInterface {
         return $csv;
     }
 
+    /**
+     * Converts a PHP value to a CSV cell: null becomes empty, bool becomes 0/1,
+     * arrays/objects become JSON, scalars become strings. Returns null if JSON encode fails.
+     */
     private function csvCellFromValue(mixed $value): ?string {
         if ($value === null) {
             return '';
@@ -327,6 +397,10 @@ class FileSourceAdapter implements SourceAdapterInterface {
         return '';
     }
 
+    /**
+     * Restores a CSV cell: empty stays empty string; a JSON array is decoded;
+     * everything else stays a string.
+     */
     private function csvValueFromCell(string $cell): mixed {
         if ($cell === '') {
             return '';
@@ -338,6 +412,10 @@ class FileSourceAdapter implements SourceAdapterInterface {
         return $cell;
     }
 
+    /**
+     * Returns true when $data is a list whose every element is an object
+     * (the shape json_decode produces without assoc mode).
+     */
     private function isJsonObjectList(mixed $data): bool {
         if (!is_array($data) || !array_is_list($data)) {
             return false;
@@ -351,6 +429,9 @@ class FileSourceAdapter implements SourceAdapterInterface {
     }
 
     /**
+     * Unserializes $raw into a list of associative arrays. Classes are not
+     * allowed. Invalid payload sets lastError and returns null.
+     *
      * @return list<array<string, mixed>>|null
      */
     private function decodeSerialize(string $raw): ?array {
@@ -364,12 +445,17 @@ class FileSourceAdapter implements SourceAdapterInterface {
     }
 
     /**
+     * Serializes the row list to a PHP serialize() string.
+     *
      * @param list<array<string, mixed>> $rows
      */
     private function encodeSerialize(array $rows): string {
         return serialize($rows);
     }
 
+    /**
+     * Returns true when $data is a list whose every element is an array.
+     */
     private function isAssocRowList(mixed $data): bool {
         if (!is_array($data) || !array_is_list($data)) {
             return false;

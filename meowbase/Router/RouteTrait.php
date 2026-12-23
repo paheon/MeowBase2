@@ -1,8 +1,11 @@
 <?php
 /**
- * RouteTrait.php - Route trait
+ * RouteTrait.php - Shared hop state
  *
- * Route trait for Route hander or middleware in MeowBase2.
+ * Used by RouteHandler and Middleware. Holds $link and $routeInfo.
+ * createRouteInfo() builds one hop record. remainingPath() reads the prefix
+ * rest segment. walkLink() runs the next hop: SKIP continues, any other int
+ * stops, and a success array is prepended with this hop's routeInfo.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -82,7 +85,8 @@ trait RouteTrait {
     }
 
     /**
-     * Walk through the link array and handle the request.
+     * Run the next hops. SKIP continues. Any other int stops the walk.
+     * A success array is returned with this hop's routeInfo in front.
      * @param string $relUrl
      * @return int|array
      */
@@ -107,6 +111,12 @@ trait RouteTrait {
         return RouteExceptionInterface::ROUTE_EXP_SKIP;
     }
 
+    /**
+     * Normalizes a path: empty becomes /, duplicate slashes collapse, and a trailing slash is removed except for /.
+     *
+     * @param string $path Raw path or hook path.
+     * @return string Normalized path.
+     */
     protected function normalizePath(string $path): string {
         if ($path === '') {
             $path = '/';

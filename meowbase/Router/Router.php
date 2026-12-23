@@ -62,24 +62,50 @@ class Router {
     protected array $securityChain = [];
 
     // Constructor //
+    /**
+     * Stores MeowBase and reads cacheEnable (default true) and cacheExpire (default 604800 seconds) from $config.
+     * A top-level key wins. Otherwise the inner Router key from 000-Router.php is used.
+     * Does not register handlers or build the security chain.
+     *
+     * @param MeowBase $meow Framework hub that owns Request, Cache, and Config.
+     * @param array<string, mixed> $config Router settings, typically Config Router.
+     */
     public function __construct(MeowBase $meow, array $config = []) {
         $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'routeHandlerSerial', 'routeHandlerList', 'routeException', 'routeInfo', 'controller','action', 'expCode' ]);
         $this->meow = $meow;
-        $this->cacheEnable = $config['cacheEnable'] ?? true;
-        $this->cacheExpire = $config['cacheExpire'] ?? 604800;
+        $nested = is_array($config['Router'] ?? null) ? $config['Router'] : [];
+        $this->cacheEnable = (bool) ($config['cacheEnable'] ?? $nested['cacheEnable'] ?? true);
+        $this->cacheExpire = (int) ($config['cacheExpire'] ?? $nested['cacheExpire'] ?? 604800);
     }
 
     // Register Route Handler //
+    /**
+     * Appends a route handler or middleware hop to the first-match handler list and returns its serial id.
+     *
+     * @param RouteHandlerInterface|MiddlewareInterface $handler Hop invoked by walkHandlers().
+     * @return int Serial assigned to this registration.
+     */
     public function register(RouteHandlerInterface|MiddlewareInterface $handler): int {
         // Add handler to list //
         $this->routeHandlerList[$this->routeHandlerSerial] = $handler;
         return $this->routeHandlerSerial++;
     }
 
+    /**
+     * Appends middleware to the security chain that route() runs before cache and handlers.
+     *
+     * @param MiddlewareInterface $middleware Security hop; a non-SKIP result stops routing.
+     */
     public function registerSecurity(MiddlewareInterface $middleware): void {
         $this->securityChain[] = $middleware;
     }
 
+    /**
+     * Replaces the security chain with CORS, rate limit, and request-constraint middleware from Router config.
+     * When $users is provided, also appends AuthMiddleware. Existing security hops are discarded.
+     *
+     * @param UserManager|null $users When set, AuthMiddleware is appended. Config auth.require still decides whether a missing credential is skipped.
+     */
     public function buildSecurityChain(?UserManager $users = null): void {
         $this->securityChain = [];
         $routerConfig = $this->meow->config->data['Router'] ?? [];
@@ -104,6 +130,9 @@ class Router {
     }
 
     /**
+     * Converts a config value into a list of strings, or returns $default when $value is not an array.
+     * Non-scalar items are skipped.
+     *
      * @param list<string> $default
      * @return list<string>
      */
@@ -120,12 +149,22 @@ class Router {
         return $out;
     }
 
+    /**
+     * Builds the route-cache key as uppercase HTTP method, a space, and the normalized request path.
+     *
+     * @return string Cache key such as "GET /users".
+     */
     public function cacheKey(): string {
         $method = strtoupper((string) ($this->meow->request->info['Method'] ?? 'GET'));
         $path = $this->normalizeRequestPath();
         return $method . ' ' . $path;
     }
 
+    /**
+     * Returns the request path with empty treated as /, duplicate slashes collapsed, and a trailing slash removed except for /.
+     *
+     * @return string Normalized path used in the cache key.
+     */
     private function normalizeRequestPath(): string {
         $path = $this->meow->request->getPath();
         if ($path === '') {
@@ -141,6 +180,12 @@ class Router {
     }
 
     // Clear router cache //
+    /**
+     * Deletes cache items tagged with the Router cache tag.
+     * Resolves Cache onto MeowBase when it has not been loaded yet.
+     *
+     * @return bool|null Result of the cache backend delete-by-tag call.
+     */
     public function clearCache() : ?bool {
         if ($this->meow->cache === null) {
             $this->meow->cache = $this->meow->container->get(Cache::class);
@@ -149,6 +194,13 @@ class Router {
     }
 
     // Get Controller recipe from cache //
+    /**
+     * Looks up a cached controller recipe for the current method and path.
+     * Returns null on cache disable, miss, or invalid payload. Invalid hits log a warning and may throw ERR_INVALID_CACHE.
+     * Accepts legacy keys modelClass and action as well as controller and method.
+     *
+     * @return array{controller: string, method: string, routeInfo: array}|null Cached recipe, or null.
+     */
     public function loadControllerFromCache() : ?array {
         $lastError = "";
 
@@ -196,6 +248,14 @@ class Router {
     }
 
     // Save controller recipe to cache
+    /**
+     * Writes a successful routing result into the cache under the current cache key, tagged and with cacheExpire TTL.
+     * Returns null when caching is disabled or the recipe is invalid; false when save() fails; true on success.
+     * Invalid recipes and save failures log a warning and may throw.
+     *
+     * @param array<string, mixed> $result Success array from a handler, with controller, method, and routeInfo.
+     * @return bool|null True when stored; false on save failure; null when skipped or invalid.
+     */
     public function saveControllerToCache(array $result) : ?bool {
 
         if (!$this->cacheEnable) {
@@ -240,6 +300,11 @@ class Router {
     }
 
     /**
+     * Resolves the current request to a controller class, action, and hop list.
+     * Applies trusted proxies, runs the security chain, then cache or registered handlers.
+     * Integer exception codes are mapped through RouteException. Fires routing events and records profiler marks.
+     * Returns null when the exception handler cannot produce a valid controller recipe.
+     *
      * @return array{controller: class-string, action: string, routeInfo: array}|null
      */
     public function route() : ?array {
@@ -339,6 +404,12 @@ class Router {
         return $routeResult;
     }
 
+    /**
+     * Runs each security middleware in order and returns the first non-SKIP integer result.
+     * Returns ROUTE_EXP_SKIP when every hop skips, so routing may continue.
+     *
+     * @return int A ROUTE_EXP_* code.
+     */
     private function runSecurityChain(): int {
         foreach ($this->securityChain as $middleware) {
             $result = $middleware->handle();
@@ -350,7 +421,10 @@ class Router {
     }
 
     /**
-     * @return int|array<string, mixed>|null
+     * Invokes registered handlers until one returns a non-SKIP result.
+     * A success array is saved to the route cache. If every hop skips but a RouteHandler matched the path, returns METHOD_NOT_ALLOWED.
+     *
+     * @return int|array<string, mixed>|null Handler result, METHOD_NOT_ALLOWED, or the last SKIP/null.
      */
     private function walkHandlers(): int|array|null {
         $pathMatched = false;
@@ -375,7 +449,11 @@ class Router {
     }
 
     /**
-     * @return class-string|null
+     * Validates a success array and stores the action name and routeInfo on this Router.
+     * The class must be an instantiable Controller subclass with a public non-static action method.
+     * An empty method name becomes run. Returns null and sets lastError when validation fails.
+     *
+     * @return class-string|null Controller class name, or null when the recipe is invalid.
      */
     private function getControllerFromResult(array $result): ?string {
         $this->lastError = "";

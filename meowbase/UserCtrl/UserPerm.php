@@ -6,7 +6,7 @@
  * both DataSources first, then construct UserPerm and pass it to UserManager.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 2.0.0
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\UserCtrl
  */
@@ -44,6 +44,9 @@ class UserPerm {
     protected DataSource $groupPerms;
 
     /**
+     * Binds the user-permission and group-permission DataSources from UserCtrl config and local overrides.
+     * Replaces the in-memory schemas with the bound DataSource schemas.
+     *
      * @param array<string, mixed> $localConfig overrides; optional keys userPerm / userGroupPerm
      */
     public function __construct(
@@ -77,18 +80,33 @@ class UserPerm {
         $this->groupPermSchema = $this->groupPerms->schema;
     }
 
+    /**
+     * Returns the storage column name for an application user-permission field.
+     * Falls back to $default, or to $fieldName when $default is null.
+     */
     public function getUserPermField(string $fieldName, ?string $default = null): string {
         return $this->sourceField($this->userPerms, $fieldName, $default ?? $fieldName);
     }
 
+    /**
+     * Returns the storage column name for an application group-permission field.
+     * Falls back to $default, or to $fieldName when $default is null.
+     */
     public function getUserGroupPermField(string $fieldName, ?string $default = null): string {
         return $this->sourceField($this->groupPerms, $fieldName, $default ?? $fieldName);
     }
 
+    /**
+     * No-op. Permission records and caches are owned by UserManager, not this store.
+     */
     public function reset(): void {
         // Records are managed by UserManager.
     }
 
+    /**
+     * Loads permission-name to integer value for a user and item.
+     * Returns an empty array when no rows exist. Skips rows with an empty permission name.
+     */
     public function getUserPerm(int $userID, string $item): ?array {
         $this->lastError = '';
 
@@ -109,6 +127,10 @@ class UserPerm {
         return $permissions;
     }
 
+    /**
+     * Inserts or updates one user permission value for the given item and permission name.
+     * Returns false and may throw when the insert or update fails.
+     */
     public function setUserPerm(int $userID, string $item, string $permission, int $value): bool {
         $this->lastError = '';
 
@@ -141,6 +163,10 @@ class UserPerm {
         return true;
     }
 
+    /**
+     * Deletes user permissions for an item, or one named permission when $permission is set.
+     * Returns false and may throw when the delete affects no rows.
+     */
     public function delUserPerm(int $userID, string $item, ?string $permission = null): bool {
         $this->lastError = '';
 
@@ -161,6 +187,10 @@ class UserPerm {
         return true;
     }
 
+    /**
+     * Loads permission-name to integer value for a group and item.
+     * Returns an empty array when no rows exist. Skips rows with an empty permission name.
+     */
     public function getGroupPerm(int $userGroupID, string $item): ?array {
         $this->lastError = '';
 
@@ -181,6 +211,10 @@ class UserPerm {
         return $permissions;
     }
 
+    /**
+     * Inserts or updates one group permission value for the given item and permission name.
+     * Returns false and may throw when the insert or update fails.
+     */
     public function setGroupPerm(int $userGroupID, string $item, string $permission, int $value): bool {
         $this->lastError = '';
 
@@ -213,6 +247,10 @@ class UserPerm {
         return true;
     }
 
+    /**
+     * Deletes group permissions for an item, or one named permission when $permission is set.
+     * Returns false and may throw when the delete affects no rows.
+     */
     public function delGroupPerm(int $userGroupID, string $item, ?string $permission = null): bool {
         $this->lastError = '';
 

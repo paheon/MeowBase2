@@ -53,6 +53,10 @@ class SocketQueueBroker {
      */
     protected array $subscriptions = [];
 
+    /**
+     * Normalize the listen address and bind an in-memory store. When a snapshot
+     * file exists, loads it into the store (requeueing processing jobs).
+     */
     public function __construct(
         string $listen,
         ?MemoryQueueTransport $store = null,
@@ -72,6 +76,9 @@ class SocketQueueBroker {
     }
 
     /**
+     * Build a broker from socket driver config, attaching a snapshot helper
+     * from persistPath/persistMode.
+     *
      * @param array<string, mixed> $socketConfig
      */
     public static function fromSocketConfig(
@@ -85,22 +92,38 @@ class SocketQueueBroker {
         return new self($listen, $store, $snapshot, $persistErrorHandler);
     }
 
+    /**
+     * Return the in-memory store that holds request and response envelopes.
+     */
     public function getStore(): MemoryQueueTransport {
         return $this->store;
     }
 
+    /**
+     * Return the snapshot helper, or null when persistence is not configured.
+     */
     public function getSnapshot(): ?SocketQueueSnapshot {
         return $this->snapshot;
     }
 
+    /**
+     * Return the normalized listen address (tcp:// or unix://).
+     */
     public function getListen(): string {
         return $this->listen;
     }
 
+    /**
+     * Request the run() loop to exit after the current select cycle.
+     */
     public function stop(): void {
         $this->running = false;
     }
 
+    /**
+     * Return the replyTo stamp when present, otherwise the envelope id.
+     * Used as the notify lookup id for response-channel dispatches.
+     */
     public static function responseLookupId(QueueEnvelope $envelope): string {
         $replyTo = $envelope->stamps['replyTo'] ?? null;
         if (is_string($replyTo) && $replyTo !== '') {
@@ -111,6 +134,9 @@ class SocketQueueBroker {
     }
 
     /**
+     * Dispatch one protocol op against the store. Mutating ops may persist a
+     * snapshot. Returns an ok/result or ok/error frame; does not throw to the caller.
+     *
      * @param array<string, mixed> $request
      * @return array<string, mixed>
      */
@@ -153,6 +179,9 @@ class SocketQueueBroker {
     }
 
     /**
+     * Listen, accept clients, and serve JSON-line requests until stop().
+     * Closes sockets and writes a shutdown snapshot before returning.
+     *
      * @return never
      */
     public function run(): void {
@@ -223,6 +252,10 @@ class SocketQueueBroker {
         $this->persistOnShutdown();
     }
 
+    /**
+     * Validate and return a tcp://host:port or unix:// path listen address.
+     * Unix sockets throw on Windows. Empty or malformed values throw.
+     */
     public static function normalizeListen(string $listen): string {
         $listen = trim($listen);
         if ($listen === '') {
@@ -255,6 +288,9 @@ class SocketQueueBroker {
     }
 
     /**
+     * Enqueue the request envelope on the store. Response-channel dispatches
+     * emit a notify to subscribed clients.
+     *
      * @param array<string, mixed> $request
      * @return array{messageId: string}
      */
@@ -276,6 +312,9 @@ class SocketQueueBroker {
     }
 
     /**
+     * Record the client's interest in a set of response lookup ids.
+     * Returns how many non-empty string ids were stored.
+     *
      * @param array<string, mixed> $request
      * @return array{subscribed: int}
      */
@@ -300,6 +339,10 @@ class SocketQueueBroker {
         return ['subscribed' => count($clean)];
     }
 
+    /**
+     * Write a notify frame to every subscribed client waiting on `$lookupId`.
+     * Drops subscriptions whose socket is no longer usable.
+     */
     private function emitNotify(string $lookupId): void {
         $frame = SocketQueueProtocol::encodeLine([
             'ok' => true,
@@ -320,6 +363,9 @@ class SocketQueueBroker {
     }
 
     /**
+     * Claim the next envelope from the store on the requested channel.
+     * Returns a null envelope when the channel is empty.
+     *
      * @param array<string, mixed> $request
      * @return array{envelope: array<string, mixed>|null}
      */
@@ -332,6 +378,9 @@ class SocketQueueBroker {
     }
 
     /**
+     * Claim a store envelope by lookupId. Throws when lookupId is empty.
+     * Returns a null envelope when no match is pending.
+     *
      * @param array<string, mixed> $request
      * @return array{envelope: array<string, mixed>|null}
      */
@@ -350,6 +399,8 @@ class SocketQueueBroker {
     }
 
     /**
+     * Ack the request envelope on the store, removing it after success.
+     *
      * @param array<string, mixed> $request
      * @return array<string, never>
      */
@@ -362,6 +413,8 @@ class SocketQueueBroker {
     }
 
     /**
+     * Nack the request envelope. Requeues by default; otherwise the store marks it failed.
+     *
      * @param array<string, mixed> $request
      * @return array<string, never>
      */
@@ -375,6 +428,8 @@ class SocketQueueBroker {
     }
 
     /**
+     * Permanently fail the request envelope on the store with an optional reason.
+     *
      * @param array<string, mixed> $request
      * @return array<string, never>
      */
@@ -388,6 +443,8 @@ class SocketQueueBroker {
     }
 
     /**
+     * Return the request envelope array, or throw when it is missing or not an array.
+     *
      * @param array<string, mixed> $request
      * @return array<string, mixed>
      */
@@ -403,6 +460,8 @@ class SocketQueueBroker {
     }
 
     /**
+     * Rebuild a QueueEnvelope from broker payload data. Throws when the array is invalid.
+     *
      * @param array<string, mixed> $data
      */
     private function envelopeFromArray(array $data): QueueEnvelope {
@@ -416,10 +475,17 @@ class SocketQueueBroker {
         return $envelope;
     }
 
+    /**
+     * Return true for dispatch, ack, nack, and fail — ops that change stored queue state.
+     */
     private function isMutatingOp(string $op): bool {
         return in_array($op, ['dispatch', 'ack', 'nack', 'fail'], true);
     }
 
+    /**
+     * Write a snapshot after a mutating op when persistMode is mutation.
+     * Persist errors are reported to the error handler instead of failing the request.
+     */
     protected function persistOnMutation(): void {
         if ($this->snapshot === null || !$this->snapshot->shouldPersistOnMutation()) {
             return;
@@ -432,6 +498,10 @@ class SocketQueueBroker {
         }
     }
 
+    /**
+     * Write a snapshot when the broker stops, if a snapshot helper is configured.
+     * Unlike mutation persist, failures here propagate to the caller.
+     */
     protected function persistOnShutdown(): void {
         if ($this->snapshot === null) {
             return;
@@ -440,12 +510,19 @@ class SocketQueueBroker {
         $this->snapshot->saveFrom($this->store);
     }
 
+    /**
+     * Invoke the persist error callback when one was provided; otherwise ignore.
+     */
     protected function notifyPersistError(string $message): void {
         if ($this->persistErrorHandler !== null) {
             ($this->persistErrorHandler)($message);
         }
     }
 
+    /**
+     * Map an exception to a protocol error code: invalid_argument, duplicate_id,
+     * unknown_id, or runtime_error.
+     */
     private static function errorCode(Throwable $e): string {
         if ($e instanceof InvalidArgumentException) {
             return 'invalid_argument';
@@ -461,6 +538,9 @@ class SocketQueueBroker {
     }
 
     /**
+     * Drop subscriptions for a disconnected client, close its socket, and remove
+     * it from the client list.
+     *
      * @param list<resource> $clients
      * @param resource $socket
      */
@@ -479,6 +559,10 @@ class SocketQueueBroker {
         ));
     }
 
+    /**
+     * Return a stable integer key for a client socket or object, or null when
+     * the client cannot be identified.
+     */
     private function clientKey(mixed $client): ?int {
         if (is_object($client)) {
             return spl_object_id($client);
@@ -490,7 +574,12 @@ class SocketQueueBroker {
         return null;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Throw InvalidArgumentException for an unknown or invalid op.
+     * The empty-array return is only reached if exceptions are disabled.
+     *
+     * @return array<string, mixed>
+     */
     private function invalidArgument(string $message): array {
         $this->exceptionClass = InvalidArgumentException::class;
         $this->lastError = $message;
@@ -499,6 +588,9 @@ class SocketQueueBroker {
         return [];
     }
 
+    /**
+     * Create a constructor-less instance so static helpers can throw via ErrorCtrl.
+     */
     private static function newErrorController(): self {
         /** @var self $helper */
         $helper = (new ReflectionClass(self::class))->newInstanceWithoutConstructor();

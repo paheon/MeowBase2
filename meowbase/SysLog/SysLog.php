@@ -39,12 +39,19 @@ class SysLog extends Logger {
     public  bool    $lineBreak = false;	// Line break between tracking information and log message
     
     // Constructor //
+    /**
+     * Constructs the KLogger backend for $logDirectory at $logLevelThreshold with $options.
+     * Marks logger internals as write-denied.
+     */
     public function __construct(string $logDirectory, string $logLevelThreshold = self::DEBUG, array $options = []) {
         parent::__construct($logDirectory, $logLevelThreshold, $options);
         $this->denyWrite = array_merge($this->denyWrite, [ 'logLevelThreshold', 'options', 'logFilePath', 'logLevels' ]);
     }
     
     // Log message with tracking //
+    /**
+     * Writes $msg at $level after attaching backtrace info. No-ops when logging is disabled or $level is unknown.
+     */
     public function sysLog(string $msg, string $level = LogLevel::DEBUG): void {
         if (!$this->enable || !isset($this->logLevels[$level])) {
             return;
@@ -53,6 +60,10 @@ class SysLog extends Logger {
     }
 
     // Log message and variables with tracking //
+    /**
+     * Writes $msg at $level with optional $context after attaching backtrace info.
+     * No-ops when logging is disabled or $level is unknown. A null context is treated as empty.
+     */
     public function sysLogContext(string $msg, ?array $context = null, string $level = LogLevel::DEBUG): void {
         if (!$this->enable || !isset($this->logLevels[$level])) {
             return;
@@ -60,6 +71,9 @@ class SysLog extends Logger {
         parent::log($level, $this->addTraceInfo($msg), $context ?? []);
     }
 
+    /**
+     * Writes an emergency-level log entry without adding a backtrace.
+     */
     public function emergency($msg, array $context = []):void {
         if (!$this->enable) {
             return;
@@ -67,6 +81,9 @@ class SysLog extends Logger {
         parent::emergency($msg, $context ?? []);
     }
 
+    /**
+     * Writes an alert-level log entry without adding a backtrace.
+     */
     public function alert($msg, array $context = []):void {
         if (!$this->enable) {
             return;
@@ -74,6 +91,9 @@ class SysLog extends Logger {
         parent::alert($msg, $context ?? []);
     }
     
+    /**
+     * Writes a critical-level log entry without adding a backtrace.
+     */
     public function critical($msg, array $context = []):void {
         if (!$this->enable) {
             return;
@@ -81,6 +101,9 @@ class SysLog extends Logger {
         parent::critical($msg, $context ?? []);
     }
     
+    /**
+     * Writes an error-level log entry without adding a backtrace.
+     */
     public function error($msg, array $context = []):void {
         if (!$this->enable) {
             return;
@@ -88,6 +111,9 @@ class SysLog extends Logger {
         parent::error($msg, $context ?? []);
     }
     
+    /**
+     * Writes a warning-level log entry without adding a backtrace.
+     */
     public function warning($msg, array $context = []):void {
         if (!$this->enable) {
             return;
@@ -95,6 +121,9 @@ class SysLog extends Logger {
         parent::warning($msg, $context ?? []);
     }
     
+    /**
+     * Writes a notice-level log entry without adding a backtrace.
+     */
     public function notice($msg, array $context = []):void {
         if (!$this->enable) {
             return;
@@ -102,6 +131,9 @@ class SysLog extends Logger {
         parent::notice($msg, $context ?? []);
     }
     
+    /**
+     * Writes an info-level log entry without adding a backtrace.
+     */
     public function info($msg, array $context = []):void {
         if (!$this->enable) {
             return;
@@ -109,6 +141,9 @@ class SysLog extends Logger {
         parent::info($msg, $context ?? []);
     }
     
+    /**
+     * Writes a debug-level log entry without adding a backtrace.
+     */
     public function debug($msg, array $context = []):void {
         if (!$this->enable) {
             return;
@@ -116,6 +151,9 @@ class SysLog extends Logger {
         parent::debug($msg, $context ?? []);
     }
     
+    /**
+     * Writes $msg at $level after attaching backtrace info. No-ops when logging is disabled.
+     */
     public function log($level, $msg, array $context = []):void {
         if (!$this->enable) {
             return;
@@ -124,6 +162,10 @@ class SysLog extends Logger {
     }
 
     // Add trace information to log message //
+    /**
+     * Prepends or appends caller file/line (and optional stack frames) to $msg when backTrace is enabled.
+     * Skips SysLog and PSR logger frames. fullStack, depth, msgFirst, and lineBreak control the layout.
+     */
     private function addTraceInfo(string $msg): string {
         if (!$this->backTrace) {
             return $msg;
@@ -202,6 +244,9 @@ class SysLog extends Logger {
     }
 
     // Set log threshold level //
+    /**
+     * Sets the minimum log level when $level is a known PSR-3 level. Unknown levels are ignored.
+     */
     public function setThreshold(string $level): void {
         if (isset($this->logLevels[$level])) {
             $this->logLevelThreshold = $level;
@@ -209,6 +254,9 @@ class SysLog extends Logger {
     }
 
     // Get log threshold level //
+    /**
+     * Returns the current minimum log level.
+     */
     public function getThreshold(): string {
         return $this->logLevelThreshold;
     }

@@ -35,6 +35,10 @@ class QueueCliRunner {
     public const ERR_CLI = 1;
 
     /**
+     * Choose the CLI driver from a forced name, `--type`, or optionally Config
+     * Queue.driver. Writes to STDERR and exits 1 when no candidate is available.
+     * Returns the normalized driver type.
+     *
      * @param array<string, mixed> $options
      * @param array<string, mixed> $queueConfig
      */
@@ -66,6 +70,9 @@ class QueueCliRunner {
     }
 
     /**
+     * CLI entry: refuse web SAPI, parse flags, resolve the driver, then run the
+     * socket broker, a ProcessPool supervisor, or a single worker loop. Always exits.
+     *
      * @return never
      */
     public static function run(
@@ -136,6 +143,9 @@ class QueueCliRunner {
     }
 
     /**
+     * Start SocketQueueBroker on the configured listen address, install stop
+     * signals, and persist snapshot on shutdown. Exits 0 on clean stop, 1 on failure.
+     *
      * @param array<string, mixed> $queueConfig
      * @return never
      */
@@ -194,6 +204,9 @@ class QueueCliRunner {
     }
 
     /**
+     * Run a ProcessPool of `--single` worker children until SIGTERM/SIGINT.
+     * Scales between workerMin and workerMax. Always exits 0 after stop.
+     *
      * @param array<string, mixed> $queueConfig
      * @param array<string, mixed> $options
      * @return never
@@ -273,6 +286,10 @@ class QueueCliRunner {
     }
 
     /**
+     * Bootstrap transport, worker, and receiver, then consume request jobs.
+     * Honors `--once`, `--max`, and idle sleep. Exits with ProcessPool had-work
+     * vs idle codes so a supervisor can scale.
+     *
      * @param array<string, mixed> $queueConfig
      * @return never
      */

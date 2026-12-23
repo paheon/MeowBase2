@@ -2,10 +2,10 @@
 /**
  * View.php - PHP template renderer
  *
- * assign() keeps data for later renders. render() includes a PHP template from
- * the view directory and returns the captured HTML. A template may call
- * layout() to wrap itself, partial() to include another template, and e() to
- * escape text. Missing templates and names that leave the view directory fail.
+ * assign() stores values. render() includes a .php file from the view directory
+ * and returns the captured HTML. e() escapes text. A template may call
+ * layout() to wrap itself and partial() to include another template. A name
+ * that is empty, absolute, or contains ".." fails. A missing file fails.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -37,6 +37,13 @@ class View implements ViewInterface {
     protected string $template = '';
     protected string $layout = '';
 
+    /**
+     * Binds MeowBase and the template directory, defaulting to MEOWBASE_APP_PATH/view when defined.
+     * Enables exceptions and uses InvalidArgumentException for ErrorCtrl. Directory is write-protected.
+     *
+     * @param MeowBase $meow Framework hub used for events.
+     * @param string|null $directory Absolute or relative view directory; null uses the app view path.
+     */
     public function __construct(MeowBase $meow, ?string $directory = null) {
         $this->denyWrite = array_merge($this->denyWrite, ['meow', 'directory']);
         $this->meow = $meow;
@@ -61,6 +68,12 @@ class View implements ViewInterface {
         $this->data[$key] = $value;
     }
 
+    /**
+     * Escapes $value for HTML output using htmlspecialchars with quotes and UTF-8.
+     *
+     * @param mixed $value Value cast to string before escaping.
+     * @return string Escaped text safe to print in a template.
+     */
     public function e(mixed $value): string {
         return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
@@ -70,6 +83,7 @@ class View implements ViewInterface {
      * @param array<string, mixed> $data
      */
     public function render(array $data = [], ?string $template = null): ?string {
+        $this->meow->triggerEvent('onViewRenderBegin', $this);
         $name = $template ?? ($this->template !== '' ? $this->template : null);
         if ($name === null || $name === '') {
             $this->meow->triggerEvent('onViewRenderEnd', $this);
@@ -82,13 +96,44 @@ class View implements ViewInterface {
             $this->layout = '';
             $body = $this->capture($this->resolve($layout), array_merge($vars, ['content' => $body]));
         }
+        $this->meow->triggerEvent('onViewRenderEnd', $this);
         return $body;
     }
 
     /**
+     * Sets the layout template that render() wraps around the next body.
+     * The layout receives that body as $content.
+     *
+     * @param string $name Layout template name under the view directory.
+     */
+    public function layout(string $name): void {
+        $this->layout = $name;
+    }
+
+    /**
+     * Renders another template and returns its HTML for inclusion in the current template.
+     *
+     * @param string $name Partial template name.
+     * @param array<string, mixed> $data Values merged over the view data for this partial.
+     * @return string Captured partial HTML.
+     */
+    public function partial(string $name, array $data = []): string {
+        return $this->capture($this->resolve($name), array_merge($this->data, $data));
+    }
+
+    /**
+     * Includes a PHP template with $vars extracted into local scope and returns the captured output.
+     * The include runs bound to this View so templates can call $this->e() and read view properties.
+     *
      * @param array<string, mixed> $vars
      */
     private function capture(string $file, array $vars): string {
+        /**
+         * Extracts $vars into local scope and includes the template file. Bound to this View before it runs.
+         *
+         * @param string $file Canonical template path.
+         * @param array<string, mixed> $vars Template variables.
+         */
         $include = function (string $file, array $vars): void {
             extract($vars, EXTR_SKIP);
             include $file;
@@ -99,6 +144,14 @@ class View implements ViewInterface {
         return (string) ob_get_clean();
     }
 
+    /**
+     * Turns a template name into a real filesystem path under the view directory.
+     * Rejects empty names, NUL bytes, "..", and absolute paths. Appends .php when missing.
+     * Throws RuntimeException when the name is invalid, the directory is missing, or the file is not found.
+     *
+     * @param string $name Template name relative to the view directory.
+     * @return string Canonical path of an existing template file.
+     */
     private function resolve(string $name): string {
         $name = str_replace('\\', '/', trim($name));
         if ($name === '' || str_contains($name, "\0") || str_contains($name, '..') || str_starts_with($name, '/')) {

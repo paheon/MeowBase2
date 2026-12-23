@@ -48,7 +48,7 @@ MeowBase::webRun()
 
 **建構期 (Bootstrap)** 發生在 `webRun()` 之前：`Config::initialize()` + `loadConfig()`、`Container::invalidateServiceEntries()`、解析 `SysLog` 與 `Profiler`。若 `webAccess` 為 true（非 CLI 時預設），另建立 `Request`、`Router`、`Response`。`webAccess = false`（典型 CLI）時這些 HTTP 物件為 `null`，通常**不要**呼叫 `webRun()`。
 
-**建構函式之前**，行程會先載入 Composer，並建立 `Container`。建構時註冊 Config、MeowBase、Profiler 和 SysLog。Cache、CachedDB、Mail 和 Queue 的工廠要等到該服務第一次 `get()` 或 `make()` 才載入。`has()` 仍會把這些服務視為存在。傳給 `new Container([...])` 的定義會保留，該 id 不會因此載入對應的工廠檔。這台 XAMPP 的 PHP 把 OPcache 註解掉了（`php.ini` 裡的 `zend_extension=opcache`），所以有載入的檔案每個請求都會重新解析。延遲註冊之前的一次冷啟動 CLI 量測裡，`vendor/autoload.php` 約 136 ms，`new Container()` 又約 144 ms，之後才進入 `MeowBase::__construct`。Apache 打開 OPcache（`zend_extension=opcache` 與 `opcache.enable=1`）後，編譯結果會留在伺服器行程裡。只開 `opcache.enable_cli=1` 不會讓下一次 `php.exe` 變快，因為那個快取會跟行程一起結束。設定載入不是慢的部分：`checkUpdate` 為 false 時，`loadConfig()` 讀的是已序列化的 `MeowBase.conf`。
+**建構函式之前**，行程會先載入 Composer，並建立 `Container`。建構時註冊 Config、MeowBase、Profiler 和 SysLog。Cache、CachedDB、Mail 和 Queue 的工廠要等到該服務第一次 `get()` 或 `make()` 才載入。`has()` 仍會把這些服務視為存在。傳給 `new Container([...])` 的定義會保留，該 id 不會因此載入對應的工廠檔。這台 XAMPP 的 PHP 把 OPcache 註解掉了（`php.ini` 裡的 `zend_extension=opcache`），所以有載入的檔案每個請求都會重新解析。延遲註冊之前的一次冷啟動 CLI 量測裡，`vendor/autoload.php` 約 136 ms，`new Container()` 又約 144 ms，之後才進入 `MeowBase::__construct`。Apache 打開 OPcache（`zend_extension=opcache` 與 `opcache.enable=1`）後，編譯結果會留在伺服器行程裡。只開 `opcache.enable_cli=1` 不會讓下一次 `php.exe` 變快，因為那個快取會跟行程一起結束。設定載入不是慢的部分：除非 `localConfig['checkUpdate']` 有設定，`MeowBase` 會呼叫 `loadConfig(true)`，較新的 PHP 設定檔會重建 `MeowBase.conf`。傳入 `checkUpdate` false 時，即使 PHP 檔較新也沿用序列化快取。
 
 安全鏈不是建構的一部分。需要 CORS、速率限制、正文檢查和可選認證時，在啟動後呼叫 `$meow->router->buildSecurityChain($users)`。見 [Router](Router.md)。
 
@@ -212,7 +212,7 @@ if ($ok) {
 | :--- | :--- |
 | `PropertyCtrl` | `__get(string $prop): mixed`<br>`__set(string $prop, mixed $value): void`<br>`massGetter(array $propList): mixed`<br>`massSetter(array $propList): array`<br>`getElemByPath(string $prop, string $path = ""): mixed`<br>`setElemByPath(string $prop, string $path, mixed $value): bool`<br>`isTrue(mixed $value, mixed $matchValue = null): bool` |
 | `ErrorCtrl` | `throwException(string $message = "", int $code = 0, ?\Throwable $previous = null): void`<br>`$exceptionClass` (string) |
-| `EventList` | `registerEvent(string $event, callable $callback): int`<br>`triggerEvent(string $event, mixed $caller = null, array $args = []): array`<br>`unregisterEvent(string $event, int $handlerID = 0): bool` |
+| `EventList` | `registerEvent(string $event, callable $callback): int`<br>`triggerEvent(string $event, mixed $caller = null, array $args = []): ?array`<br>`unregisterEvent(string $event, int $handlerID = 0): bool` |
 
 
 ### `Container`
@@ -235,7 +235,7 @@ if ($ok) {
 | :--- | :--- |
 | `__construct()` | 初始化設定物件並設定寫入保護。 |
 | `initialize(?string $configName = null, ?string $meowDocRoot = null, ?string $meowDataPath = null, ?string $meowAppPath = null): void` | 設定用於載入設定的路徑和常數。 |
-| `loadConfig(): array|null` | 載入並合併所有設定檔，如果可用則使用快取。 |
+| `loadConfig(bool $checkUpdate = false): array|null` | 載入並合併設定。`false` 時即使 PHP 檔較新也使用快取。 |
 | `getConfigByName(string $name): array` | 透過名稱取得頂層設定陣列。 |
 | `getConfigByPath(string $path): mixed` | 使用斜線分隔的路徑取得設定值 (例如 `MeowBase/debug`)。 |
 | `setConfigByPath(string $path, mixed $value): bool` | 使用斜線分隔的路徑設定設定值。 |

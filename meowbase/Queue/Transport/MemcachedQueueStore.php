@@ -29,12 +29,18 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
 
     private Memcached $client;
 
+    /**
+     * Wrap a Memcached client and enable exceptions on store failures.
+     */
     public function __construct(Memcached $client) {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
         $this->client = $client;
     }
 
+    /**
+     * Fetch a key. Returns null when missing. JSON object/array strings are decoded.
+     */
     public function get(string $key): mixed {
         $value = $this->client->get($key);
         if ($this->client->getResultCode() === Memcached::RES_NOTFOUND) {
@@ -47,6 +53,9 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
         return $this->decodeStoredValue($value);
     }
 
+    /**
+     * Store a value, JSON-encoding arrays. Throws when Memcached set fails.
+     */
     public function set(string $key, mixed $value): void {
         $stored = $this->encodeStoredValue($value);
         if (!$this->client->set($key, $stored)) {
@@ -55,10 +64,16 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
         }
     }
 
+    /**
+     * Delete a key from Memcached. Missing keys are ignored by the client.
+     */
     public function delete(string $key): void {
         $this->client->delete($key);
     }
 
+    /**
+     * Append a string to the tail of a list key under a per-list lock.
+     */
     public function listPush(string $key, string $value): void {
         $this->withListLock($key, function () use ($key, $value): void {
             $list = $this->listGetAll($key);
@@ -67,6 +82,10 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
         });
     }
 
+    /**
+     * Remove and return the head of a list key under a per-list lock.
+     * Returns null when the list is empty or missing.
+     */
     public function listShift(string $key): ?string {
         $shifted = null;
         $this->withListLock($key, function () use ($key, &$shifted): void {
@@ -87,6 +106,10 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
         return is_string($shifted) ? $shifted : null;
     }
 
+    /**
+     * Remove the first occurrence of a value from a list key under a per-list lock.
+     * Returns true when the value was present.
+     */
     public function listRemove(string $key, string $value): bool {
         $removed = false;
         $this->withListLock($key, function () use ($key, $value, &$removed): void {
@@ -110,6 +133,9 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
         return $removed;
     }
 
+    /**
+     * Return all string members of a list key, or an empty list when missing.
+     */
     public function listGetAll(string $key): array {
         $list = $this->get($key);
         if (!is_array($list)) {
@@ -119,6 +145,10 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
         return array_values(array_filter($list, static fn (mixed $v): bool => is_string($v)));
     }
 
+    /**
+     * Acquire a Memcached add-lock, run the callback, then delete the lock.
+     * Retries until ttlSec (minimum 1). Throws on lock timeout.
+     */
     public function withLock(string $lockKey, callable $callback, int $ttlSec = 3): mixed {
         $deadline = microtime(true) + max(1, $ttlSec);
         $acquired = false;
@@ -143,13 +173,21 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
         }
     }
 
-    /** @param callable(): void $callback */
+    /**
+     * Run a list mutation while holding `{key}:listlock`.
+     *
+     * @param callable(): void $callback
+     */
     private function withListLock(string $key, callable $callback): void {
         $this->withLock($key . ':listlock', static function () use ($callback): void {
             $callback();
         });
     }
 
+    /**
+     * JSON-encode arrays for Memcached storage; other values are cast to string.
+     * Throws when JSON encoding fails.
+     */
     private function encodeStoredValue(mixed $value): string {
         if (is_array($value)) {
             try {
@@ -163,6 +201,9 @@ class MemcachedQueueStore implements QueueKeyStoreInterface {
         return (string)$value;
     }
 
+    /**
+     * Decode JSON object/array strings back to arrays. Non-JSON strings are returned as-is.
+     */
     private function decodeStoredValue(string $value): mixed {
         if ($value === '' || ($value[0] !== '{' && $value[0] !== '[')) {
             return $value;

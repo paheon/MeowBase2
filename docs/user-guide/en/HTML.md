@@ -34,17 +34,17 @@ MeowBase::webRun()
 6. onBeforeController → new $controller($meow, $routeInfo) → $controller->{$action}()
       └─ set response->content / headers / statusCode
 7. onAfterController
-8. onBeforeResponse → response->send()
+8. onBeforeResponse → SecurityHeaders::apply() → response->send()
 9. onAfterResponse
 ```
 
 | Step | Who | What |
 |------|-----|------|
 | Create Request | `MeowBase` ctor | Normalize Method, Host, Uri, Query, Remote-Ip into `info` |
-| Create Response | `MeowBase` ctor | Default headers from `MeowBase` config; `contentType` from output type |
-| Read input | Controller / RouteHandler | `info['Method']`, `getPath()`, `getURL()`, `getQuery()` |
+| Create Response | `MeowBase` ctor | Default headers from `MeowBase` config. `setContentType()` sets the MIME type from `outputType`. The `$contentType` argument is unused. |
+| Read input | Controller / RouteHandler | `info['Method']`, `getPath()`, `getURL()`, `getQuery()`, `getRawBody()`, `getJson()`, `getPost()`, `getFiles()`, `input()` |
 | Build output | `Controller::run()` | Set `content`, `statusCode`, `header`, or return typed `Response` |
-| Send | `MeowBase::webRun()` | Calls `response->send()` after `onBeforeResponse` |
+| Send | `MeowBase::webRun()` | After `onBeforeResponse`, applies `SecurityHeaders`, then calls `response->send()` |
 | After | `onAfterResponse` | Metrics / cleanup |
 
 CLI with `webAccess = false`: `$meow->request` and `$meow->response` stay `null`. For tests, pass `webAccess: true` or `new Request()` / `new Response($meow, …)` standalone.
@@ -139,6 +139,8 @@ $response->send();
 
 > **Note:** `TYPE_JSON` outputs content as-is (pre-encoded string). `TYPE_JSON_ENCODE` encodes arrays/objects for you.
 
+Read a JSON request body with `$meow->request->getJson()`. Form fields are `$meow->request->getPost('title')`. `input('title')` checks the query string, then POST, then JSON.
+
 ### 4. Controller sets HTML; `MeowBase::webRun()` sends
 
 ```php
@@ -172,7 +174,7 @@ $meow->registerEvent('onBeforeResponse', static function (MeowBase $meow): void 
 $meow->webRun();
 ```
 
-### 5. Redirect and file type (current `TYPE_FILE` caveat)
+### 5. Redirect and file download
 
 ```php
 // Redirect
@@ -180,9 +182,10 @@ $redirect = new Response($meow, Response::TYPE_REDIRECT);
 $redirect->content = 'https://example.com/login';
 $redirect->send(); // sets Location header
 
-// File download — known inverted guard in filterFile():
-// if ($this->fileName) { throw "Missing file name"; }
-// Do not rely on TYPE_FILE until that guard is fixed.
+// File download. An empty fileName stops with "Missing file name".
+$file = new Response($meow, Response::TYPE_FILE);
+$file->fileName = './storage/report.csv';
+$file->send();
 ```
 
 ## Common members (concise)
@@ -191,6 +194,7 @@ $redirect->send(); // sets Location header
 - `info`: Array of normalized server variables.
 - `getPath()`: Returns the URL path (path part only).
 - `getQuery()`: Returns the parsed query string array.
+- `getRawBody()` / `getJson()` / `getPost()` / `getFiles()` / `input()`: Read the raw body, JSON body, POST fields, uploads, and one field from query, POST, or JSON.
 
 **Response:**
 - `TYPE_HTML`, `TYPE_JSON`, `TYPE_FILE`, `TYPE_REDIRECT`: Output type constants.
@@ -206,10 +210,17 @@ Uses: [PropertyCtrl](Trait.md)
 
 | Method / Property | Type | Description |
 | :--- | :--- | :--- |
-| `__construct()` | `void` | Initializes request info from `getallheaders()` and `$_SERVER`. |
+| `__construct()` | `void` | Initializes request info from `getallheaders()` and `$_SERVER`. `Remote-Ip` starts as `REMOTE_ADDR`. |
+| `applyTrustedProxies(array $trusted)` | `void` | Replaces `Remote-Ip` with a forwarded client address only when `REMOTE_ADDR` is in `$trusted`. |
 | `getPath(bool $withQuery = false)` | `string` | Returns the URL path *only*. (Note: `$withQuery` dictates if the base URL calculation includes the query, but `getPath()` strips it anyway.) |
-| `getURL(bool $withQuery = false)` | `string` | Returns the full URL, optionally with the query string. |
+| `getURL(bool $withQuery = false)` | `string` | Returns the full URL, optionally with the query string. If `Host` already includes a port, `SERVER_PORT` is not appended again. |
 | `getQuery()` | `array` | Returns the parsed query string as an associative array. |
+| `getRawBody()` | `string` | Returns the raw body. `php://input` is read once. |
+| `setRawBody(string $body)` | `void` | Replaces the cached raw body. |
+| `getJson()` | `?array` | Decodes the raw body as a JSON array or object. |
+| `getPost(?string $name = null, mixed $default = null)` | `mixed` | One POST field, or all of `$_POST`. |
+| `getFiles()` | `array` | The `$_FILES` upload map. |
+| `input(string $name, mixed $default = null)` | `mixed` | Query, then POST, then JSON. |
 | `__toString()` | `string` | Returns the `info` array as a JSON-formatted string. |
 | `info` | `array` | *(via PropertyCtrl)* Normalized server variables (e.g., `Method`, `Host`, `Remote-Ip`). |
 | `url` | `?string` | *(via PropertyCtrl)* Cached full URL without query. |
@@ -228,7 +239,7 @@ Uses: [PropertyCtrl](Trait.md), [ErrorCtrl](Trait.md)
 
 | Method / Property | Type | Description |
 | :--- | :--- | :--- |
-| `__construct(MeowBase $meow, string $outputType = self::TYPE_HTML, ?string $contentType = null, ?string $charset = 'utf-8')` | `void` | Initializes response with type, content type, and charset. |
+| `__construct(MeowBase $meow, string $outputType = self::TYPE_HTML, ?string $contentType = null, ?string $charset = 'utf-8')` | `void` | Stores `outputType` and charset. MIME type comes from `setContentType($outputType)`. The `$contentType` argument is unused. |
 | `send(array $header = [], mixed $content = null, int $statusCode = self::STATUS_NOT_DEFINED, ?string $statusCodeMessage = null)` | `bool` | Prepares and sends headers and content to the client. Side effects: Triggers events (`onResponseSendBegin`, `onResponseSendAfterPrepare`, `onResponseSendEnd`), modifies PHP `header()`, conditionally flushes output buffer (`ob_flush`, `ob_end_flush`), outputs content (`echo`), and sets `sendOut` property to `true`. Returns `true` on success, `false` on error. |
 | `TYPE_HTML` | `string` | Constant: `'html'` |
 | `TYPE_JSON` | `string` | Constant: `'json'` |
@@ -239,13 +250,13 @@ Uses: [PropertyCtrl](Trait.md), [ErrorCtrl](Trait.md)
 | `STATUS_NOT_DEFINED` | `int` | Constant: `0` |
 | `CACHE_MAX_AGE` | `int` | Constant: `31536000` |
 | `meow` | `MeowBase` | *(via PropertyCtrl)* The MeowBase instance. **(read-only)** |
-| `outputType` | `string` | *(via PropertyCtrl)* The output type (e.g., `TYPE_HTML`). **(read-only)** |
+| `outputType` | `string` | *(via PropertyCtrl)* The output type (e.g., `TYPE_HTML`). Writable. `send()` calls `setContentType()` again from this value. |
 | `header` | `array` | *(via PropertyCtrl)* HTTP headers to send. |
 | `content` | `mixed` | *(via PropertyCtrl)* The body payload. |
 | `fileName` | `?string` | *(via PropertyCtrl)* File path for `TYPE_FILE` responses. |
 | `forceDownload` | `bool` | *(via PropertyCtrl)* If true, sets headers to force a file download. |
 | `readFromFile` | `bool` | *(via PropertyCtrl)* If true, treats `fileName` as raw content instead of a file path. |
-| `contentType` | `?string` | *(via PropertyCtrl)* The MIME content type. **(read-only)** |
+| `contentType` | `?string` | *(via PropertyCtrl)* The MIME type written by `setContentType()`. Writable. Only `meow` is in `denyWrite`. |
 | `charset` | `?string` | *(via PropertyCtrl)* The character set (e.g., `'utf-8'`). |
 | `statusCode` | `int` | *(via PropertyCtrl)* HTTP status code (default 200). |
 | `statusCodeMessage` | `?string` | *(via PropertyCtrl)* Custom HTTP status message. |

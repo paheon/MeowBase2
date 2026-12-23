@@ -22,6 +22,14 @@ class RequestConstraintMiddleware extends RouteMiddleware {
     protected int $maxBytes;
     protected bool $requireJson;
 
+    /**
+     * Stores the maximum Content-Length and whether POST/PUT/PATCH must send application/json.
+     * maxBytes and requireJson are write-protected.
+     *
+     * @param MeowBase $meow Framework hub.
+     * @param int $maxBytes Maximum allowed Content-Length; default 1 MiB.
+     * @param bool $requireJson True to reject non-JSON bodies on POST, PUT, and PATCH.
+     */
     public function __construct(MeowBase $meow, int $maxBytes = 1048576, bool $requireJson = false) {
         parent::__construct($meow);
         $this->denyWrite = array_merge($this->denyWrite, ['maxBytes', 'requireJson']);
@@ -29,6 +37,14 @@ class RequestConstraintMiddleware extends RouteMiddleware {
         $this->requireJson = $requireJson;
     }
 
+    /**
+     * Rejects bodies whose Content-Length exceeds maxBytes with ROUTE_EXP_PAYLOAD_TOO_LARGE.
+     * When requireJson is true, POST, PUT, and PATCH without application/json return ROUTE_EXP_UNSUPPORTED_MEDIA.
+     * Otherwise returns ROUTE_EXP_SKIP so routing continues. Does not walk $link.
+     *
+     * @param string $relUrl Unused remaining path.
+     * @return int A ROUTE_EXP_* code.
+     */
     public function handle(string $relUrl = ''): int|array {
         $length = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
         if ($length > $this->maxBytes) {
@@ -48,6 +64,11 @@ class RequestConstraintMiddleware extends RouteMiddleware {
         return RouteExceptionInterface::ROUTE_EXP_SKIP;
     }
 
+    /**
+     * Reads the HTTP method from the Request info map, then from REQUEST_METHOD, uppercased.
+     *
+     * @return string Uppercase method name, or empty when unknown.
+     */
     private function requestMethod(): string {
         $request = $this->meow->request ?? null;
         $method = '';
@@ -60,6 +81,12 @@ class RequestConstraintMiddleware extends RouteMiddleware {
         return strtoupper($method);
     }
 
+    /**
+     * Returns the lowercase media type from CONTENT_TYPE, falling back to the Request Content-Type header.
+     * Parameters after a semicolon are stripped.
+     *
+     * @return string Media type such as application/json, or empty when missing.
+     */
     private function mediaType(): string {
         $raw = trim((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
         if ($raw === '') {

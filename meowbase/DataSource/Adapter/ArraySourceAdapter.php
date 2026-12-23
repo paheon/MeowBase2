@@ -29,6 +29,8 @@ class ArraySourceAdapter implements SourceAdapterInterface {
     protected array $rows = [];
 
     /**
+     * Stores the given in-memory row list. Writes mutate this list; nothing is persisted.
+     *
      * @param list<array<string, mixed>> $rows
      */
     public function __construct(array $rows = []) {
@@ -36,6 +38,10 @@ class ArraySourceAdapter implements SourceAdapterInterface {
         $this->rows = $rows;
     }
 
+    /**
+     * Unserializes $payload into a new adapter. Invalid data yields an empty
+     * adapter with lastError set (and may throw). Classes are not allowed.
+     */
     public static function fromSerialized(string $payload): self {
         $adapter = new self();
         $data = @unserialize($payload, ['allowed_classes' => false]);
@@ -48,6 +54,10 @@ class ArraySourceAdapter implements SourceAdapterInterface {
         return $adapter;
     }
 
+    /**
+     * Reads $path and unserializes it via fromSerialized(). A missing or
+     * unreadable file yields an empty adapter with lastError set (and may throw).
+     */
     public static function fromSerializedFile(string $path): self {
         $payload = @file_get_contents($path);
         if ($payload === false) {
@@ -60,16 +70,25 @@ class ArraySourceAdapter implements SourceAdapterInterface {
     }
 
     /**
+     * Returns the current in-memory row list without filtering or projection.
+     *
      * @return list<array<string, mixed>>
      */
     public function allRows(): array {
         return $this->rows;
     }
 
+    /**
+     * Always true: the in-memory list can be mutated.
+     */
     public function canWrite(): bool {
         return true;
     }
 
+    /**
+     * Filters in-memory rows with WhereMatcher, then optionally projects $columns
+     * when it is a non-empty list of strings. Otherwise full rows are returned.
+     */
     public function select(?array $columns = null, ?array $where = null): array {
         $rows = (new WhereMatcher())->filter($this->rows, $where);
         if (!$this->isStringColumnList($columns)) {
@@ -88,24 +107,40 @@ class ArraySourceAdapter implements SourceAdapterInterface {
         return $projected;
     }
 
+    /**
+     * Returns the first row from select(), or null when none match.
+     */
     public function get(?array $columns = null, ?array $where = null): ?array {
         $rows = $this->select($columns, $where);
         return $rows[0] ?? null;
     }
 
+    /**
+     * Returns true when select() finds at least one matching row.
+     */
     public function has(?array $where = null): bool {
         return count($this->select(null, $where)) > 0;
     }
 
+    /**
+     * Returns how many in-memory rows match $where.
+     */
     public function count(?array $where = null): int {
         return count($this->select(null, $where));
     }
 
+    /**
+     * Appends $row to the in-memory list and always returns true.
+     */
     public function insert(array $row): bool {
         $this->rows[] = $row;
         return true;
     }
 
+    /**
+     * Merges $data into every in-memory row matching $where. Returns how many
+     * rows were changed. A null $where updates every row.
+     */
     public function update(array $data, ?array $where = null): int {
         $indices = $this->matchingIndices($where);
         foreach ($indices as $i) {
@@ -114,6 +149,10 @@ class ArraySourceAdapter implements SourceAdapterInterface {
         return count($indices);
     }
 
+    /**
+     * Removes every in-memory row matching $where and reindexes the list.
+     * Returns how many rows were removed. A null $where deletes every row.
+     */
     public function delete(?array $where = null): int {
         $indices = $this->matchingIndices($where);
         $remove = array_flip($indices);
@@ -127,6 +166,9 @@ class ArraySourceAdapter implements SourceAdapterInterface {
         return count($indices);
     }
 
+    /**
+     * Returns true when $data is a list whose every element is an array.
+     */
     private function isRowList(mixed $data): bool {
         if (!is_array($data) || !array_is_list($data)) {
             return false;
@@ -139,6 +181,10 @@ class ArraySourceAdapter implements SourceAdapterInterface {
         return true;
     }
 
+    /**
+     * Returns true when $columns is a non-empty list of strings, so select()
+     * should project those keys. Null, empty, or mixed lists skip projection.
+     */
     private function isStringColumnList(?array $columns): bool {
         if ($columns === null || $columns === [] || !array_is_list($columns)) {
             return false;
@@ -152,6 +198,9 @@ class ArraySourceAdapter implements SourceAdapterInterface {
     }
 
     /**
+     * Returns the in-memory indexes of rows that match $where. A hidden index
+     * key is attached so WhereMatcher can filter without losing original positions.
+     *
      * @return list<int>
      */
     private function matchingIndices(?array $where): array {

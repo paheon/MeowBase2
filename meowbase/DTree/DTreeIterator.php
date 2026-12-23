@@ -7,7 +7,7 @@
  * Used by foreach and by DTree helpers that need a stable walk order.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 1.3.3
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\DTree
  */
@@ -30,6 +30,10 @@ class DTreeIterator implements \Iterator {
     protected   array   $levelPosition = [];
     protected   int     $currLevel = 0;
 
+    /**
+     * Prepares a walk of $tree. $global starts at the root; otherwise the walk stays in $tree's subtree.
+     * $deepFirst selects DFS; false selects BFS. Iterator fields are write-denied. Calls rewind.
+     */
     public function __construct(DTree $tree, bool $global = true, bool $deepFirst = true) {
         $this->denyWrite = array_merge($this->denyWrite, [ 
             'treeRoot', 'treeCurr', 'rootParent', 
@@ -49,14 +53,23 @@ class DTreeIterator implements \Iterator {
     }
 
     // Required Iterator methods
+    /**
+     * Returns the current DTree node, or null when the walk has finished.
+     */
     public function current(): mixed {
         return $this->treeCurr;
     }
 
+    /**
+     * Returns the zero-based visit index of the current node.
+     */
     public function key(): mixed {
         return $this->position;
     }
 
+    /**
+     * Advances to the next node in DFS or BFS order. Sets the current node to null at the end of the walk.
+     */
     public function next(): void {
         // Exist if treeCurr reach to the end of node //
         if ($this->treeCurr === null) {
@@ -163,6 +176,9 @@ class DTreeIterator implements \Iterator {
         }
     }
 
+    /**
+     * Resets the walk to the starting node and clears position, stack, and level counters.
+     */
     public function rewind(): void {
         $this->position = 0;
         $this->treeCurr = $this->treeRoot;
@@ -171,11 +187,16 @@ class DTreeIterator implements \Iterator {
         $this->currLevel = 0;
     }
 
+    /**
+     * Returns true while the current node is not null.
+     */
     public function valid(): bool {
         return $this->treeCurr !== null;
     }
 
     /**
+     * Returns a compact debug snapshot: walk flags, position, level, and current/root node names.
+     *
      * @return array<string, mixed>
      */
     public function __debugInfo(): array {

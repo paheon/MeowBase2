@@ -25,15 +25,24 @@ trait QueueTransportApiKey {
 
     protected string $apiKey = '';
 
+    /**
+     * Return the configured payload encryption key. Empty means data is stored in cleartext.
+     */
     public function getApiKey(): string {
         return $this->apiKey;
     }
 
+    /**
+     * Store a trimmed apiKey. Non-empty values enable seal/open of envelope data.
+     */
     public function setApiKey(string $apiKey): void {
         $this->apiKey = trim($apiKey);
     }
 
     /**
+     * Encrypt the envelope `data` array with the apiKey before persist.
+     * Routing fields stay cleartext. Empty key leaves data unchanged.
+     *
      * @param array<string, mixed> $envelopeArray
      * @return array<string, mixed>
      */
@@ -48,6 +57,9 @@ trait QueueTransportApiKey {
     }
 
     /**
+     * Decrypt the envelope `data` array after receive. Throws when data is not
+     * an array or decryption fails.
+     *
      * @param array<string, mixed> $envelopeArray
      * @return array<string, mixed>
      */

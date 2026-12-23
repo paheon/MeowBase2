@@ -23,6 +23,10 @@ class SysLogFactory {
 
     private const DEFAULT_LOG_DIR = MEOWBASE_DATA_PATH.'/log';
 
+    /**
+     * Builds a SysLog from Config Log settings: path, level, options, enable, and trace flags.
+     * Accepts either options or option as the KLogger options array.
+     */
     public static function createFromConfig(Config $config): SysLog {
         $settings = $config->getConfigByName("Log");
 
@@ -46,9 +50,15 @@ class SysLogFactory {
         return $log;
     }
 
+    /**
+     * Binds SysLog in $container so it is built from Config.
+     */
     public static function registerContainerBindings(Container $container): void {
         $container->bind(
             SysLog::class,
+            /**
+             * Resolves SysLog from the container Config.
+             */
             static fn (ContainerInterface $c): SysLog => self::createFromConfig($c->get(Config::class))
         );
     }
@@ -62,6 +72,9 @@ class SysLogFactory {
     public static function getDefinitionsFromContainer(): array {
         return [
             SysLog::class => factory(
+                /**
+                 * Resolves SysLog from the container Config.
+                 */
                 function (ContainerInterface $c): SysLog {
                     return self::createFromConfig($c->get(Config::class));
                 }

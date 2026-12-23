@@ -38,6 +38,9 @@ class UserJwt {
     protected $now;
 
     /**
+     * Stores the HS256 signing secret, ttl, and issuer, and binds the JWT revocation DataSource.
+     * Throws InvalidArgumentException when the secret is empty or shorter than 32 bytes. Does not copy the secret into logs.
+     *
      * @param callable(): int|null $now
      */
     public function __construct(
@@ -72,6 +75,10 @@ class UserJwt {
         $this->schema = $this->revocations->schema;
     }
 
+    /**
+     * Issues an HS256 JWT with iss, sub (the user id), iat, exp, and a random jti.
+     * Returns the encoded token string.
+     */
     public function issue(int $userID): string {
         $now = (int) ($this->now)();
         $claims = [
@@ -84,6 +91,10 @@ class UserJwt {
         return JWT::encode($claims, $this->secret, 'HS256');
     }
 
+    /**
+     * Decodes an HS256 JWT and returns the user id from sub when jti and sub are valid and the jti is not revoked.
+     * Returns null for a bad signature, expiry, missing claims, or a revoked jti.
+     */
     public function verify(string $token): ?int {
         $claims = $this->decode($token);
         if ($claims === null) {
@@ -100,6 +111,10 @@ class UserJwt {
         return (int) $sub;
     }
 
+    /**
+     * Decodes the HS256 JWT and inserts its jti, user id, and expiry into the revocation store.
+     * Returns false when the token cannot be decoded or has no jti. Session logout does not call this.
+     */
     public function revoke(string $token): bool {
         $claims = $this->decode($token);
         if ($claims === null) {
@@ -118,6 +133,10 @@ class UserJwt {
         return true;
     }
 
+    /**
+     * Decodes an HS256 JWT using the configured secret and the injected clock.
+     * Restores the previous JWT timestamp afterward. Returns null on any decode or validation failure.
+     */
     private function decode(string $token): ?object {
         $previous = JWT::$timestamp;
         JWT::$timestamp = (int) ($this->now)();

@@ -36,6 +36,10 @@ class CachedDBCSV implements CachedDBInterface {
 
     protected   ?string $lastInsertId   = null;
 
+    /**
+     * Opens a CsvDB file, stores cache and log, and reloads rows into memory.
+     * A missing or empty CSV is tolerated; load errors are swallowed.
+     */
     function __construct(Cache $cache, SysLog $log, string $csvFile, ?array $header = null) {
         $this->denyWrite = array_merge($this->denyWrite, ['csv', 'cache', 'log', 'lastInsertId']);
 
@@ -46,20 +50,33 @@ class CachedDBCSV implements CachedDBInterface {
     }
 
     // Cache Management //
+    /**
+     * Invalidates CSV query cache tags (Sel, Get, Has, Cnt, Avg, Max, Min, Sum).
+     */
     public function delQueryCache(): ?bool {
         return $this->cache->delItemByTag([
             'CSVSel', 'CSVGet', 'CSVHas', 'CSVCnt', 'CSVAvg', 'CSVMax', 'CSVMin', 'CSVSum',
         ]);
     }
 
+    /**
+     * Invalidates cache entries tagged CSVTbl-{table}.
+     */
     public function delTableCache(string $table): ?bool {
         return $this->cache->delItemByTag(['CSVTbl-' . trim($table)]);
     }
 
+    /**
+     * Invalidates cache entries tagged with $tag.
+     */
     public function delTagCache(string $tag): ?bool {
         return $this->cache->delItemByTag($tag);
     }
 
+    /**
+     * Rebuilds Medoo-style argument positions: when $where is null, $join/$columns
+     * shift left so callers can omit unused arguments. Returns a table/join/columns/where map.
+     */
     protected function buildQueryParams(string $table, string|array|null $join, string|array|null $columns, ?array $where = null): array {
         $args = ['table' => $table];
         if ($where !== null) {
@@ -75,6 +92,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $args;
     }
 
+    /**
+     * Builds cache tags: CSV{type}, CSVTbl-{table}, plus CSVTbl- names parsed from
+     * join keys. Extra $tags are kept. Join table names are extracted from Medoo-style keys.
+     */
     protected function buildTableTags(string $type, string $table, ?array $join, ?array $tags): array {
         if (is_null($tags)) {
             $tags = [];
@@ -102,6 +123,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $tags;
     }
 
+    /**
+     * Builds a URL-encoded cache key from method, table, join, columns, and where.
+     * Callables become the token "callable". May log the key when trace is on.
+     */
     public function getCacheKey(string $method, string $table, string|array|null $join = null, array|string|callable|null $columns = null, array|callable|null $where = null): string {
         $key = urlencode(
             $method . '.'
@@ -121,6 +146,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $key;
     }
 
+    /**
+     * Serializes one cache-key part: callables become "callable", arrays become JSON,
+     * null becomes an empty string.
+     */
     protected function encodeCachePart(mixed $part): string {
         if (is_callable($part)) {
             return 'callable';
@@ -131,6 +160,10 @@ class CachedDBCSV implements CachedDBInterface {
         return (string)($part ?? '');
     }
 
+    /**
+     * Reloads the CSV into CsvDB. Load failures are ignored so a new or empty
+     * file keeps the in-memory state from the constructor.
+     */
     protected function reloadCsv(): void {
         try {
             $this->csv->load();
@@ -139,6 +172,10 @@ class CachedDBCSV implements CachedDBInterface {
         }
     }
 
+    /**
+     * Splits ORDER and LIMIT out of a where array and drops GROUP.
+     * Returns criteria plus the extracted order and limit values.
+     */
     protected function parseWhere(?array $where): array {
         $criteria = $where ?? [];
         $order = null;
@@ -155,6 +192,10 @@ class CachedDBCSV implements CachedDBInterface {
         return ['criteria' => $criteria, 'order' => $order, 'limit' => $limit];
     }
 
+    /**
+     * Picks one column name from a Medoo-style columns argument. "*" stays "*".
+     * Aliases and type suffixes after space or "[" are stripped. Null stays null.
+     */
     protected function resolveColumn(array|string|null $columns): ?string {
         if (is_null($columns)) {
             return null;
@@ -175,6 +216,10 @@ class CachedDBCSV implements CachedDBInterface {
         return (string)$firstKey;
     }
 
+    /**
+     * Projects each row to the requested columns. Null, "*", or ["*"] returns
+     * rows unchanged. Missing fields are omitted from the projected row.
+     */
     protected function pickColumns(array $rows, array|string|null $columns): array {
         if (is_null($columns) || $columns === '*' || $columns === ['*']) {
             return $rows;
@@ -235,6 +280,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $map;
     }
 
+    /**
+     * Sorts $rows with array_multisort using normalizeOrder(), then applies LIMIT.
+     * A two-element limit array is [offset, count]; a scalar is a max row count.
+     */
     protected function applyOrderLimit(array $rows, mixed $order, mixed $limit): array {
         $orderMap = $this->normalizeOrder($order);
         if ($orderMap !== []) {
@@ -273,6 +322,11 @@ class CachedDBCSV implements CachedDBInterface {
         return array_slice($rows, 0, (int)$limit);
     }
 
+    /**
+     * Loads matching CSV rows. A callable $where or $columns runs customSearch.
+     * Otherwise search uses parsed criteria, then ORDER/LIMIT and column projection.
+     * A failed search returns [].
+     */
     protected function fetchRows(array|callable|null $where = null, array|string|callable|null $columns = null): array {
         if (is_callable($where)) {
             $rows = $this->csv->customSearch($where);
@@ -295,6 +349,11 @@ class CachedDBCSV implements CachedDBInterface {
         return $this->pickColumns($rows, is_string($columns) || is_array($columns) ? $columns : null);
     }
 
+    /**
+     * Computes count/avg/max/min/sum over $rows. Empty column values are skipped.
+     * count with "*" or no column returns the row count; other types return null
+     * when there is no usable column or no values.
+     */
     protected function aggregateRows(array $rows, ?string $column, string $type): int|string|null {
         if ($column === null || $column === '*' || $column === '') {
             if ($type === 'count') {
@@ -323,6 +382,10 @@ class CachedDBCSV implements CachedDBInterface {
         };
     }
 
+    /**
+     * Formats a PHP value as a SQL-like literal for log statements: NULL, true/false,
+     * numbers, parenthesized lists, or a quoted escaped string.
+     */
     protected function formatCsvLiteral(mixed $value): string {
         if ($value === null) {
             return 'NULL';
@@ -339,10 +402,17 @@ class CachedDBCSV implements CachedDBInterface {
         return "'" . str_replace(["\\", "'"], ["\\\\", "\\'"], (string)$value) . "'";
     }
 
+    /**
+     * Wraps $name in backticks and doubles any backticks inside it, for log SQL.
+     */
     protected function quoteCsvIdentifier(string $name): string {
         return '`' . str_replace('`', '``', $name) . '`';
     }
 
+    /**
+     * Formats a SELECT column list for log SQL. Null or "*" becomes "*".
+     * Aliases are stripped; names are backtick-quoted.
+     */
     protected function formatCsvColumnList(array|string|null $columns): string {
         if ($columns === null || $columns === '*' || $columns === ['*']) {
             return '*';
@@ -366,6 +436,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $fields === [] ? '*' : implode(', ', $fields);
     }
 
+    /**
+     * Formats one where clause for log SQL, including IN, IS NULL, BETWEEN,
+     * and Medoo-style field[op] operators.
+     */
     protected function formatCsvWhereField(string $field, mixed $value): string {
         $operator = '=';
         $fieldName = $field;
@@ -397,6 +471,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $quotedField . ' ' . $operator . ' ' . $this->formatCsvLiteral($value);
     }
 
+    /**
+     * Joins where clauses with AND for log SQL. AND/OR groups become parenthesized
+     * sub-expressions. Keys may include a #comment suffix that is ignored.
+     */
     protected function formatCsvWhereCriteria(array $criteria): string {
         $parts = [];
         foreach ($criteria as $key => $value) {
@@ -418,6 +496,10 @@ class CachedDBCSV implements CachedDBInterface {
         return implode(' AND ', $parts);
     }
 
+    /**
+     * Builds an ORDER BY clause for log SQL from a Medoo-style ORDER value.
+     * An empty order map returns an empty string.
+     */
     protected function formatCsvOrderClause(mixed $order): string {
         $orderMap = $this->normalizeOrder($order);
         if ($orderMap === []) {
@@ -430,6 +512,10 @@ class CachedDBCSV implements CachedDBInterface {
         return ' ORDER BY ' . implode(', ', $parts);
     }
 
+    /**
+     * Builds a LIMIT/OFFSET clause for log SQL. When $limit is null and
+     * $implicitSingle is true, returns LIMIT 1 (used for get()).
+     */
     protected function formatCsvLimitClause(mixed $limit, bool $implicitSingle = false): string {
         if ($limit === null) {
             return $implicitSingle ? ' LIMIT 1' : '';
@@ -449,6 +535,10 @@ class CachedDBCSV implements CachedDBInterface {
         return ' LIMIT ' . (int)$limit;
     }
 
+    /**
+     * Formats a JOIN clause for log SQL. A string is appended as-is; an array
+     * maps table definition => ON expression. Null returns empty.
+     */
     protected function formatCsvJoinClause(array|string|null $join): string {
         if ($join === null) {
             return '';
@@ -467,6 +557,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $parts === [] ? '' : ' ' . implode(' ', $parts);
     }
 
+    /**
+     * Returns true for a Closure or a callable array. Used to decide whether
+     * log SQL should show SELECT callable instead of a column list.
+     */
     protected function isCsvCallable(mixed $value): bool {
         if ($value instanceof \Closure) {
             return true;
@@ -474,6 +568,11 @@ class CachedDBCSV implements CachedDBInterface {
         return is_array($value) && is_callable($value);
     }
 
+    /**
+     * Builds a SQL-like statement string for logs. Callables become SELECT callable.
+     * Has becomes EXISTS; count/avg/max/min/sum wrap the column list. Get adds LIMIT 1
+     * when no LIMIT was given. Joins appear in the log even though CSV queries ignore them.
+     */
     protected function formatCsvStatement(
         string $methodTag,
         string $table,
@@ -516,6 +615,11 @@ class CachedDBCSV implements CachedDBInterface {
         return 'SELECT ' . $selectList . $fromSql . $whereSql . $orderSql . $limitSql;
     }
 
+    /**
+     * Cache-aside helper: return a hit when caching is on and $skipCache is false,
+     * otherwise run $loader, then store the result with table tags and expiry.
+     * Logging may record hit/miss and a formatted CSV statement.
+     */
     protected function fetchCached(
         string $methodTag,
         string $table,
@@ -562,6 +666,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $data;
     }
 
+    /**
+     * Counts nested row ids in a CsvDB runQueue() result section (add, update, or del).
+     * Missing or non-array sections count as 0.
+     */
     protected function countResultRows(array $result, string $section): int {
         $count = 0;
         if (!isset($result[$section]) || !is_array($result[$section])) {
@@ -575,6 +683,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $count;
     }
 
+    /**
+     * Returns the last csvRowID from the add section of a runQueue() result,
+     * or null when nothing was inserted.
+     */
     protected function lastInsertRowId(array $result): ?int {
         if (empty($result['add']) || !is_array($result['add'])) {
             return null;
@@ -586,6 +698,11 @@ class CachedDBCSV implements CachedDBInterface {
         return (int)end($lastGroup);
     }
 
+    /**
+     * Clears the CsvDB queue, runs $queueFn, applies runQueue(), then reloads the file.
+     * Returns the affected-row count. When rows changed and $autoClear is true,
+     * table cache tags are dropped.
+     */
     protected function runQueueMutation(string $table, bool $autoClear, callable $queueFn, string $resultSection): int {
         $this->csv->clearQueue();
         $queueFn();
@@ -603,6 +720,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $rowCount;
     }
 
+    /**
+     * Extracts column names from a Medoo-style create() definition. String keys
+     * are names; list values use the first token before space or "[".
+     */
     protected function parseColumnNames(array $columns): array {
         $names = [];
         foreach ($columns as $key => $definition) {
@@ -622,6 +743,11 @@ class CachedDBCSV implements CachedDBInterface {
     }
 
     // Cachable CSV queries //
+    /**
+     * Returns matching CSV rows through fetchCached(). Callables skip the cache.
+     * $fetchFunc, when given, maps each returned row. $join and $table are used
+     * for cache keys and logs; the CSV file itself is a single table.
+     */
     public function select(string $table, array|string|null $join, array|string|callable|null $columns = null, array|callable|null $where = null, ?callable $fetchFunc = null, ?array $extraTags = null, ?int $expire = null): ?array {
         $skipCache = is_callable($fetchFunc) || is_callable($columns) || is_callable($where);
         $data = $this->fetchCached('Sel', $table, $join, $columns, $where, $extraTags, $expire, function () use ($where, $columns): array {
@@ -636,6 +762,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $data;
     }
 
+    /**
+     * Returns the first matching CSV row via fetchCached(), or null. Cached
+     * under a Get key with table tags.
+     */
     public function get(string $table, array|string|null $join, array|string|null $columns, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?array {
         $row = $this->fetchCached('Get', $table, $join, $columns, $where, $extraTags, $expire, function () use ($where, $columns): ?array {
             $rows = $this->fetchRows($where, $columns);
@@ -644,6 +774,10 @@ class CachedDBCSV implements CachedDBInterface {
         return is_array($row) ? $row : null;
     }
 
+    /**
+     * Returns true when search finds at least one CSV row for the parsed criteria.
+     * ORDER/LIMIT are ignored for the existence check. Result is cached.
+     */
     public function has(string $table, array|string|null $join = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): bool {
         $data = $this->fetchCached('Has', $table, $join, $where, $where, $extraTags, $expire, function () use ($where): bool {
             $parsed = $this->parseWhere($where);
@@ -653,6 +787,11 @@ class CachedDBCSV implements CachedDBInterface {
         return (bool)$data;
     }
 
+    /**
+     * Shared cached aggregate: search matching rows, then aggregateRows() for
+     * count/avg/max/min/sum. Unknown $type logs and returns null. ORDER/LIMIT
+     * are not applied to the aggregate.
+     */
     protected function calc(string $type, string $table, array|string|null $join = null, array|string|null $columns = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): int|string|null {
         $typeList = ['count' => 'Cnt', 'avg' => 'Avg', 'max' => 'Max', 'min' => 'Min', 'sum' => 'Sum'];
         if (!isset($typeList[$type])) {
@@ -675,32 +814,52 @@ class CachedDBCSV implements CachedDBInterface {
         });
     }
 
+    /**
+     * Returns the cached count of matching CSV rows as an int, or null.
+     */
     public function count(string $table, array|string|null $join = null, array|string|null $column = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?int {
         $result = $this->calc('count', $table, $join, $column, $where, $extraTags, $expire);
         return is_int($result) ? $result : (is_numeric($result) ? (int)$result : null);
     }
 
+    /**
+     * Returns the cached average of a CSV column as a string, or null.
+     */
     public function avg(string $table, array|string|null $join, array|string|null $columns = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?string {
         $result = $this->calc('avg', $table, $join, $columns, $where, $extraTags, $expire);
         return is_null($result) ? null : (string)$result;
     }
 
+    /**
+     * Returns the cached maximum of a CSV column as a string, or null.
+     */
     public function max(string $table, array|string|null $join, array|string|null $columns = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?string {
         $result = $this->calc('max', $table, $join, $columns, $where, $extraTags, $expire);
         return is_null($result) ? null : (string)$result;
     }
 
+    /**
+     * Returns the cached minimum of a CSV column as a string, or null.
+     */
     public function min(string $table, array|string|null $join, array|string|null $columns = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?string {
         $result = $this->calc('min', $table, $join, $columns, $where, $extraTags, $expire);
         return is_null($result) ? null : (string)$result;
     }
 
+    /**
+     * Returns the cached sum of a CSV column as a string, or null.
+     */
     public function sum(string $table, array|string|null $join, array|string|null $columns = null, ?array $where = null, ?array $extraTags = null, ?int $expire = null): ?string {
         $result = $this->calc('sum', $table, $join, $columns, $where, $extraTags, $expire);
         return is_null($result) ? null : (string)$result;
     }
 
     // Non-cachable CSV mutations //
+    /**
+     * Appends $values through the CsvDB queue, reloads the file, and stores the
+     * new csvRowID as lastInsertId. Writes $rowInsert when provided. May clear
+     * table cache. Always returns null ($primaryKey is unused).
+     */
     public function insert(string $table, array $values, ?string $primaryKey = null, ?int &$rowInsert = null, bool $autoClear = true): ?PDOStatement {
         $this->csv->clearQueue();
         $this->csv->queueAppend($values);
@@ -737,6 +896,11 @@ class CachedDBCSV implements CachedDBInterface {
         return null;
     }
 
+    /**
+     * Queues a CsvDB update for parsed criteria (ORDER/LIMIT stripped), then
+     * runs the queue. Writes $rowUpdate when provided. May clear table cache.
+     * Always returns null.
+     */
     public function update(string $table, array $data, ?array $where = null, ?int &$rowUpdate = null, bool $autoClear = true): ?PDOStatement {
         $criteria = $this->parseWhere($where)['criteria'];
         $rowCount = $this->runQueueMutation($table, $autoClear, function () use ($criteria, $data): void {
@@ -760,6 +924,10 @@ class CachedDBCSV implements CachedDBInterface {
         return null;
     }
 
+    /**
+     * Queues a CsvDB delete. An array $where is parsed; a scalar is treated as
+     * csvRowID. Writes $rowDelete when provided. May clear table cache. Returns null.
+     */
     public function delete(string $table, mixed $where, ?int &$rowDelete = null, bool $autoClear = true): ?PDOStatement {
         $criteria = is_array($where) ? $this->parseWhere($where)['criteria'] : [];
         if (!is_array($where)) {
@@ -783,6 +951,10 @@ class CachedDBCSV implements CachedDBInterface {
         return null;
     }
 
+    /**
+     * Updates when has() finds a matching row, otherwise inserts $columns.
+     * Writes the affected count into $rowReplace. Always returns null.
+     */
     public function replace(string $table, array $columns, ?array $where = null, ?int &$rowReplace = null, bool $autoClear = true): ?PDOStatement {
         if ($this->has($table, null, $where, null, null)) {
             return $this->update($table, $columns, $where, $rowReplace, $autoClear);
@@ -790,6 +962,10 @@ class CachedDBCSV implements CachedDBInterface {
         return $this->insert($table, $columns, null, $rowReplace, $autoClear);
     }
 
+    /**
+     * Sets the CSV header from $columns and overwrites the file with that header.
+     * Reloads in-memory rows. $table and $options are unused except in logs. Returns null.
+     */
     public function create(string $table, array $columns, array|string|null $options = null): ?PDOStatement {
         $this->csv->setHeader($this->parseColumnNames($columns));
         $this->csv->createCSVFile(true);
@@ -803,6 +979,10 @@ class CachedDBCSV implements CachedDBInterface {
         return null;
     }
 
+    /**
+     * Clears all in-memory CSV rows, saves the file, and reloads. May clear
+     * table cache. The file and header remain. Always returns null.
+     */
     public function drop(string $table, bool $autoClear = true): ?PDOStatement {
         $this->csv->clearRec();
         $this->csv->save();
@@ -820,6 +1000,9 @@ class CachedDBCSV implements CachedDBInterface {
         return null;
     }
 
+    /**
+     * Raw SQL is not supported on the CSV engine. Logs when logging is on and returns null.
+     */
     public function query(string $statement, array $map = []): ?PDOStatement {
         if ($this->enableLog) {
             $this->log->sysLogContext(__METHOD__." - CSV query is not supported", ['statement' => $statement, 'map' => $map]);
@@ -827,6 +1010,9 @@ class CachedDBCSV implements CachedDBInterface {
         return null;
     }
 
+    /**
+     * Fetches matching CSV rows and shuffles them. Not cached. Returns [] when none match.
+     */
     public function rand(string $table, array|string|null $join = null, array|string|null $columns = null, ?array $where = null): array {
         $rows = $this->fetchRows($where, $columns);
         if ($rows === []) {
@@ -843,6 +1029,9 @@ class CachedDBCSV implements CachedDBInterface {
         return $rows;
     }
 
+    /**
+     * Returns the last inserted csvRowID as a string, or null. $name is unused.
+     */
     public function id(?string $name = null): ?string {
         if (!is_null($this->lastInsertId)) {
             return $this->lastInsertId;

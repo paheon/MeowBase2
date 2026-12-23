@@ -58,4 +58,14 @@ final class ResponseTest extends TestCase {
         self::assertSame('1', $response->header['X-Demo'] ?? null);
         self::assertFalse($response->sendOut);
     }
+
+    public function testSendWithCustomStatusDoesNotNeedARequest(): void {
+        $script = __DIR__ . '/fixtures/response-cli-send.php';
+        $output = [];
+        $status = 0;
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script), $output, $status);
+
+        self::assertSame(0, $status, implode("\n", $output));
+        self::assertContains('cli-safe', $output);
+    }
 }

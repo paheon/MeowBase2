@@ -79,6 +79,20 @@ final class ControllerTest extends TestCase {
         self::assertSame($model, $controller->model());
     }
 
+    public function testCsrfTokenMatchesThePostedField(): void {
+        $controller = new Controller($this->meow());
+        $token = $controller->csrfToken();
+        $_POST['_csrf'] = $token;
+
+        self::assertNotSame('', $token);
+        self::assertStringContainsString('name="_csrf"', $controller->csrfField());
+        self::assertTrue($controller->csrfValid());
+
+        $_POST['_csrf'] = 'other';
+        self::assertFalse($controller->csrfValid());
+        unset($_POST['_csrf']);
+    }
+
     public function testRunFiresControllerEvents(): void {
         $meow = $this->meow();
         $seen = [];

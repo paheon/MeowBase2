@@ -46,6 +46,10 @@ class Config {
     public    array   $data = [];
 
     // Constructor //
+    /**
+     * Marks path and identity properties as write-protected after construction.
+     * Does not load configuration; call initialize() and loadConfig() for that.
+     */
 	public function __construct() {
         // Set deny write //
         $this->denyWrite = array_merge($this->denyWrite, [ 'meowDataPath', 'meowAppPath', 'configPath', 'configName', 'configFileName', 'initialized' ]);
@@ -53,6 +57,16 @@ class Config {
 
 
     // Initialize config //
+    /**
+     * Resolves document, data, and app paths, then records config file locations and defines MEOWBASE_* constants.
+     * Missing paths are read from PathConfig.php, then from class defaults. Clears $data.
+     * Writes to stderr and exits with status 1 if the document root or data directory does not exist.
+     *
+     * @param string|null $configName Compiled cache basename; defaults to MeowBase.
+     * @param string|null $meowDocRoot Document root directory.
+     * @param string|null $meowDataPath Data directory that holds config/ and cache/.
+     * @param string|null $meowAppPath Application directory.
+     */
     public function initialize(?string $configName = null, ?string $meowDocRoot = null, ?string $meowDataPath = null, ?string $meowAppPath = null):void {
         // Clear previous data //
         $this->data = [];
@@ -116,6 +130,14 @@ class Config {
     }
 
     // Load config. $checkUpdate true: rebuild cache if any source PHP file is newer. //
+    /**
+     * Loads merged configuration into $data and returns it.
+     * Uses the compiled cache file when it exists and is allowed; otherwise reads PHP files under config/ and rewrites the cache.
+     * Returns null when initialize() has not run. When $checkUpdate is true, rebuilds if any source PHP file is newer than the cache.
+     *
+     * @param bool $checkUpdate True to rebuild the cache when a source PHP file is newer.
+     * @return array<string, mixed>|null Merged config, or null if not initialized.
+     */
     public function loadConfig(bool $checkUpdate = false):array|null {
         if (!$this->initialized) {
             return null;
@@ -165,6 +187,9 @@ class Config {
     }
 
     /**
+     * Merges numbered PHP files from each subdirectory of the config path into a nested array keyed by folder name.
+     * Files in a folder are applied in string-sorted order with array_replace_recursive. Missing config directory yields [].
+     *
      * @return array<string, mixed>
      */
     protected function loadConfigFromPhpFiles(): array {
@@ -190,6 +215,9 @@ class Config {
     }
 
     /**
+     * Serializes $config to the compiled cache file, creating the cache directory if needed.
+     * Failures from mkdir or file_put_contents are ignored.
+     *
      * @param array<string, mixed> $config
      */
     protected function writeConfigCache(array $config): void {
@@ -200,11 +228,24 @@ class Config {
         @file_put_contents($this->configFileName, serialize($config));
     }
 
+    /**
+     * Returns the top-level config section named $name, or an empty array when that key is missing.
+     *
+     * @param string $name Top-level section key, usually a config folder name.
+     * @return array Section data, or [] when absent.
+     */
     public function getConfigByName(string $name): array {
         return $this->data[$name] ?? [];
     }
 
     // Get config //
+    /**
+     * Walks $data using a slash-separated path and returns the value at that key.
+     * Returns null when Config is not initialized or any path segment is missing.
+     *
+     * @param string $path Slash-separated keys, for example "Router/cacheEnable".
+     * @return mixed The nested value, or null when not found or not initialized.
+     */
     public function getConfigByPath(string $path):mixed {
         if (!$this->initialized) {
             return null;
@@ -222,6 +263,15 @@ class Config {
     }
 
     // Set config
+    /**
+     * Replaces an existing nested value in $data at a slash-separated path.
+     * Does not create missing keys. Returns false when not initialized or any segment is missing; otherwise true.
+     * Mutates in-memory config only; the compiled cache file is not rewritten.
+     *
+     * @param string $path Slash-separated keys that must already exist.
+     * @param mixed $value New value for the last path segment.
+     * @return bool True when the value was written.
+     */
     public function setConfigByPath(string $path, mixed $value): bool {
         if (!$this->initialized) {
             return false;

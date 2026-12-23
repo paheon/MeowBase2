@@ -9,7 +9,7 @@
  * emailValidate / getValidAddr check addresses. Uses ErrorCtrl.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 2.0.0
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\Mail
  */
@@ -22,7 +22,7 @@ use Paheon\MeowBase2\SysLog\SysLog;
 use PHPMailer\PHPMailer\PHPMailer;
 use Psr\Log\LogLevel;
 
-// HTML Static Class //
+// One outbound message. send() delivers now, or queues mail.send when async is set.
 class Mailer {
 
     use PropertyCtrl;
@@ -58,6 +58,10 @@ class Mailer {
     protected array         $stringAttachments = []; // Store string attachment information
 
     // Constructor //
+    /**
+     * Creates a PHPMailer instance, applies $config, and opens a SysLog when logPath is set.
+     * Marks mailer, logger, dispatcher, mode, and attachment fields as write-denied.
+     */
     public function __construct(array $config = []) {
         $this->denyWrite = array_merge($this->denyWrite, [ 'mailer', 'logger', 'dispatcher', "mode", "headers", 'attachments', 'SMTP', 'stringAttachments', 'attachments', 'embeddedImages' ]);
         $this->denyRead = array_merge($this->denyRead, [ 'config' ]);
@@ -76,6 +80,10 @@ class Mailer {
     }
 
     // Reset PHPMailer //
+    /**
+     * Clears recipients, reply-to, custom headers, and PHPMailer attachments.
+     * From, subject, body, and stored attachment lists are kept only when the matching flag is true.
+     */
     public function reset(bool $keepFrom = false, bool $keepSubject = false, bool $keepBody = false, bool $keepAttachments = false):void {
         $this->mailer->clearAddresses();
         $this->mailer->clearAllRecipients();
@@ -106,6 +114,10 @@ class Mailer {
     // Setters //
 
     // Set Mailer Config //
+    /**
+     * Applies SMTP and local mailer settings from $setting.
+     * Enables SMTP auth when username is set and auth is omitted; mode, async, and DNS-check flags are stored on this object.
+     */
     public function setConfig(array $setting = []):void {
         // PHPMailer settings //
         if (isset($setting['host'])) $this->mailer->Host = $setting['host'];
@@ -134,6 +146,10 @@ class Mailer {
         if (isset($setting['checkDNS'])) $this->checkDNS = $setting['checkDNS'];
     }    
 
+    /**
+     * Switches the transport to mail, smtp, sendmail, or qmail and updates PHPMailer.
+     * Returns false and falls back to mail() when $mode is not one of those values.
+     */
     public function setMode(string $mode):bool {
         $this->lastError = "";
         if (in_array($mode, [self::MODE_MAIL, self::MODE_SMTP, self::MODE_SENDMAIL, self::MODE_QMAIL])) {
@@ -157,36 +173,57 @@ class Mailer {
     }
 
     // Set To Address //
+    /**
+     * Replaces the To list with $address (email => name). Existing To recipients are cleared first.
+     */
     public function setTo(array $address):void {
         $this->addAddress("to", $address, false);
     }
 
     // Set CC Address //
+    /**
+     * Replaces the CC list with $address (email => name). Existing CC recipients are cleared first.
+     */
     public function setCC(array $address):void {
         $this->addAddress("cc", $address, false);
     }
 
     // Set BCC Address //
+    /**
+     * Replaces the BCC list with $address (email => name). Existing BCC recipients are cleared first.
+     */
     public function setBCC(array $address):void {
         $this->addAddress("bcc", $address, false);
     }
 
     // Set Reply To Address //
+    /**
+     * Replaces the Reply-To list with $address (email => name). Existing Reply-To addresses are cleared first.
+     */
     public function setReplyTo(array $address):void {
         $this->addAddress("replyto", $address, false);
     }
 
     // Set From Address //
+    /**
+     * Sets the From address from the first email => name pair in $address and also sets PHPMailer Sender.
+     */
     public function setFrom(array $address):void {
         $this->addAddress("from", $address, false);
     }
 
     // Mail Email Subject //
+    /**
+     * Sets the message subject on the underlying PHPMailer.
+     */
     public function setSubject(string $subject = ""):void {
         $this->mailer->Subject = $subject;
     }
 
     // Mail Email Body //
+    /**
+     * Sets the message body and whether it is HTML. Stores $isHtml on this object and sets AltBody when $altBody is non-empty.
+     */
     public function setBody(string $body, bool $isHtml = true, string $altBody = ""):void {
         $this->mailer->Body = $body;
         $this->mailer->isHTML($isHtml);
@@ -196,6 +233,9 @@ class Mailer {
         }
     }
 
+    /**
+     * Sets the plain-text alternative body used when the main body is HTML.
+     */
     public function setAltBody(string $altBody):void {
         $this->mailer->AltBody = $altBody;
     }
@@ -203,6 +243,11 @@ class Mailer {
     // Add Address //
     // Type : to, cc, bcc, from, replyto
     // Address Format : ["email1" => "name1", "email2" => "name2", ... ]
+    /**
+     * Adds or replaces addresses of $type (to, cc, bcc, from, replyto). Map is email => name.
+     * When $add is false, existing recipients of that type are cleared first. From uses only the first pair and sets Sender.
+     * Returns false on PHPMailer or validation failure.
+     */
     public function addAddress(string $type, array $address, bool $add = true):bool {
         $this->lastError = "";
         $type = strtolower($type);
@@ -250,6 +295,10 @@ class Mailer {
     }
 
     // Add Attachment //
+    /**
+     * Attaches a file from $path and records the attachment metadata for later queue payloads.
+     * Returns true when PHPMailer accepted the file; false on failure.
+     */
     public function addAttachment(string $path, string $name = '', string $encoding = PHPMailer::ENCODING_BASE64, string $type = '', string $disposition = 'attachment'): bool {
         $this->lastError = "";
         try {
@@ -273,6 +322,10 @@ class Mailer {
     }
 
     // Add String Attachment //
+    /**
+     * Attaches in-memory $string as $filename and stores the payload for queue rebuilds.
+     * Returns false only when PHPMailer throws; a false result from PHPMailer still returns true.
+     */
     public function addStringAttachment(string $string, string $filename, string $encoding = PHPMailer::ENCODING_BASE64, string $type = '', string $disposition = 'attachment'): bool {
         $this->lastError = "";
         try {
@@ -296,6 +349,10 @@ class Mailer {
     }
 
     // Add Embedded Attachment //
+    /**
+     * Embeds an image from $path under Content-ID $cid for HTML bodies and records the metadata.
+     * Returns true when PHPMailer accepted the image; false on failure.
+     */
     public function addEmbeddedImage(string $path, string $cid, string $name = '', string $encoding = PHPMailer::ENCODING_BASE64, string $type = '', string $disposition = 'inline'): bool {
         $this->lastError = "";
         $result = false;
@@ -324,6 +381,9 @@ class Mailer {
     // Getters //
 
     // Get Email Addresses //
+    /**
+     * Returns To recipients as email => display name. Missing names become empty strings.
+     */
     public function getTo():array {
         $addrList = $this->mailer->getToAddresses();
         $result = [];
@@ -333,6 +393,9 @@ class Mailer {
         return $result;
     }
 
+    /**
+     * Returns CC recipients as email => display name. Missing names become empty strings.
+     */
     public function getCC():array {
         $addrList = $this->mailer->getCCAddresses();
         $result = [];
@@ -342,6 +405,9 @@ class Mailer {
         return $result;
     }
 
+    /**
+     * Returns BCC recipients as email => display name. Missing names become empty strings.
+     */
     public function getBCC():array {
         $addrList = $this->mailer->getBCCAddresses();
         $result = [];
@@ -351,6 +417,9 @@ class Mailer {
         return $result;
     }   
 
+    /**
+     * Returns Reply-To addresses as email => display name. Missing names become empty strings.
+     */
     public function getReplyTo():array {
         $addrList = $this->mailer->getReplyToAddresses( );
         $result = [];
@@ -360,6 +429,9 @@ class Mailer {
         return $result;
     }   
 
+    /**
+     * Returns the From address as email => name, or an empty array when From is unset.
+     */
     public function getFrom():array {
         if (empty($this->mailer->From)) {
             return [];
@@ -367,26 +439,45 @@ class Mailer {
         return [ $this->mailer->From => $this->mailer->FromName ];
     }
 
+    /**
+     * Returns the current message subject.
+     */
     public function getSubject():string {
         return $this->mailer->Subject;
     }
 
+    /**
+     * Returns the current message body.
+     */
     public function getBody():string {
         return $this->mailer->Body;
     }
 
+    /**
+     * Returns the current plain-text alternative body.
+     */
     public function getAltBody():string {
         return $this->mailer->AltBody;
     }   
 
+    /**
+     * Returns PHPMailer's attachment list, including files, string attachments, and embedded images.
+     */
     public function getAttachments():array {
         return $this->mailer->getAttachments();
     }       
 
+    /**
+     * Returns the MIME header block PHPMailer would send for the current message.
+     */
     public function getHeaders():string {
         return $this->mailer->getMailMIME();
     }   
     
+    /**
+     * Returns the current transport settings: mode, host, port, username, password, encryption, auth, HELO, and debug level.
+     * The array includes the live SMTP password from PHPMailer.
+     */
     public function getSMTP():array {
         return [
             'mode' => $this->mode,
@@ -402,6 +493,10 @@ class Mailer {
     }   
 
     // Single Email Validate //
+    /**
+     * Returns true when $email passes PHPMailer address validation.
+     * When $checkDNS is true, also requires an MX record for the domain (slow). Sets lastError on failure.
+     */
     public function emailValidate(string $email, bool $checkDNS = false):bool {
         $this->lastError = "";
         if (!PHPMailer::validateAddress($email)) { // !filter_var($email, FILTER_VALIDATE_EMAIL)
@@ -422,6 +517,10 @@ class Mailer {
     // Get Valid Email address //
     // String Format : getValidAddr("email", "name");
     // Array Format : getValidAddr(["email1" => "name1", "email2" => "name2", ... ])
+    /**
+     * Filters $address to entries that pass emailValidate. A string address is treated as one email with $name.
+     * Temporarily disables exceptions so invalid addresses are skipped rather than thrown. Returns email => name.
+     */
     public function getValidAddr(array|string $address, string $name = "", bool $checkDNS = false):array {
         $this->lastError = "";
         $validAddr = [];
@@ -443,11 +542,16 @@ class Mailer {
         return $validAddr;
     }
 
+    /**
+     * Stores the queue dispatcher used when async send is enabled. Pass null to clear it.
+     */
     public function setDispatcher(?QueueDispatcher $dispatcher): void {
         $this->dispatcher = $dispatcher;
     }
 
     /**
+     * Builds a serializable snapshot of SMTP settings, addresses, bodies, headers, and stored attachments for mail.send.
+     *
      * @return array<string, mixed>
      */
     protected function buildEmailPayload(): array {
@@ -471,6 +575,8 @@ class Mailer {
     }
 
     /**
+     * Resets the message and rebuilds SMTP, addresses, bodies, and attachments from a queued payload.
+     *
      * @param array<string, mixed> $emailData
      */
     public function loadFromPayload(array $emailData): void {
@@ -550,6 +656,8 @@ class Mailer {
     }
 
     /**
+     * Loads $emailData and sends immediately, forcing async off for this call, then restores the previous async flag.
+     *
      * @param array<string, mixed> $emailData
      */
     public function sendFromPayload(array $emailData): bool {
@@ -564,6 +672,10 @@ class Mailer {
         }
     }
 
+    /**
+     * Queues the current message as a fire-and-forget mail.send job.
+     * Requires a dispatcher plus From and To. Returns true when the envelope was accepted.
+     */
     protected function dispatchToQueue(): bool {
         $this->lastError = "";
         if ($this->dispatcher === null) {
@@ -603,6 +715,10 @@ class Mailer {
     }
 
     // Send Mail //
+    /**
+     * Delivers the message now, or queues it when async is enabled.
+     * Returns true on success; false on queue, transport, or exception failure. Logs success and errors when a logger is set.
+     */
     public function send() {
         $this->lastError = "";
         try {

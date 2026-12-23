@@ -9,7 +9,7 @@ MeowBase2's Router subsystem converts HTTP requests into a controller **recipe**
 Use `Router` to map URL paths to Controllers in your web application. Typically used in conjunction with the [HTML](HTML.md) components (`Request` and `Response`), the `Router` is automatically instantiated by `MeowBase` if `webAccess` is enabled during bootstrap.
 
 1. Hops (`RouteHandler` or `Middleware`) are registered via `register`. Prefer the built-in Exact / Pattern / Prefix handlers under `Paheon\MeowBase2\Router\Handler`, with a leaf `Middleware` that returns the success array.
-2. When `route()` is called, it looks up the route cache (if enabled), then iterates registered hops and calls `handle()` (default `$relUrl` is `""`).
+2. When `route()` is called, it applies trusted proxies and the security chain first. A non-SKIP security result stops there. Otherwise it looks up the route cache (if enabled), then iterates registered hops and calls `handle()` (default `$relUrl` is `""`).
 3. The first hop to return a success array wins. `route()` returns `{controller (class-string), action, routeInfo}` — it does **not** instantiate the Controller.
 4. `MeowBase::webRun()` does `new $class($meow, $routeInfo)` and `$controller->{$action}()`.
 5. If an exception occurs, or no hop matches, `RouteException::handle()` provides a fallback recipe (`ExceptionController` + `notFound` / `error` / …).
@@ -27,6 +27,8 @@ MeowBase::webRun() / app entry
 ───────────────────────────
 1. route()
    → ensure RouteException ready (onRouteExceptionReady)
+   → applyTrustedProxies(), then the security chain
+     · non-SKIP? stop; handle(code); do not read the cache
    → loadControllerFromCache() if cacheEnable
      · hit?  onRouteCacheHit; skip hops
      · miss? foreach registered hop:
@@ -303,14 +305,16 @@ $router->register(new ExactRouteHandler($meow, '/', $leaf));
 
 ### 3. Enable cache and show cache-hit path
 
-Cache lookup and save happen **inside** `Router::route()`. With `cacheEnable`, a hit skips hop iteration.
+Cache lookup and save happen **inside** `Router::route()`. With `cacheEnable`, a hit skips hop iteration. After the registered routes change, call `$meow->router->clearCache()` so an old recipe is not reused.
 
 ```php
 use Paheon\MeowBase2\Router\Router;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 
 // Config: meow-data/config/Router/000-Router.php
-// 'cacheEnable' => true, 'cacheExpire' => 604800
+// cacheEnable and cacheExpire sit under an inner "Router" key.
+// Router::__construct reads that inner key. A top-level key still wins.
+// 'cacheEnable' => true, 'cacheExpire' => 3600
 
 $router = new Router($meow, [
     'cacheEnable' => true,
@@ -358,7 +362,7 @@ $router->register(
 );
 ```
 
-Default codes: `ROUTE_EXP_SKIP` 0, `ROUTE_EXP_UNKNOWN` 1, `ROUTE_EXP_NOT_FOUND` 2, `ROUTE_EXP_REDIRECT` 3, `ROUTE_EXP_PROHITBITED` 4, `ROUTE_EXP_RATE_LIMIT` 5, `ROUTE_EXP_ERROR` 6, `ROUTE_EXP_UNAUTHORIZED` 7, `ROUTE_EXP_METHOD_NOT_ALLOWED` 8, `ROUTE_EXP_PAYLOAD_TOO_LARGE` 9, `ROUTE_EXP_UNSUPPORTED_MEDIA` 10, `ROUTE_EXP_PREFLIGHT` 11. Actions on `ExceptionController` prepare the response and return; they do not call `send()`. `webRun()` sends once, then `SecurityHeaders::apply()`.
+Default codes: `ROUTE_EXP_SKIP` 0, `ROUTE_EXP_UNKNOWN` 1, `ROUTE_EXP_NOT_FOUND` 2, `ROUTE_EXP_REDIRECT` 3, `ROUTE_EXP_PROHITBITED` 4, `ROUTE_EXP_RATE_LIMIT` 5, `ROUTE_EXP_ERROR` 6, `ROUTE_EXP_UNAUTHORIZED` 7, `ROUTE_EXP_METHOD_NOT_ALLOWED` 8, `ROUTE_EXP_PAYLOAD_TOO_LARGE` 9, `ROUTE_EXP_UNSUPPORTED_MEDIA` 10, `ROUTE_EXP_PREFLIGHT` 11. Actions on `ExceptionController` prepare the response and return; they do not call `send()`. `webRun()` applies `SecurityHeaders`, then sends once.
 
 ## Common members (concise)
 
@@ -386,7 +390,7 @@ Default codes: `ROUTE_EXP_SKIP` 0, `ROUTE_EXP_UNKNOWN` 1, `ROUTE_EXP_NOT_FOUND` 
 | `saveControllerToCache` | `saveControllerToCache(array $result): ?bool` | Saves a success-shaped array. Called from `route()` on a hop win. |
 | `route` | `route(): ?array` | `{controller, action, routeInfo}`. Events: `onRouteExceptionReady`, `onRouteCacheHit`, `onRouteComplete`, `onRouteResultReady`. |
 
-*(Read-only properties via `PropertyCtrl`: `$meow`, `$routeHandlerSerial`, `$routeHandlerList`, `$routeException`, `$routeInfo`, `$action`, `$expCode`, `$cacheEnable`, `$cacheExpire`)*
+*(Read-only properties via `PropertyCtrl`: `$meow`, `$routeHandlerSerial`, `$routeHandlerList`, `$routeException`, `$routeInfo`, `$controller`, `$action`, `$expCode`. `$cacheEnable` and `$cacheExpire` are writable.)*
 
 ### `Paheon\MeowBase2\Router\RouteHandler` (Abstract)
 
@@ -409,7 +413,7 @@ Default codes: `ROUTE_EXP_SKIP` 0, `ROUTE_EXP_UNKNOWN` 1, `ROUTE_EXP_NOT_FOUND` 
 
 `handle()` is abstract. Subclasses typically return a success array (`'routeInfo' => [$this->routeInfo]` after writing `$this->routeInfo`), a terminal int, or `walkLink($relUrl)` (SKIP continues; other ints are terminal; success prepends `$this->routeInfo`). Empty `$link` → `ROUTE_EXP_SKIP`.
 
-*(Read-only properties via `PropertyCtrl`: `$meow`, `$link`, `$routeInfo`)*
+*(Read-only properties via `PropertyCtrl`: `$meow`, `$routeInfo`. `$link` is writable.)*
 
 ### Built-in: `Paheon\MeowBase2\Router\Handler\*`
 
@@ -428,7 +432,7 @@ Default codes: `ROUTE_EXP_SKIP` 0, `ROUTE_EXP_UNKNOWN` 1, `ROUTE_EXP_NOT_FOUND` 
 | `__construct` | `__construct(MeowBase $meow, string $controllerClass = ExceptionController::class, array $exceptionList = [])` | Fallback controller class and code→action map. |
 | `handle` | `handle(int $exception, array $routeInfo = []): ?array` | Returns `{controller, method, routeInfo}` for the code. |
 
-*(Read-only properties via `PropertyCtrl`: `$meow`, `$exceptionList`, `$currentExceptionCode`)*
+*(Read-only properties via `PropertyCtrl`: `$meow`, `$exceptionList`. `$currentExceptionCode` is writable.)*
 
 *(Constants available: `ROUTE_EXP_SKIP` through `ROUTE_EXP_PREFLIGHT`, codes 0–11. `ROUTE_EXP_RATE_LIMIT` stays 5. `ROUTE_EXP_ERROR` stays 6.)*
 
@@ -436,12 +440,12 @@ Default codes: `ROUTE_EXP_SKIP` 0, `ROUTE_EXP_UNKNOWN` 1, `ROUTE_EXP_NOT_FOUND` 
 
 **File:** `config/Router/000-Router.php`
 
-**WARNING:** The config file header comment mentions `enable` and `routes`, but the actual configuration array and the `Router` constructor expect `cacheEnable` and `cacheExpire`. The values below reflect the active keys.
+`cacheEnable` and `cacheExpire` in this file sit under an inner `Router` key. `Router::__construct` reads that inner key when the top-level array does not already set those flags. The file's `cacheExpire` is 3600. A top-level key passed to `new Router()` still wins. The other keys below are siblings of `ratelimit` and are read as `data['Router'][...]`.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `Router.cacheEnable` | `bool` | constructor default `true` | Nested under the inner `Router` key in this file, so `Router::__construct` does not see it. Pass `cacheEnable` in the constructor array, or set `data['Router']['cacheEnable']`. |
-| `Router.cacheExpire` | `int` | constructor default `604800` | Same nesting as `cacheEnable`. Seconds. |
+| `Router.cacheEnable` | `bool` | constructor default `true` | Nested under the inner `Router` key. The constructor reads it unless a top-level `cacheEnable` is present. |
+| `Router.cacheExpire` | `int` | constructor default `604800`; this file uses `3600` | Same nesting as `cacheEnable`. Seconds. |
 | `trustedProxies` | `list<string>` | `[]` | Exact peer IPs allowed to supply a forwarded client address. Empty keeps `REMOTE_ADDR`. |
 | `ratelimit` | `array` | file store, limit 60, window 3 | Defaults for `RateLimitMiddleware` when limit, window, or store are omitted. |
 | `apiPrefix` | `string` | `/api` | Paths under this prefix get a JSON error body. `/apiv2` does not match. |

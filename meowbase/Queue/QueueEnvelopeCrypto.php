@@ -19,11 +19,18 @@ use RuntimeException;
 
 final class QueueEnvelopeCrypto {
 
+    /**
+     * Return true when the payload array is a sealed v1 envelope (`_enc` = `v1`).
+     */
     public static function isEncrypted(array $data): bool {
         return isset($data['_enc']) && $data['_enc'] === 'v1';
     }
 
     /**
+     * Encrypt payload data with AES-256-GCM using a SHA-256 digest of the apiKey.
+     * Returns the original array unchanged when the key is empty. Throws when
+     * OpenSSL encryption fails. Routing fields are not handled here.
+     *
      * @param array<string, mixed> $data
      * @return array<string, mixed>
      */
@@ -50,6 +57,10 @@ final class QueueEnvelopeCrypto {
     }
 
     /**
+     * Decrypt a sealed payload. Empty key with cleartext data returns the array
+     * unchanged. Throws when encryption state and key presence disagree, or when
+     * decryption or JSON decode fails.
+     *
      * @param array<string, mixed> $data
      * @return array<string, mixed>
      */

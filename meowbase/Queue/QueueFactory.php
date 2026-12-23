@@ -9,7 +9,7 @@
  * Missing extension or invalid DSN throws - no silent fallback.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 1.1.0
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\Queue
  */
@@ -51,6 +51,10 @@ class QueueFactory {
     public const DRIVER_REDIS = 'redis';
     public const DRIVER_SOCKET = 'socket';
 
+    /**
+     * Normalize a queue driver name to a known type. Maps the `apcu` alias to
+     * `shm`. Throws InvalidArgumentException when the type is not supported.
+     */
     public static function resolveDriverType(string $type): string {
         $helper = new self();
         $helper->exceptionClass = InvalidArgumentException::class;
@@ -79,6 +83,10 @@ class QueueFactory {
     }
 
     /**
+     * Instantiate the transport named by `$queueConfig['driver']` (default memory).
+     * Applies a non-memory driver apiKey when the transport supports it, then
+     * calls init(). Missing extensions or invalid DSN throw; there is no fallback.
+     *
      * @param array<string, mixed> $queueConfig
      */
     public static function createTransport(array $queueConfig): QueueTransportInterface {
@@ -117,6 +125,9 @@ class QueueFactory {
     }
 
     /**
+     * Build a QueueDispatcher, creating a transport from config when none is given.
+     * Uses `defaultRetry` from config (0 when omitted).
+     *
      * @param array<string, mixed> $queueConfig
      */
     public static function createDispatcher(array $queueConfig, ?QueueTransportInterface $transport = null): QueueDispatcher {
@@ -127,6 +138,9 @@ class QueueFactory {
     }
 
     /**
+     * Build a QueueWorker and register handlers declared in Queue config.
+     * Creates a transport from config when none is given.
+     *
      * @param array<string, mixed> $queueConfig
      */
     public static function createWorker(
@@ -182,6 +196,9 @@ class QueueFactory {
     }
 
     /**
+     * Resolve a config handler spec to a container service or class instance.
+     * The result must implement QueueEnvelopeHandlerInterface or be callable.
+     *
      * @return QueueEnvelopeHandlerInterface|callable(QueueEnvelope):(?array)
      */
     protected static function resolveConfiguredHandler(mixed $spec, ContainerInterface $container): QueueEnvelopeHandlerInterface|callable {
@@ -218,6 +235,11 @@ class QueueFactory {
         return $handler;
     }
 
+    /**
+     * Extract a class name or Container service id from a handler config entry.
+     * Accepts a string, or an array with `class` or `service`. Returns empty when
+     * the spec cannot be interpreted.
+     */
     protected static function normalizeHandlerSpec(mixed $spec): string {
         if (is_string($spec)) {
             return trim($spec);
@@ -231,6 +253,8 @@ class QueueFactory {
     }
 
     /**
+     * Build a QueueReceiver, creating transport and worker from config when omitted.
+     *
      * @param array<string, mixed> $queueConfig
      */
     public static function createReceiver(
@@ -246,10 +270,16 @@ class QueueFactory {
         return new QueueReceiver($transport, $worker);
     }
 
+    /**
+     * Create a transport from the Config `Queue` section (empty array if missing).
+     */
     public static function createTransportFromConfig(Config $config): QueueTransportInterface {
         return self::createTransport($config->data['Queue'] ?? []);
     }
 
+    /**
+     * Create a dispatcher from Config `Queue` using the given transport.
+     */
     public static function createDispatcherFromConfig(
         Config $config,
         QueueTransportInterface $transport,
@@ -257,6 +287,9 @@ class QueueFactory {
         return self::createDispatcher($config->data['Queue'] ?? [], $transport);
     }
 
+    /**
+     * Create a worker from Config `Queue`, registering configured handlers via the container.
+     */
     public static function createWorkerFromConfig(
         Config $config,
         QueueTransportInterface $transport,
@@ -266,6 +299,9 @@ class QueueFactory {
         return self::createWorker($config->data['Queue'] ?? [], $transport, $container, $logger);
     }
 
+    /**
+     * Create a receiver from Config `Queue` using the given transport and worker.
+     */
     public static function createReceiverFromConfig(
         Config $config,
         QueueTransportInterface $transport,
@@ -275,6 +311,10 @@ class QueueFactory {
     }
 
     /**
+     * Build a ProcessPool of queue workers from config workerMin/workerMax/idleSleep.
+     * Passes `--type` and optional `--sleep` to child scripts. Requires SysLog;
+     * throws when it is missing (a temp logger is assigned only if throw is disabled).
+     *
      * @param array<string, mixed> $queueConfig
      */
     public static function createProcessPool(
@@ -315,6 +355,10 @@ class QueueFactory {
         );
     }
 
+    /**
+     * Register singleton container bindings for transport, dispatcher, worker, and receiver.
+     * Each binding is created from Config `Queue` when first resolved.
+     */
     public static function registerContainerBindings(Container $container): void {
         $container->singleton(
             QueueTransportInterface::class,
@@ -360,6 +404,8 @@ class QueueFactory {
     }
 
     /**
+     * Return PHP-DI factory definitions for transport, dispatcher, worker, and receiver.
+     *
      * @return array<string, mixed>
      */
     public static function getDefinitionsFromContainer(): array {

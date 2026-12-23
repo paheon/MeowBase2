@@ -45,6 +45,10 @@ class MemoryQueueTransport implements QueueTransportInterface {
 
     protected bool $ready = false;
 
+    /**
+     * Enable exceptions, write-deny queue state, and initialize empty request
+     * and response channels in this process.
+     */
     public function __construct() {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
@@ -52,6 +56,9 @@ class MemoryQueueTransport implements QueueTransportInterface {
         $this->init();
     }
 
+    /**
+     * Ensure request and response channel arrays exist and mark the transport ready.
+     */
     public function init(): bool {
         foreach ([self::CHANNEL_REQUEST, self::CHANNEL_RESPONSE] as $channel) {
             $this->messages[$channel] ??= [];
@@ -63,10 +70,17 @@ class MemoryQueueTransport implements QueueTransportInterface {
         return true;
     }
 
+    /**
+     * Return true after init() has prepared the in-memory channels.
+     */
     public function detect(): bool {
         return $this->ready;
     }
 
+    /**
+     * Store the envelope as pending on the channel. Throws on duplicate id.
+     * Returns the envelope id.
+     */
     public function dispatch(QueueEnvelope $envelope, string $channel = self::CHANNEL_REQUEST): string {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -81,6 +95,10 @@ class MemoryQueueTransport implements QueueTransportInterface {
         return $id;
     }
 
+    /**
+     * Claim the next pending envelope (FIFO) and mark it processing. Timeout is
+     * ignored. Returns null when the channel is empty.
+     */
     public function receive(string $channel = self::CHANNEL_REQUEST, ?float $timeoutSec = null): ?QueueEnvelope {
         $channel = $this->assertChannel($channel);
         if ($this->pending[$channel] === []) {
@@ -93,6 +111,10 @@ class MemoryQueueTransport implements QueueTransportInterface {
         return $this->messages[$channel][$id]['envelope'];
     }
 
+    /**
+     * Claim a pending envelope whose id or correlationId stamp matches `$id`.
+     * Timeout is ignored. Returns null when no match is pending.
+     */
     public function receiveById(string $id, string $channel = self::CHANNEL_RESPONSE, ?float $timeoutSec = null): ?QueueEnvelope {
         $channel = $this->assertChannel($channel);
         $matchId = $this->findPendingId($channel, $id);
@@ -109,6 +131,9 @@ class MemoryQueueTransport implements QueueTransportInterface {
         return $this->messages[$channel][$matchId]['envelope'];
     }
 
+    /**
+     * Remove a known message from the channel after successful processing.
+     */
     public function ack(QueueEnvelope $envelope, string $channel = self::CHANNEL_REQUEST): void {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -116,6 +141,10 @@ class MemoryQueueTransport implements QueueTransportInterface {
         unset($this->messages[$channel][$id]);
     }
 
+    /**
+     * Replace the stored envelope. When requeue is true, put the id back on the
+     * pending list; otherwise mark failed and append to the failed list.
+     */
     public function nack(QueueEnvelope $envelope, bool $requeue = true, string $channel = self::CHANNEL_REQUEST): void {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -133,6 +162,10 @@ class MemoryQueueTransport implements QueueTransportInterface {
         $this->failed[$channel][] = $envelope;
     }
 
+    /**
+     * Stamp error and failedAt when needed, mark the message failed, and append
+     * it to the failed list. Throws when the id is unknown.
+     */
     public function fail(QueueEnvelope $envelope, string $reason = '', string $channel = self::CHANNEL_REQUEST): void {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -150,6 +183,9 @@ class MemoryQueueTransport implements QueueTransportInterface {
         $this->failed[$channel][] = $envelope;
     }
 
+    /**
+     * Return the channel when it is request or response; otherwise throw.
+     */
     private function assertChannel(string $channel): string {
         if ($channel !== self::CHANNEL_REQUEST && $channel !== self::CHANNEL_RESPONSE) {
             $this->exceptionClass = InvalidArgumentException::class;
@@ -160,6 +196,9 @@ class MemoryQueueTransport implements QueueTransportInterface {
         return $channel;
     }
 
+    /**
+     * Throw when the message id is not stored on the channel.
+     */
     private function assertKnown(string $channel, string $id): void {
         if (!isset($this->messages[$channel][$id])) {
             $this->exceptionClass = RuntimeException::class;
@@ -168,6 +207,10 @@ class MemoryQueueTransport implements QueueTransportInterface {
         }
     }
 
+    /**
+     * Find a pending message id whose envelope id or correlationId stamp equals
+     * `$lookupId`. Returns null when none match.
+     */
     private function findPendingId(string $channel, string $lookupId): ?string {
         foreach ($this->pending[$channel] as $pendingId) {
             $envelope = $this->messages[$channel][$pendingId]['envelope'];
@@ -227,6 +270,9 @@ class MemoryQueueTransport implements QueueTransportInterface {
     }
 
     /**
+     * Serialize both channels' pending ids, message records, and failed envelopes
+     * for snapshot persist. Does not mutate queue state.
+     *
      * @return array{channels: array<string, array{pending: list<string>, messages: array<string, array{status: string, envelope: array<string, mixed>}>, failed: list<array<string, mixed>>}>}
      */
     public function exportState(): array {
@@ -254,6 +300,10 @@ class MemoryQueueTransport implements QueueTransportInterface {
     }
 
     /**
+     * Replace in-memory queue state from a snapshot. When `$requeueProcessing`
+     * is true, processing messages become pending and are added to the pending
+     * list if missing. Throws on invalid snapshot envelopes.
+     *
      * @param array{channels?: array<string, array{pending?: list<string>, messages?: array<string, array{status?: string, envelope?: array<string, mixed>}>, failed?: list<array<string, mixed>>}>} $state
      */
     public function importState(array $state, bool $requeueProcessing = false): void {

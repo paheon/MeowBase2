@@ -7,7 +7,7 @@
  * Callers configure a DataSource first, then pass this object to UserManager.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 2.0.0
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\UserCtrl
  */
@@ -38,6 +38,9 @@ class UserApiKey {
     protected $now;
 
     /**
+     * Binds the API key DataSource from UserCtrl config and local overrides.
+     * Uses $now when provided, otherwise time(), for expiry and created timestamps.
+     *
      * @param array<string, mixed> $localConfig overrides for UserCtrl.{configName}.userApiKey
      * @param callable(): int|null $now
      */
@@ -63,6 +66,10 @@ class UserApiKey {
         $this->schema = $this->keys->schema;
     }
 
+    /**
+     * Creates a token of the form mbk_ + prefix + _ + secret and stores the prefix plus password_hash of sha256 of the full token.
+     * ttl of 0 means no expiry. Returns the plaintext token once; it is not stored.
+     */
     public function issue(int $userID, string $name, int $ttl, int $prefixLength): string {
         $prefix = substr(bin2hex(random_bytes(16)), 0, $prefixLength);
         $secret = bin2hex(random_bytes(32));
@@ -81,6 +88,10 @@ class UserApiKey {
         return $token;
     }
 
+    /**
+     * Looks up the key by prefix, then checks it is not revoked or expired and that password_verify matches sha256 of the full token.
+     * Returns the owning user id, or null when the token is malformed, unknown, revoked, expired, or does not match.
+     */
     public function verify(string $token): ?int {
         $prefix = $this->prefixFromToken($token);
         if ($prefix === null) {
@@ -104,6 +115,10 @@ class UserApiKey {
         return (int) $row['userID'];
     }
 
+    /**
+     * Marks the matching key revoked after confirming the prefix exists and the hashed token matches.
+     * Returns true when the update affects at least one row; otherwise false.
+     */
     public function revoke(string $token): bool {
         $prefix = $this->prefixFromToken($token);
         if ($prefix === null) {
@@ -119,11 +134,19 @@ class UserApiKey {
         return $this->keys->update(['revoked' => 1], ['prefix' => $prefix]) > 0;
     }
 
+    /**
+     * Loads the stored API key row for a prefix, including the hash and status fields.
+     * Returns null when no row matches. Does not verify a secret.
+     */
     public function findByPrefix(string $prefix): ?array {
         $row = $this->keys->get(null, ['prefix' => $prefix]);
         return is_array($row) ? $row : null;
     }
 
+    /**
+     * Splits a token on '_' into three parts and returns the prefix when the first part is mbk.
+     * Returns null when the token is not mbk_ + prefix + _ + secret.
+     */
     private function prefixFromToken(string $token): ?string {
         $parts = explode('_', $token, 3);
         if (count($parts) !== 3 || $parts[0] !== 'mbk') {

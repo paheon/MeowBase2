@@ -32,6 +32,15 @@ abstract class RouteHandler implements RouteHandlerInterface {
     protected array $routeInfo = [];
     public bool $pathMatched = false;
 
+    /**
+     * Binds MeowBase, a normalized hook path, the next-hop link list, and allowed HTTP methods.
+     * Enables exceptions. Methods may be '*' or a list of names, stored uppercase.
+     *
+     * @param MeowBase $meow Framework hub that owns the Request.
+     * @param string $hookPath Path this handler matches.
+     * @param RouteHandlerInterface|MiddlewareInterface|array|null $link Next hops after a match.
+     * @param string|array $methods '*' or HTTP method names.
+     */
     public function __construct(
         MeowBase $meow,
         string $hookPath,
@@ -49,12 +58,31 @@ abstract class RouteHandler implements RouteHandlerInterface {
         $this->methods = $this->normalizeMethods($methods);
     }
 
+    /**
+     * Returns a short label of allowed methods and the hook path, for example "[GET,POST]:/users".
+     *
+     * @return string Human-readable handler identity.
+     */
     public function __tostring(): string {
         return '['.implode(',', $this->methods).']:' . $this->hookPath;
     }
 
+    /**
+     * Tests whether $path matches this handler's hook and returns captured parameters.
+     *
+     * @param string $path Normalized path to test.
+     * @return array<string, string>|null Parameter map on match, or null when the path does not match.
+     */
     abstract public function match(string $path): ?array;
 
+    /**
+     * Matches the relative URL or request path and, on success, walks $link with the remaining path.
+     * A disallowed method still records pathMatched when the path matches, then returns SKIP so the router can answer 405.
+     * Writes $this->routeInfo on a full match. Returns SKIP when the path does not match.
+     *
+     * @param string $relUrl Remaining path from a parent hop; empty uses the request path.
+     * @return int|array ROUTE_EXP_* code or a success array from the next hop.
+     */
     public function handle(string $relUrl = ''): int|array {
         $this->pathMatched = false;
         // Skip if the method is not allowed. Remember a path match for 405.
@@ -88,7 +116,9 @@ abstract class RouteHandler implements RouteHandlerInterface {
     }
 
     /**
-     * 
+     * Normalizes allowed methods to '*' or a list of uppercase names.
+     * An empty list sets lastError, may throw ERR_EMPTY_METHODS, and falls back to '*'.
+     *
      * @param string|list<string> $methods
      * @return string|list<string>
      */
@@ -111,6 +141,11 @@ abstract class RouteHandler implements RouteHandlerInterface {
         return $out;
     }
 
+    /**
+     * Returns true when methods is '*' or the current request method is in the allowed list.
+     *
+     * @return bool True when this handler may match the request method.
+     */
     private function methodAllowed(): bool {
         if ($this->methods === '*') {
             return true;

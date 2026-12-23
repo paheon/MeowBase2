@@ -45,6 +45,10 @@ class QueueWorker {
 
     protected ?SysLog $logger = null;
 
+    /**
+     * Bind the transport, optional container and logger, and an initial handler map.
+     * Transport, handlers, container, and logger are write-denied after construction.
+     */
     public function __construct(
         QueueTransportInterface $transport,
         ?ContainerInterface $container = null,
@@ -61,6 +65,8 @@ class QueueWorker {
     }
 
     /**
+     * Register a handler for a job type. Empty type is rejected with an exception.
+     *
      * @param QueueEnvelopeHandlerInterface|callable(QueueEnvelope):(?array) $handler
      */
     public function registerHandler(string $type, QueueEnvelopeHandlerInterface|callable $handler): void {
@@ -101,6 +107,12 @@ class QueueWorker {
     }
 
     /**
+     * Increment the attempts stamp and run the handler. On success returns the
+     * payload (empty array if the handler returned null). On failure this method
+     * nacks with requeue when attempts are still within retry, otherwise fails
+     * the job; InvalidArgumentException always fails immediately. Returns null
+     * after nack/fail.
+     *
      * @return array<string, mixed>|null Payload on success; null when nack/fail already applied
      */
     public function processEnvelope(QueueEnvelope $envelope): ?array {
@@ -137,6 +149,9 @@ class QueueWorker {
     }
 
     /**
+     * Invoke the registered handler for the envelope type, or fall back to a
+     * container service named by the envelope. Throws when no handler can be found.
+     *
      * @return array<string, mixed>|null
      */
     protected function dispatchToHandler(QueueEnvelope $envelope): ?array {
@@ -178,6 +193,8 @@ class QueueWorker {
     }
 
     /**
+     * Write a log line when a SysLog instance is attached; otherwise no-op.
+     *
      * @param array<string, mixed> $context
      */
     protected function log(string $message, string $level = LogLevel::DEBUG, array $context = []): void {

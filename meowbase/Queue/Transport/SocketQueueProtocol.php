@@ -25,12 +25,18 @@ class SocketQueueProtocol {
 
     public const ERR_ENCODE_FRAME = 1;
 
+    /**
+     * Enable exceptions for protocol encode failures.
+     */
     public function __construct() {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
     }
 
     /**
+     * Encode a protocol payload as one JSON line ending with a newline.
+     * Throws when JSON encoding fails.
+     *
      * @param array<string, mixed> $payload
      */
     public static function encodeLine(array $payload): string {
@@ -47,6 +53,9 @@ class SocketQueueProtocol {
     }
 
     /**
+     * Decode one JSON line into an associative array. Returns null for empty
+     * lines, invalid JSON, or non-array payloads.
+     *
      * @return array<string, mixed>|null
      */
     public static function decodeLine(string $line): ?array {

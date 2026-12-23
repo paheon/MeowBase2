@@ -40,6 +40,9 @@ class FileQueueTransport implements QueueTransportInterface {
 
     protected string $rootPath;
 
+    /**
+     * Store a trimmed spool root path. Empty path throws. rootPath is write-denied.
+     */
     public function __construct(string $rootPath) {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
@@ -54,6 +57,10 @@ class FileQueueTransport implements QueueTransportInterface {
         $this->rootPath = $root;
     }
 
+    /**
+     * Create pending, processing, and failed directories for both channels.
+     * Returns detect() after directories exist.
+     */
     public function init(): bool {
         foreach ([self::CHANNEL_REQUEST, self::CHANNEL_RESPONSE] as $channel) {
             foreach (['pending', 'processing', 'failed'] as $state) {
@@ -69,6 +76,10 @@ class FileQueueTransport implements QueueTransportInterface {
         return $this->detect();
     }
 
+    /**
+     * Return true when all request/response pending, processing, and failed
+     * directories exist.
+     */
     public function detect(): bool {
         foreach ([self::CHANNEL_REQUEST, self::CHANNEL_RESPONSE] as $channel) {
             foreach (['pending', 'processing', 'failed'] as $state) {
@@ -81,6 +92,10 @@ class FileQueueTransport implements QueueTransportInterface {
         return true;
     }
 
+    /**
+     * Write a sealed JSON envelope into the pending directory for the channel.
+     * Returns the envelope id. Overwrites a same-id pending file if present.
+     */
     public function dispatch(QueueEnvelope $envelope, string $channel = self::CHANNEL_REQUEST): string {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -90,6 +105,11 @@ class FileQueueTransport implements QueueTransportInterface {
         return $id;
     }
 
+    /**
+     * Claim the lexicographically first pending JSON file by renaming it into
+     * processing. May sleep briefly when empty and a timeout is set. Decrypts
+     * after claim. Returns null when nothing could be claimed.
+     */
     public function receive(string $channel = self::CHANNEL_REQUEST, ?float $timeoutSec = null): ?QueueEnvelope {
         $channel = $this->assertChannel($channel);
         $pendingDir = $this->dir('pending', $channel);
@@ -127,6 +147,11 @@ class FileQueueTransport implements QueueTransportInterface {
         return $envelope;
     }
 
+    /**
+     * Claim a pending file whose basename, envelope id, or correlationId matches
+     * `$id`. Scans cleartext metadata without decrypting, then decrypts after
+     * the rename. Returns null when no match is claimed.
+     */
     public function receiveById(string $id, string $channel = self::CHANNEL_RESPONSE, ?float $timeoutSec = null): ?QueueEnvelope {
         $channel = $this->assertChannel($channel);
         $pendingDir = $this->dir('pending', $channel);
@@ -164,6 +189,10 @@ class FileQueueTransport implements QueueTransportInterface {
         return null;
     }
 
+    /**
+     * Delete the processing file for the envelope id. Missing file is ignored;
+     * unlink failure throws.
+     */
     public function ack(QueueEnvelope $envelope, string $channel = self::CHANNEL_REQUEST): void {
         $channel = $this->assertChannel($channel);
         $path = $this->processingPath($envelope->id, $channel);
@@ -174,6 +203,10 @@ class FileQueueTransport implements QueueTransportInterface {
         }
     }
 
+    /**
+     * On requeue, rewrite the envelope into pending and remove the processing
+     * file. Otherwise delegates to fail() with an empty reason.
+     */
     public function nack(QueueEnvelope $envelope, bool $requeue = true, string $channel = self::CHANNEL_REQUEST): void {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -191,6 +224,10 @@ class FileQueueTransport implements QueueTransportInterface {
         $this->fail($envelope, '', $channel);
     }
 
+    /**
+     * Stamp error and failedAt when needed, write the envelope into the failed
+     * directory, and remove the processing file if it exists.
+     */
     public function fail(QueueEnvelope $envelope, string $reason = '', string $channel = self::CHANNEL_REQUEST): void {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -210,6 +247,9 @@ class FileQueueTransport implements QueueTransportInterface {
         }
     }
 
+    /**
+     * Return the spool root directory used for channel state folders.
+     */
     public function getRootPath(): string {
         return $this->rootPath;
     }
@@ -243,7 +283,12 @@ class FileQueueTransport implements QueueTransportInterface {
         ];
     }
 
-    /** @deprecated Use channel-aware dir helpers; kept for older demos during migration */
+    /**
+     * Returns the request-channel pending, processing, or failed directory for the legacy names pendingDir, processingDir, and failedDir.
+     * Any other property is read through PropertyCtrl. Deprecated: use the channel-aware dir helpers.
+     *
+     * @deprecated Use channel-aware dir helpers; kept for older demos during migration
+     */
     public function __get(string $prop): mixed {
         if ($prop === 'pendingDir') {
             return $this->dir('pending', self::CHANNEL_REQUEST);
@@ -258,10 +303,16 @@ class FileQueueTransport implements QueueTransportInterface {
         return $this->_getProperty($prop);
     }
 
+    /**
+     * Build the spool path for a state (pending/processing/failed) and channel.
+     */
     private function dir(string $state, string $channel): string {
         return $this->rootPath . DIRECTORY_SEPARATOR . $state . '-' . $channel;
     }
 
+    /**
+     * Count JSON files in a directory. Returns 0 when the directory is missing.
+     */
     private function countJsonFiles(string $dir): int {
         if (!is_dir($dir)) {
             return 0;
@@ -271,6 +322,9 @@ class FileQueueTransport implements QueueTransportInterface {
     }
 
     /**
+     * Read the newest failed envelopes (by mtime) and return id, type, error,
+     * and failedAt. Unreadable files are summarized with a generic error.
+     *
      * @return list<array{id: string, type: string, error: string, failedAt: string}>
      */
     private function recentFailedSummaries(string $channel, int $limit): array {
@@ -309,10 +363,16 @@ class FileQueueTransport implements QueueTransportInterface {
         return $out;
     }
 
+    /**
+     * Build the processing-directory JSON path for an envelope id and channel.
+     */
     private function processingPath(string $id, string $channel): string {
         return $this->dir('processing', $channel) . DIRECTORY_SEPARATOR . $id . '.json';
     }
 
+    /**
+     * Return the channel when it is request or response; otherwise throw.
+     */
     private function assertChannel(string $channel): string {
         if ($channel !== self::CHANNEL_REQUEST && $channel !== self::CHANNEL_RESPONSE) {
             $this->exceptionClass = InvalidArgumentException::class;
@@ -324,6 +384,8 @@ class FileQueueTransport implements QueueTransportInterface {
     }
 
     /**
+     * List existing `*.json` files in a directory. Returns an empty list when glob finds none.
+     *
      * @return list<string>
      */
     private function listJsonFiles(string $dir): array {
@@ -332,6 +394,10 @@ class FileQueueTransport implements QueueTransportInterface {
         return array_values(array_filter($files, 'is_file'));
     }
 
+    /**
+     * Seal envelope data, write JSON to a temp file with LOCK_EX, then rename
+     * into place. Throws on encode, write, or rename failure.
+     */
     private function writeJson(string $path, QueueEnvelope $envelope): void {
         $payload = $this->sealEnvelopeArray($envelope->toArray());
         $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -354,11 +420,17 @@ class FileQueueTransport implements QueueTransportInterface {
         }
     }
 
+    /**
+     * Read JSON from a claimed file and rebuild the envelope, decrypting data.
+     */
     private function loadEnvelopeFromPath(string $path, string $channel): QueueEnvelope {
         return $this->envelopeFromArrayPayload($this->readJson($path), $path, $channel);
     }
 
     /**
+     * Decrypt payload data and rebuild the envelope. On decrypt failure, moves
+     * the claimed file into the failed directory and rethrows.
+     *
      * @param array<string, mixed> $arr
      */
     private function envelopeFromArrayPayload(array $arr, string $path, string $channel): QueueEnvelope {
@@ -397,6 +469,9 @@ class FileQueueTransport implements QueueTransportInterface {
     }
 
     /**
+     * Read and decode a queue JSON file. Throws when the file cannot be read
+     * or the JSON is not an array.
+     *
      * @return array<string, mixed>
      */
     private function readJson(string $path): array {

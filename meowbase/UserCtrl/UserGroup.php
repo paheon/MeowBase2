@@ -6,7 +6,7 @@
  * DataSources first, then construct UserGroup and pass it to UserManager.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 2.0.0
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\UserCtrl
  */
@@ -47,6 +47,9 @@ class UserGroup {
     protected DataSource $groupLinks;
 
     /**
+     * Binds the group and user-group-link DataSources from UserCtrl config and local overrides.
+     * Replaces the in-memory schemas with the bound DataSource schemas.
+     *
      * @param array<string, mixed> $localConfig overrides; optional keys userGroup / userGroupLink
      */
     public function __construct(
@@ -80,14 +83,26 @@ class UserGroup {
         $this->linkSchema = $this->groupLinks->schema;
     }
 
+    /**
+     * Returns the storage column name for an application group field.
+     * Falls back to $default, or to $fieldName when $default is null.
+     */
     public function getUserGroupField(string $fieldName, ?string $default = null): string {
         return $this->sourceField($this->groups, $fieldName, $default ?? $fieldName);
     }
 
+    /**
+     * Returns the storage column name for an application user-group link field.
+     * Falls back to $default, or to $fieldName when $default is null.
+     */
     public function getUserGroupLinkField(string $fieldName, ?string $default = null): string {
         return $this->sourceField($this->groupLinks, $fieldName, $default ?? $fieldName);
     }
 
+    /**
+     * Loads one group by id. Negative ids fail immediately.
+     * $forceLoad bypasses cache when available. $checkExists is unused. Returns null and may throw when the id is invalid or missing.
+     */
     public function getUserGroupByID(int $userGroupID, bool $forceLoad = false, bool $checkExists = false): ?array {
         $this->lastError = '';
 
@@ -106,6 +121,10 @@ class UserGroup {
         return $result;
     }
 
+    /**
+     * Loads one group by name. An empty name fails immediately.
+     * Returns null and may throw when the name is empty or not found. $forceLoad bypasses cache when available.
+     */
     public function getUserGroupByName(string $userGroupName, bool $forceLoad = false): ?array {
         $this->lastError = '';
 
@@ -124,6 +143,10 @@ class UserGroup {
         return $result;
     }
 
+    /**
+     * Inserts a group with a unique name and extra fields.
+     * Returns the new group id, or a negative error code after possibly throwing.
+     */
     public function createUserGroup(string $userGroupName, array $fieldList = []): int {
         $this->lastError = '';
 
@@ -159,6 +182,10 @@ class UserGroup {
         return $userGroupID;
     }
 
+    /**
+     * Updates fields on an existing group. An empty field list is a no-op success.
+     * Requires $userGroupID and confirms the group exists. Returns false and may throw on failure.
+     */
     public function updateUserGroup(array $fieldList, ?int $userGroupID = null): bool {
         $this->lastError = '';
 
@@ -190,6 +217,10 @@ class UserGroup {
         return true;
     }
 
+    /**
+     * Deletes a group row, then deletes all user-group links for that group id.
+     * Requires $userGroupID. Returns false and may throw when the group is missing or the group delete affects no rows.
+     */
     public function delUserGroup(?int $userGroupID = null): bool {
         $this->lastError = '';
 
@@ -219,6 +250,10 @@ class UserGroup {
         return true;
     }
 
+    /**
+     * Returns true when a user-group link exists for the given user and group.
+     * $forceLoad bypasses cache when available.
+     */
     public function isUserInGroup(int $userID, int $userGroupID, bool $forceLoad = false): bool {
         $this->lastError = '';
 
@@ -229,6 +264,10 @@ class UserGroup {
         );
     }
 
+    /**
+     * Returns unique user ids linked to the group, or an empty array when there are no links.
+     * $forceLoad bypasses cache when available.
+     */
     public function getUsersInGroup(int $userGroupID, bool $forceLoad = false): ?array {
         $this->lastError = '';
 
@@ -249,6 +288,10 @@ class UserGroup {
         return array_values(array_unique($userIDs));
     }
 
+    /**
+     * Returns unique group ids linked to the user, or an empty array when there are no links.
+     * $forceLoad bypasses cache when available.
+     */
     public function getGroupsByUser(int $userID, bool $forceLoad = false): ?array {
         $this->lastError = '';
 
@@ -269,6 +312,10 @@ class UserGroup {
         return array_values(array_unique($groupIDs));
     }
 
+    /**
+     * Inserts a user-group link. Returns true without inserting when the link already exists.
+     * Returns false and may throw when the insert fails.
+     */
     public function addUserToGroup(int $userID, int $userGroupID): bool {
         $this->lastError = '';
 
@@ -287,6 +334,10 @@ class UserGroup {
         return true;
     }
 
+    /**
+     * Deletes the user-group link for the given user and group. Requires $userGroupID.
+     * Returns true when the user is already not in the group. Returns false and may throw when the delete affects no rows.
+     */
     public function delUserFromGroup(int $userID, ?int $userGroupID = null): bool {
         $this->lastError = '';
 

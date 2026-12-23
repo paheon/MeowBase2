@@ -21,6 +21,10 @@ trait ErrorCtrl {
     public      string  $exceptionClass = "\Exception"; // Name of exception class
      
     // Throw exception //
+    /**
+     * Throws exceptionClass with $message, $code, and optional $previous when useException is true.
+     * Rewrites the exception file and line to the caller. If the class does not exist, stores lastError and returns without throwing.
+     */
     public function throwException(string $message = "", int $code = 0, ?\Throwable $previous = null):void {
         if ($this->useException) {
             if (!class_exists($this->exceptionClass)) {

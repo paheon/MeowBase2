@@ -9,7 +9,7 @@ MeowBase2 的 Router 子系統把 HTTP 請求轉成 controller **配方** `{cont
 當你需要將 URL 路徑映射到網頁應用程式中的 Controllers 時，請使用 `Router`。它通常與 [HTML](HTML.md) 相關組件（`Request` 和 `Response`）配合使用。如果啟動系統時啟用了 `webAccess`，`MeowBase` 就會自動實例化 `Router`。
 
 1. 透過 `register` 註冊 hops（`RouteHandler` 或 `Middleware`）。優先使用 `Paheon\MeowBase2\Router\Handler` 下的內建 Exact／Pattern／Prefix handlers，並搭配回傳成功陣列的葉節點 `Middleware`。
-2. 呼叫 `route()` 時，若快取開啟會先查快取，再巡覽 hops 並呼叫 `handle()`（預設 `$relUrl` 為 `""`）。
+2. 呼叫 `route()` 時，先套用 trusted proxies 和安全鏈。安全鏈回傳非 SKIP 就停在這裡。否則若快取開啟會查快取，再巡覽 hops 並呼叫 `handle()`（預設 `$relUrl` 為 `""`）。
 3. 第一個回傳成功陣列的 hop 獲勝。`route()` 回傳 `{controller（類別名稱）, action, routeInfo}` —— **不會**實例化 Controller。
 4. `MeowBase::webRun()` 執行 `new $class($meow, $routeInfo)` 與 `$controller->{$action}()`。
 5. 若發生例外或沒有 hop 配對，`RouteException::handle()` 提供後備配方（`ExceptionController` + `notFound`／`error` 等）。
@@ -27,6 +27,8 @@ MeowBase::webRun() / 應用進入點
 ───────────────────────────
 1. route()
    → 準備 RouteException（onRouteExceptionReady）
+   → applyTrustedProxies()，然後安全鏈
+     · 非 SKIP？停止；handle(code)；不讀快取
    → 若 cacheEnable：loadControllerFromCache()
      · hit？  onRouteCacheHit；跳過 hops
      · miss？ foreach 已註冊 hop：
@@ -303,29 +305,25 @@ $router->register(new ExactRouteHandler($meow, '/', $leaf));
 
 ### 3. 啟用快取並展示 cache hit 路徑
 
-`MeowBase::webRun()` 會在巡覽 hops 前先查快取。`cacheEnable` 開啟且命中時，會跳過 `route()`。
+快取查詢在 `Router::route()` 裡面，而且在安全鏈之後。`cacheEnable` 為 false，或安全鏈回傳非 SKIP 時，不會讀快取。命中時跳過 hops，不會跳過 `route()`。註冊的路由改過之後，呼叫 `$meow->router->clearCache()`，避免沿用舊配方。
 
 ```php
 use Paheon\MeowBase2\Router\Router;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 
-// 設定：meow-data/config/Router/000-Router.php
-// 'cacheEnable' => true, 'cacheExpire' => 604800
-
+// 000-Router.php 把這兩個鍵放在內層 "Router" 下面。
+// 頂層沒有這兩個鍵時，Router::__construct 會讀內層。頂層鍵仍然優先。
 $router = new Router($meow, [
     'cacheEnable' => true,
     'cacheExpire' => 3600,
 ]);
 $router->register(new ExactRouteHandler($meow, '/', $leaf));
 
-// 第一次請求（與 MeowBase::run 相同模式）：
-$controller = $router->loadControllerFromCache(); // miss → null
-if ($controller === null) {
-    $controller = $router->route(); // 執行 hops；結束時 saveControllerToCache
-}
+// 第一次：route() 內部 cache miss，走 hops，再 saveControllerToCache
+$recipe = $router->route(); // {controller, action, routeInfo}
 
 // 之後相同方法與路徑（快取鍵值 = "POST /notes"）：
-$cached = $router->loadControllerFromCache(); // hit → Controller；跳過 hop 巡覽
+$cached = $router->loadControllerFromCache(); // hit → 同一種配方陣列，不是 Controller 物件
 ```
 
 除錯或易變路由可關閉快取：
@@ -337,22 +335,19 @@ $router = new Router($meow, ['cacheEnable' => false]);
 
 ### 4. 自訂 `RouteException`／備援行為
 
-`RouteException` 將代碼對應到方法名稱或 callable。預設回傳普通 `Controller`。可在建構子覆寫對應表，或在 `onRouteNotFound`／`onRouteException` 監聽器中先設定 `$meow->controller`。
+`RouteException` 把代碼對應到 `ExceptionController` 的方法名稱。第二個參數是 controller 類別名，第三個參數才是代碼到方法名稱的對照。`handle()` 回傳配方陣列，不建立 Controller。
 
 ```php
 use Paheon\MeowBase2\Router\RouteException;
 use Paheon\MeowBase2\Router\Handler\ExactRouteHandler;
 use Paheon\MeowBase2\Router\Middleware;
-use Paheon\MeowBase2\Controller\Controller;
+use Paheon\MeowBase2\Controller\ExceptionController;
 
-// A) 自訂對應表 — callable 會收到 RouteException 實例
-$ex = new RouteException($meow, [
-    RouteException::ROUTE_EXP_NOT_FOUND => static function (RouteException $e): Controller {
-        return new Controller($e->meow); // 你的 404 Controller 子類別
-    },
-    RouteException::ROUTE_EXP_ERROR => 'error', // 保留內建方法名稱
+$ex = new RouteException($meow, ExceptionController::class, [
+    RouteException::ROUTE_EXP_ERROR => 'error',
 ]);
 $notFound = $ex->handle(RouteException::ROUTE_EXP_NOT_FOUND);
+// ['controller' => ExceptionController::class, 'method' => 'notFound', 'routeInfo' => []]
 
 // B) 葉節點 Middleware 回傳終端特殊整數 → RouteException::handle
 $deny = new class($meow) extends Middleware {
@@ -364,19 +359,13 @@ $router->register(
     new ExactRouteHandler($meow, '/api/secure', $deny, 'GET')
 );
 
-// C) 以事件覆寫（MeowBase EventList）
-$meow->registerEvent('onRouteNotFound', static function (array $args): void {
-    /** @var MeowBase $m */
-    $m = $args['caller'];
-    $m->controller = new Controller($m); // 已設定時會跳過預設 notFound()
-});
 ```
 
-預設代碼：`ROUTE_EXP_SKIP` 0、`ROUTE_EXP_UNKNOWN` 1、`ROUTE_EXP_NOT_FOUND` 2、`ROUTE_EXP_REDIRECT` 3、`ROUTE_EXP_PROHITBITED` 4、`ROUTE_EXP_RATE_LIMIT` 5、`ROUTE_EXP_ERROR` 6、`ROUTE_EXP_UNAUTHORIZED` 7、`ROUTE_EXP_METHOD_NOT_ALLOWED` 8、`ROUTE_EXP_PAYLOAD_TOO_LARGE` 9、`ROUTE_EXP_UNSUPPORTED_MEDIA` 10、`ROUTE_EXP_PREFLIGHT` 11。`ExceptionController` 的 action 只準備回應，不呼叫 `send()`。`webRun()` 送出一次，然後 `SecurityHeaders::apply()`。
+預設代碼：`ROUTE_EXP_SKIP` 0、`ROUTE_EXP_UNKNOWN` 1、`ROUTE_EXP_NOT_FOUND` 2、`ROUTE_EXP_REDIRECT` 3、`ROUTE_EXP_PROHITBITED` 4、`ROUTE_EXP_RATE_LIMIT` 5、`ROUTE_EXP_ERROR` 6、`ROUTE_EXP_UNAUTHORIZED` 7、`ROUTE_EXP_METHOD_NOT_ALLOWED` 8、`ROUTE_EXP_PAYLOAD_TOO_LARGE` 9、`ROUTE_EXP_UNSUPPORTED_MEDIA` 10、`ROUTE_EXP_PREFLIGHT` 11。`ExceptionController` 的 action 只準備回應，不呼叫 `send()`。`webRun()` 先套用 `SecurityHeaders`，再送出一次。
 
 ## 常用 members（精簡）
 
-- `route()`: 巡覽 hops；成功陣列時實例化 Controller 並設定 `action`。
+- `route()`: 先走安全鏈與快取，再巡覽 hops。回傳 `{controller, action, routeInfo}`，不建立 Controller。
 - `register()`: 將 RouteHandler 或 Middleware 加入清單中。
 - `handle()`: 在 hop 上 — 配對／過濾並回傳 `ROUTE_EXP_*` 或成功陣列（`controller`、`method`、`routeInfo`）。永不回傳 `Controller` 實例。
 - `match()`: `RouteHandler` 上的抽象方法；`null` = 未命中，`array` = 路徑參數。Prefix 使用保留鍵 `rest`。
@@ -395,13 +384,14 @@ $meow->registerEvent('onRouteNotFound', static function (array $args): void {
 |---|---|---|
 | `__construct` | `__construct(MeowBase $meow, array $config = [])` | 初始化路由並設定快取選項。 |
 | `register`| `register(RouteHandlerInterface\|MiddlewareInterface $handler): int` | 註冊 hop 並回傳其序號。 |
-| `setRouteInfo` | `setRouteInfo(array $info): void` | 寫入 `routeInfo`（成功時為累積的 hop 清單）。 |
-| `clearCache` | `clearCache(): ?bool` | 清除路由快取。**原始碼警告：** 此方法在原始碼中可能存在錯誤，因為它呼叫了 `$this->cache` 而非 `$this->meow->cache`。 |
-| `loadControllerFromCache` | `loadControllerFromCache(): ?Controller` | 如果快取存在，取得當前請求所對應的 Controller。快取鍵值是透過 `$this->meow->request->getURL()` 產生的。 |
-| `saveControllerToCache` | `saveControllerToCache(Controller\|String $controller): ?bool` | 將解析出來的 Controller 儲存到快取中。此方法會在 `route()` 結束時自動被呼叫。 |
-| `route` | `route(): ?array` | `{controller, action, routeInfo}`。事件：`onRouteExceptionReady`, `onRouteCacheHit`, `onRouteComplete`, `onRouteResultReady`。 |
+| `clearCache` | `clearCache(): ?bool` | 依 tag 刪除路由快取，使用 `$this->meow->cache`。 |
+| `loadControllerFromCache` | `loadControllerFromCache(): ?array` | 命中時回傳 `{controller, method, routeInfo}`。鍵值是大寫方法、空白、規範化路徑，例如 `POST /notes`。沒有 query 與 host。 |
+| `saveControllerToCache` | `saveControllerToCache(array $result): ?bool` | 把成功配方寫入快取。`route()` 在 hop 回傳成功陣列時呼叫。 |
+| `cacheKey` | `cacheKey(): string` | `METHOD` 加規範化路徑。 |
+| `buildSecurityChain` | `buildSecurityChain(?UserManager $users = null): void` | 換掉安全鏈：CORS、速率限制、正文。有傳 `$users` 才加認證。 |
+| `route` | `route(): ?array` | `{controller, action, routeInfo}`。不建立 Controller。事件：`onRouteExceptionReady`, `onRouteCacheHit`, `onRouteComplete`, `onRouteResultReady`。 |
 
-*(透過 `PropertyCtrl` 提供唯讀屬性: `$meow`, `$routeHandlerSerial`, `$routeHandlerList`, `$routeException`, `$routeInfo`, `$action`, `$expCode`, `$cacheEnable`, `$cacheExpire`)*
+*(透過 `PropertyCtrl` 提供唯讀屬性: `$meow`, `$routeHandlerSerial`, `$routeHandlerList`, `$routeException`, `$routeInfo`, `$controller`, `$action`, `$expCode`。`$cacheEnable` 與 `$cacheExpire` 可寫。)*
 
 ### `Paheon\MeowBase2\Router\RouteHandler` (Abstract)
 
@@ -412,7 +402,7 @@ $meow->registerEvent('onRouteNotFound', static function (array $args): void {
 | Method / Property | Signature | Description |
 |---|---|---|
 | `__construct` | `__construct(MeowBase $meow, string $hookPath, RouteHandlerInterface\|MiddlewareInterface\|array\|null $link = null, string\|array $methods = '*')` | 綁定路由：路徑、下一個 hop、允許的 methods。`$methods` 在最後。 |
-| `__tostring` | `__tostring(): string` | 回傳 `$hookPath`。 |
+| `__tostring` | `__tostring(): string` | 回傳 `[methods]:hookPath`。 |
 | `match` | `abstract match(string $path): ?array` | 只配對路徑。`null` = 未命中；`array` = 路徑參數（`string => string`）。Exact `[]`；Prefix `['rest' => …]`（無開頭 `/`）；Pattern 具名捕捉。保留鍵 `rest` 用來算餘徑。 |
 | `handle` | `handle(string $relUrl = ''): int\|array` | 正規化路徑（`""` = 請求 `getPath()`）、`match()`、檢查 method、寫入 `$this->routeInfo`、以餘徑走訪 `$link`。回傳 `ROUTE_EXP_*` 或 `{controller, method, routeInfo}`。路徑／方法未命中或命中但沒有下一個 hop → `ROUTE_EXP_SKIP`。永不回傳 `Controller` 實例。 |
 
@@ -422,9 +412,9 @@ $meow->registerEvent('onRouteNotFound', static function (array $args): void {
 
 *使用 [PropertyCtrl](Trait.md) 與 [ErrorCtrl](Trait.md)。* 沒有 HTTP `$methods`。建構子：`__construct(MeowBase $meow, RouteHandlerInterface|MiddlewareInterface|array|null $link = null)`。
 
-預設 `handle()` 以同一個 `$relUrl` 走訪 `$link`（第一個非 SKIP）。葉節點子類別回傳成功陣列（寫入 `$this->routeInfo` 後 `'routeInfo' => [$this->routeInfo]`）或終端整數。沒有下一個 hop 時預設 → `ROUTE_EXP_SKIP`（此 hop 不會加入回傳清單）。
+`handle()` 是抽象方法。葉節點子類別回傳成功陣列（寫入 `$this->routeInfo` 後 `'routeInfo' => [$this->routeInfo]`）或終端整數。`walkLink()` 走訪 `$link`：SKIP 繼續，其他整數停止，成功陣列會在前面加上這個 hop 的 `routeInfo`。沒有下一個 hop 時回傳 `ROUTE_EXP_SKIP`。
 
-*(透過 `PropertyCtrl` 提供唯讀屬性: `$meow`, `$link`, `$routeInfo`)*
+*(透過 `PropertyCtrl` 提供唯讀屬性: `$meow`, `$routeInfo`。`$link` 可寫。)*
 
 ### 內建：`Paheon\MeowBase2\Router\Handler\*`
 
@@ -440,15 +430,10 @@ $meow->registerEvent('onRouteNotFound', static function (array $args): void {
 
 | Method / Property | Signature | Description |
 |---|---|---|
-| `__construct` | `__construct(MeowBase $meow, array $exceptionList = [])` | 為異常代碼初始化自訂備用處理器。 |
-| `handle` | `handle(int $exception, array $routeInfo = []): ?array` | 依代碼回傳 `{controller, method, routeInfo}`。 |
-| `notFound` | `notFound(): ?Controller` | 處理 `ROUTE_EXP_NOT_FOUND` 的方法。 |
-| `redirect` | `redirect(): ?Controller` | 處理 `ROUTE_EXP_REDIRECT` 的方法。 |
-| `prohibited` | `prohibited(): ?Controller` | 處理 `ROUTE_EXP_PROHITBITED` 的方法。 |
-| `error` | `error(): ?Controller` | 處理 `ROUTE_EXP_ERROR` 的方法。 |
-| `unknown` | `unknown(): ?Controller` | 處理 `ROUTE_EXP_UNKNOWN` 的方法。 |
+| `__construct` | `__construct(MeowBase $meow, string $controllerClass = ExceptionController::class, array $exceptionList = [])` | 後備 controller 類別，以及代碼到方法名稱的對照。 |
+| `handle` | `handle(int $exception, array $routeInfo = []): ?array` | 依代碼回傳 `{controller, method, routeInfo}`。方法在 `ExceptionController`，不在這個類別。 |
 
-*(透過 `PropertyCtrl` 提供唯讀屬性: `$meow`, `$exceptionList`, `$currentExceptionCode`)*
+*(透過 `PropertyCtrl` 提供唯讀屬性: `$meow`, `$exceptionList`。`$currentExceptionCode` 可寫。)*
 
 *(可用常數：`ROUTE_EXP_SKIP` 到 `ROUTE_EXP_PREFLIGHT`，代碼 0–11。`ROUTE_EXP_RATE_LIMIT` 維持 5。`ROUTE_EXP_ERROR` 維持 6。)*
 
@@ -456,12 +441,12 @@ $meow->registerEvent('onRouteNotFound', static function (array $args): void {
 
 **檔案：** `config/Router/000-Router.php`
 
-**WARNING（警告）：** 設定檔頂部的註解提到了 `enable` 與 `routes`，但實際的設定陣列與 `Router` 建構子都是預期接收 `cacheEnable` 及 `cacheExpire`。以下列出的是實際生效的設定鍵值。
+這個檔案把 `cacheEnable` 和 `cacheExpire` 放在內層 `Router` 鍵。頂層沒有這兩個鍵時，`Router::__construct` 會讀內層。檔案裡的 `cacheExpire` 是 3600。傳給 `new Router()` 的頂層鍵仍然優先。下面其他鍵和 `ratelimit` 同層，讀法是 `data['Router'][...]`。
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `Router.cacheEnable` | `bool` | 建構子預設 `true` | 寫在這個檔案的內層 `Router` 鍵，`Router::__construct` 讀不到。請在建構子陣列傳入 `cacheEnable`，或設定 `data['Router']['cacheEnable']`。 |
-| `Router.cacheExpire` | `int` | 建構子預設 `604800` | 與 `cacheEnable` 同一層。單位為秒。 |
+| `Router.cacheEnable` | `bool` | 建構子預設 `true` | 寫在內層 `Router` 鍵。頂層沒有 `cacheEnable` 時，建構子會讀它。 |
+| `Router.cacheExpire` | `int` | 建構子預設 `604800`；這個檔案用 `3600` | 與 `cacheEnable` 同一層。單位為秒。 |
 | `trustedProxies` | `list<string>` | `[]` | 允許提供轉發客戶端位址的對端 IP，必須完全相符。空陣列維持 `REMOTE_ADDR`。 |
 | `ratelimit` | `array` | 檔案儲存、上限 60、窗口 3 秒 | 未傳入上限、窗口或儲存時，`RateLimitMiddleware` 用這些預設值。 |
 | `apiPrefix` | `string` | `/api` | 這個前綴下的路徑使用 JSON 錯誤正文。`/apiv2` 不算。 |

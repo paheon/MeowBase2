@@ -48,7 +48,7 @@ MeowBase::webRun()
 
 **Bootstrap (constructor)** happens before `webRun()`: `Config::initialize()` + `loadConfig()`, `Container::invalidateServiceEntries()`, resolve `SysLog` and `Profiler`. If `webAccess` is true (default when not CLI), also create `Request`, `Router`, and `Response`. With `webAccess = false` (typical CLI), those HTTP objects stay `null` and you usually do **not** call `webRun()`.
 
-**Before the constructor** the process loads Composer and builds `Container`. Construction registers Config, MeowBase, Profiler, and SysLog. Cache, CachedDB, Mail, and Queue factories stay unloaded until the first `get()` or `make()` of that service. `has()` still reports those services as present. A definition passed to `new Container([...])` is kept and the matching factory file is not loaded for that id. On this XAMPP PHP, OPcache is commented out (`zend_extension=opcache` in `php.ini`), so files that do load are parsed on every request. A cold CLI run, measured before this deferral, spent about 136 ms in `vendor/autoload.php` and another 144 ms in `new Container()` before `MeowBase::__construct` ran. Enabling OPcache for Apache (`zend_extension=opcache` and `opcache.enable=1`) keeps the compiled files in the server process. `opcache.enable_cli=1` does not speed the next `php.exe` by itself, because that cache dies with the process. Config loading is not the slow part: with `checkUpdate` false, `loadConfig()` reads the serialized `MeowBase.conf`.
+**Before the constructor** the process loads Composer and builds `Container`. Construction registers Config, MeowBase, Profiler, and SysLog. Cache, CachedDB, Mail, and Queue factories stay unloaded until the first `get()` or `make()` of that service. `has()` still reports those services as present. A definition passed to `new Container([...])` is kept and the matching factory file is not loaded for that id. On this XAMPP PHP, OPcache is commented out (`zend_extension=opcache` in `php.ini`), so files that do load are parsed on every request. A cold CLI run, measured before this deferral, spent about 136 ms in `vendor/autoload.php` and another 144 ms in `new Container()` before `MeowBase::__construct` ran. Enabling OPcache for Apache (`zend_extension=opcache` and `opcache.enable=1`) keeps the compiled files in the server process. `opcache.enable_cli=1` does not speed the next `php.exe` by itself, because that cache dies with the process. Config loading is not the slow part: `MeowBase` calls `loadConfig(true)` unless `localConfig['checkUpdate']` is set, so a newer PHP config file rebuilds `MeowBase.conf`. Pass `checkUpdate` false to keep the serialized cache even when a PHP file is newer.
 
 The security chain is not part of construction. Call `$meow->router->buildSecurityChain($users)` after bootstrap when the request should pass CORS, rate limit, body checks, and optional authentication. See [Router](Router.md).
 
@@ -212,7 +212,7 @@ if ($ok) {
 | :--- | :--- |
 | `PropertyCtrl` | `__get(string $prop): mixed`<br>`__set(string $prop, mixed $value): void`<br>`massGetter(array $propList): mixed`<br>`massSetter(array $propList): array`<br>`getElemByPath(string $prop, string $path = ""): mixed`<br>`setElemByPath(string $prop, string $path, mixed $value): bool`<br>`isTrue(mixed $value, mixed $matchValue = null): bool` |
 | `ErrorCtrl` | `throwException(string $message = "", int $code = 0, ?\Throwable $previous = null): void`<br>`$exceptionClass` (string) |
-| `EventList` | `registerEvent(string $event, callable $callback): int`<br>`triggerEvent(string $event, mixed $caller = null, array $args = []): array`<br>`unregisterEvent(string $event, int $handlerID = 0): bool` |
+| `EventList` | `registerEvent(string $event, callable $callback): int`<br>`triggerEvent(string $event, mixed $caller = null, array $args = []): ?array`<br>`unregisterEvent(string $event, int $handlerID = 0): bool` |
 
 
 ### `Container`
@@ -235,7 +235,7 @@ if ($ok) {
 | :--- | :--- |
 | `__construct()` | Initializes the config object and sets write protections. |
 | `initialize(?string $configName = null, ?string $meowDocRoot = null, ?string $meowDataPath = null, ?string $meowAppPath = null): void` | Sets up paths and constants for configuration loading. |
-| `loadConfig(): array|null` | Loads and merges all configuration files, utilizing cache if available. |
+| `loadConfig(bool $checkUpdate = false): array|null` | Loads and merges configuration. `false` uses the cache even when the PHP files are newer. |
 | `getConfigByName(string $name): array` | Retrieves a top-level configuration array by its name. |
 | `getConfigByPath(string $path): mixed` | Retrieves a configuration value using a slash-separated path (e.g., `MeowBase/debug`). |
 | `setConfigByPath(string $path, mixed $value): bool` | Sets a configuration value using a slash-separated path. |

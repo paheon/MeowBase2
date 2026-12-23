@@ -43,6 +43,14 @@ class RouteException implements RouteExceptionInterface {
         self::ROUTE_EXP_PREFLIGHT => "preflight",
     ];
 
+    /**
+     * Stores MeowBase, the fallback controller class, and a merged exception-code-to-action map.
+     * Caller-supplied $exceptionList entries override the defaults. exceptionList is write-protected.
+     *
+     * @param MeowBase $meow Framework hub used for logging.
+     * @param string $controllerClass Controller instantiated for routing failures.
+     * @param array<int, string> $exceptionList Extra or overriding code-to-action names.
+     */
     public function __construct(MeowBase $meow, string $controllerClass = ExceptionController::class, array $exceptionList = []) {
         $this->denyWrite = array_merge($this->denyWrite, [ 'meow', 'exceptionList' ]);
         $this->meow = $meow;
@@ -50,6 +58,14 @@ class RouteException implements RouteExceptionInterface {
         $this->controllerClass = $controllerClass;
     }
 
+    /**
+     * Maps a ROUTE_EXP_* code to a success-shaped recipe for the exception controller and the matching action name.
+     * Unknown or empty action names fall back to unknown. Logs the recipe at debug level. Always returns an array.
+     *
+     * @param int $exception ROUTE_EXP_* code.
+     * @param array $routeInfo Hop list copied into the recipe.
+     * @return array{controller: class-string, method: string, routeInfo: array}|null Recipe for MeowBase::webRun().
+     */
     public function handle(int $exception, array $routeInfo = []): ?array {
         $this->lastError = "";
         $this->currentExceptionCode = $exception;

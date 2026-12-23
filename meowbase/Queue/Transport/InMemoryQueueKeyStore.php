@@ -29,23 +29,38 @@ class InMemoryQueueKeyStore implements QueueKeyStoreInterface {
     /** @var array<string, true> */
     private array $locks = [];
 
+    /**
+     * Enable exceptions for lock conflicts.
+     */
     public function __construct() {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
     }
 
+    /**
+     * Return the stored value for a key, or null when missing.
+     */
     public function get(string $key): mixed {
         return $this->data[$key] ?? null;
     }
 
+    /**
+     * Store a value in the in-process array under the given key.
+     */
     public function set(string $key, mixed $value): void {
         $this->data[$key] = $value;
     }
 
+    /**
+     * Remove a key from the in-process store.
+     */
     public function delete(string $key): void {
         unset($this->data[$key]);
     }
 
+    /**
+     * Append a string to the tail of an in-memory list key.
+     */
     public function listPush(string $key, string $value): void {
         $list = $this->data[$key] ?? [];
         if (!is_array($list)) {
@@ -55,6 +70,9 @@ class InMemoryQueueKeyStore implements QueueKeyStoreInterface {
         $this->data[$key] = $list;
     }
 
+    /**
+     * Remove and return the head of an in-memory list. Returns null when empty.
+     */
     public function listShift(string $key): ?string {
         $list = $this->data[$key] ?? [];
         if (!is_array($list) || $list === []) {
@@ -70,6 +88,10 @@ class InMemoryQueueKeyStore implements QueueKeyStoreInterface {
         return is_string($value) ? $value : null;
     }
 
+    /**
+     * Remove the first occurrence of a value from an in-memory list.
+     * Returns true when the value was present.
+     */
     public function listRemove(string $key, string $value): bool {
         $list = $this->data[$key] ?? [];
         if (!is_array($list)) {
@@ -90,6 +112,9 @@ class InMemoryQueueKeyStore implements QueueKeyStoreInterface {
         return true;
     }
 
+    /**
+     * Return all string members of an in-memory list, or an empty list when missing.
+     */
     public function listGetAll(string $key): array {
         $list = $this->data[$key] ?? [];
         if (!is_array($list)) {
@@ -99,6 +124,10 @@ class InMemoryQueueKeyStore implements QueueKeyStoreInterface {
         return array_values(array_filter($list, static fn (mixed $v): bool => is_string($v)));
     }
 
+    /**
+     * Run the callback while holding an in-process lock. Throws immediately if
+     * the lock is already held. TTL is unused in this single-process store.
+     */
     public function withLock(string $lockKey, callable $callback, int $ttlSec = 3): mixed {
         if (isset($this->locks[$lockKey])) {
             $this->lastError = 'Lock already held: ' . $lockKey;

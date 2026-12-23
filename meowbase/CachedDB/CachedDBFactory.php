@@ -29,11 +29,17 @@ class CachedDBFactory {
 
     private const DEFAULT_DATA_PATH = './meow-data';
 
+    /**
+     * Reads CachedDB (or legacy db) settings from Config and builds the engine via create().
+     */
     public static function createFromConfig(Config $config, Cache $cache, SysLog $log): CachedDBInterface {
         return self::create(self::getSettings($config), $cache, $log);
     }
 
     /**
+     * Builds CachedDBCSV or CachedDBSQL from $settings['engine'] (default sql),
+     * then applies enableCache/enableLog/enableTrace flags. Unknown engines throw.
+     *
      * @param array<string, mixed> $settings
      */
     public static function create(array $settings, Cache $cache, SysLog $log): CachedDBInterface {
@@ -50,6 +56,9 @@ class CachedDBFactory {
         return $db;
     }
 
+    /**
+     * Registers CachedDBInterface as a container singleton that calls createFromConfig().
+     */
     public static function registerContainerBindings(Container $container): void {
         $container->singleton(
             CachedDBInterface::class,
@@ -62,6 +71,8 @@ class CachedDBFactory {
     }
 
     /**
+     * Returns PHP-DI definitions that resolve CachedDBInterface from Config, Cache, and SysLog.
+     *
      * @return array<string, mixed>
      */
     public static function getDefinitionsFromContainer(): array {
@@ -77,6 +88,8 @@ class CachedDBFactory {
     }
 
     /**
+     * Returns the CachedDB config section, or the legacy "db" section when CachedDB is empty.
+     *
      * @return array<string, mixed>
      */
     private static function getSettings(Config $config): array {
@@ -89,6 +102,9 @@ class CachedDBFactory {
     }
 
     /**
+     * Builds CachedDBCSV from csv.path/file (or a default under MEOWBASE_DATA_PATH)
+     * and an optional header list.
+     *
      * @param array<string, mixed> $settings
      */
     private static function createCsv(array $settings, Cache $cache, SysLog $log): CachedDBCSV {
@@ -101,6 +117,9 @@ class CachedDBFactory {
     }
 
     /**
+     * Builds CachedDBSQL from settings['sql'] or settings['medoo'] passed to Medoo.
+     * Throws InvalidArgumentException when that config array is missing or empty.
+     *
      * @param array<string, mixed> $settings
      */
     private static function createSql(array $settings, Cache $cache, SysLog $log): CachedDBSQL {
@@ -113,6 +132,9 @@ class CachedDBFactory {
     }
 
     /**
+     * Copies enableCache, enableLog, and enableTrace from $settings onto CSV or SQL engines.
+     * Other implementations are left unchanged.
+     *
      * @param array<string, mixed> $settings
      */
     private static function applyFlags(CachedDBInterface $db, array $settings): void {

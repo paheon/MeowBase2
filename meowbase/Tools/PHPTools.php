@@ -6,7 +6,7 @@
  * helpers. Used by bootstrap and diagnostics instead of ad-hoc sapi checks.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 1.3.3
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\Tools
  */
@@ -17,6 +17,10 @@ class PHPTools {
 
     // Check if a function is disabled //
     // Return 0 if function is exists, 1 if function not exists, 2 if function exists but disabled //
+    /**
+     * Returns 0 when $funcName exists, otherwise 1.
+     * When the function is missing, also inspects disable_functions; a listed name still returns 1. This method never returns 2.
+     */
     public static function chkDisabledFunction(string $funcName):int {
         $allowExec = function_exists($funcName) ? 0 : 1;
         if ($allowExec && function_exists('ini_get')) {
@@ -28,6 +32,10 @@ class PHPTools {
     }
 
     // The code below aims for ≤ 350 milliseconds stretching time, which is an appropriate delay for systems handling interactive logins.
+    /**
+     * Finds a bcrypt cost whose password_hash time first meets or exceeds $timeTarget seconds.
+     * Returns that cost minus one as a string, so the chosen hash stays at or under the target on this machine.
+     */
     public static function checkPwdHashCost(float $timeTarget = 0.350):string {
         $cost = 11;
         do {
@@ -40,6 +48,9 @@ class PHPTools {
     }
 
 	// Set display PHP Error Message //
+	/**
+	 * Turns PHP error display on (E_ALL) or off via display_errors, display_startup_errors, and error_reporting.
+	 */
 	public static function showPHPError(bool $show = false):void {
 	    $report = ($show) ? E_ALL : 0;
 	    $flag = ($show) ? 1: 0;
@@ -48,6 +59,10 @@ class PHPTools {
         error_reporting($report);
 	}
 
+    /**
+     * Returns a debug string describing $value's type and a printable representation.
+     * Objects are labeled callable, iterable, countable, or object plus class name. On exception, returns an error message.
+     */
     public static function valueType(mixed $value):string {        
         $out = "[unknown]";
         $type = gettype($value);
@@ -92,6 +107,10 @@ class PHPTools {
 
 
     // Dump class / object information //
+    /**
+     * Reflects $class (name or instance) and returns a text or HTML dump of attributes, methods, constants, and properties.
+     * Instance property values are included when readable. On exception, returns an error message.
+     */
     public static function classDump(object|string $class, bool $html = false):string {
         $errMsg = "";
         // HTML format //
@@ -245,6 +264,10 @@ class PHPTools {
     }
 
     // CLI Session Support //
+    /**
+     * Starts a file-backed session in CLI, optionally creating $savePath and using $sessionID.
+     * Returns the session id, or false when not running in CLI or on exception.
+     */
     public static function startCLISession(?string $sessionID = null, ?string $savePath = null):string|false {
         try {
             // Check if running in CLI environment
@@ -283,15 +306,24 @@ class PHPTools {
     }
     
     // Check if running in CLI //
+    /**
+     * Returns true when the current SAPI is cli.
+     */
     public static function isCLI():bool {
         return php_sapi_name() === 'cli';
     }
 
+    /**
+     * Returns true when the current SAPI is not cli.
+     */
     public static function isWeb():bool {
         return php_sapi_name() !== 'cli';
     }
 
     // Get CLI Session info //
+    /**
+     * Returns CLI/SAPI, process id, and session settings. Includes $_SESSION when a session is active.
+     */
     public static function getSessionInfo():array {
         $info = [
             'cli' => self::isCLI(),

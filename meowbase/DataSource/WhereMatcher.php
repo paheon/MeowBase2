@@ -2,6 +2,10 @@
 /**
  * WhereMatcher.php - In-memory Medoo-subset where filter
  *
+ * filter() keeps rows that match $where, then applies ORDER and LIMIT when
+ * those keys are present. AND is the default. OR and comparison operators are
+ * nested arrays. Used by adapters that cannot push the filter into SQL.
+ *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
  * @license MIT
@@ -14,6 +18,9 @@ class WhereMatcher {
     private const RESERVED = ['AND', 'OR', 'ORDER', 'LIMIT', 'GROUP', 'HAVING', 'MATCH'];
 
     /**
+     * Keeps rows that match $where, then applies ORDER and LIMIT when present.
+     * GROUP, HAVING, and MATCH keys are stripped and ignored. A null $where matches every row.
+     *
      * @param list<array<string, mixed>> $rows
      * @param array<string, mixed>|null $where
      * @return list<array<string, mixed>>
@@ -40,6 +47,10 @@ class WhereMatcher {
     }
 
     /**
+     * Returns true when $row satisfies every clause in $where. Nested AND/OR
+     * arrays and integer-keyed sub-arrays are evaluated recursively. An empty
+     * $where matches every row.
+     *
      * @param array<string, mixed> $row
      * @param array<string, mixed> $where
      */
@@ -77,6 +88,9 @@ class WhereMatcher {
     }
 
     /**
+     * Returns true when $row matches at least one clause in an OR group.
+     * Integer-keyed values are treated as nested where arrays.
+     *
      * @param array<string, mixed> $row
      * @param array<string, mixed> $or
      */
@@ -96,6 +110,9 @@ class WhereMatcher {
     }
 
     /**
+     * Compares one field using Medoo-style operators: =, >, <, >=, <=, !, ~, IN.
+     * An unknown operator in brackets fails the clause. Missing fields compare as null.
+     *
      * @param array<string, mixed> $row
      */
     private function matchClause(array $row, string $key, mixed $value): bool {
@@ -122,12 +139,19 @@ class WhereMatcher {
         };
     }
 
+    /**
+     * SQL-like match: % becomes .* and _ becomes a single character, then the
+     * whole string must match. Other regex characters in $pattern are escaped.
+     */
     private function like(string $actual, string $pattern): bool {
         $regex = '/^' . str_replace(['%', '_'], ['.*', '.'], preg_quote($pattern, '/')) . '$/u';
         return preg_match($regex, $actual) === 1;
     }
 
     /**
+     * Sorts $rows by ORDER. A string is one ascending field; an array may map
+     * field => ASC|DESC. Missing values sort as null. Non-string, non-array ORDER is ignored.
+     *
      * @param list<array<string, mixed>> $rows
      */
     private function applyOrder(array $rows, mixed $order): array {
@@ -145,6 +169,9 @@ class WhereMatcher {
     }
 
     /**
+     * Slices $rows by LIMIT. A two-element array is [offset, count]; otherwise
+     * $limit is a maximum row count from the start.
+     *
      * @param list<array<string, mixed>> $rows
      */
     private function applyLimit(array $rows, mixed $limit): array {

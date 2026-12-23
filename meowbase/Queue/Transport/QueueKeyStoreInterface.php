@@ -17,10 +17,19 @@ namespace Paheon\MeowBase2\Queue\Transport;
 
 interface QueueKeyStoreInterface {
 
+    /**
+     * Fetch a stored value by key. Returns null when the key is missing.
+     */
     public function get(string $key): mixed;
 
+    /**
+     * Store a value under the given key, replacing any previous value.
+     */
     public function set(string $key, mixed $value): void;
 
+    /**
+     * Remove a key from the store.
+     */
     public function delete(string $key): void;
 
     /** Append value to tail of list key (FIFO with listShift). */
@@ -32,7 +41,11 @@ interface QueueKeyStoreInterface {
     /** Remove first occurrence of value from list key. Returns true if removed. */
     public function listRemove(string $key, string $value): bool;
 
-    /** @return list<string> */
+    /**
+     * Return every string member of a list key, in stored order.
+     *
+     * @return list<string>
+     */
     public function listGetAll(string $key): array;
 
     /**

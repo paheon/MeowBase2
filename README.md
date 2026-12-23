@@ -63,7 +63,7 @@ Composer maps `Paheon\MeowBase2\` to `meowbase/` and `Paheon\MeowBase2\App\` to 
 │   ├── spool/             Spools
 │   └── tmp/               Temp. folder
 ├── docs/user-guide/       User guides (English and 正體中文)
-├── example/               Sample programs (`demo.php`, `sendmail.php`)
+├── example/               Sample programs (`web-page.php`, `web-app.php`, `api.php`, `cli-app.php`, `demo.php`)
 └── tests/                 PHPUnit tests and fixtures
 ```
 

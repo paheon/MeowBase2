@@ -26,6 +26,9 @@ class QueueReceiver {
 
     protected QueueWorker $worker;
 
+    /**
+     * Bind the transport and worker. Both properties are write-denied after construction.
+     */
     public function __construct(QueueTransportInterface $transport, QueueWorker $worker) {
         $this->denyWrite = array_merge($this->denyWrite, ['transport', 'worker']);
         $this->transport = $transport;
@@ -33,6 +36,8 @@ class QueueReceiver {
     }
 
     /**
+     * Forward handler registration to the bound QueueWorker.
+     *
      * @param QueueEnvelopeHandlerInterface|callable(QueueEnvelope):(?array) $handler
      */
     public function registerHandler(string $type, QueueEnvelopeHandlerInterface|callable $handler): void {
@@ -72,6 +77,10 @@ class QueueReceiver {
         return $processed;
     }
 
+    /**
+     * Return true when the request should produce a response envelope.
+     * Missing expectResponse stamp defaults to true.
+     */
     protected function expectsResponse(QueueEnvelope $request): bool {
         if (!$request->hasStamp('expectResponse')) {
             return true;
@@ -80,6 +89,10 @@ class QueueReceiver {
     }
 
     /**
+     * Build a response envelope with replyTo set to the request id. When the
+     * request has a correlationId, the response gets a new UUID and copies that
+     * stamp; otherwise the response reuses the request id.
+     *
      * @param array<string, mixed> $payload
      */
     protected function buildResponse(QueueEnvelope $request, array $payload): QueueEnvelope {

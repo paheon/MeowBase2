@@ -28,6 +28,9 @@ class QueueStatusMonitor {
     public const DEFAULT_INTERVAL_SEC = 2.0;
 
     /**
+     * Collect a read-only status snapshot: config summary, queue.php processes,
+     * and per-driver reachability and depth. Does not claim or consume jobs.
+     *
      * @param array{type?: string, recentFailed?: int} $options
      * @return array{
      *   generatedAt: string,
@@ -78,6 +81,8 @@ class QueueStatusMonitor {
     }
 
     /**
+     * Render a collect() report as a human-readable multi-line status listing.
+     *
      * @param array<string, mixed> $report
      */
     public function formatText(array $report): string {
@@ -152,6 +157,8 @@ class QueueStatusMonitor {
     }
 
     /**
+     * Encode a collect() report as pretty-printed JSON.
+     *
      * @param array<string, mixed> $report
      */
     public function formatJson(array $report): string {
@@ -159,6 +166,9 @@ class QueueStatusMonitor {
     }
 
     /**
+     * Scan OS processes for php queue.php / smtpQueue.php workers, skipping
+     * queueStatus.php itself. Returns pid, guessed role, and command line.
+     *
      * @return list<array{pid: int, role: string, command: string}>
      */
     public function listQueueProcesses(): array {
@@ -191,6 +201,9 @@ class QueueStatusMonitor {
     }
 
     /**
+     * Probe one driver for reachability and queue depth. Memory is reported as
+     * N/A from another process. Exceptions become an error field on the result.
+     *
      * @param array<string, mixed> $driverConfig
      * @param array<string, mixed> $queueConfig
      * @return array<string, mixed>
@@ -234,6 +247,9 @@ class QueueStatusMonitor {
     }
 
     /**
+     * Open the file transport and return inspect() counts plus the spool root path.
+     * Does not claim jobs.
+     *
      * @param array<string, mixed> $driverConfig
      * @param array<string, mixed> $queueConfig
      * @return array<string, mixed>
@@ -261,6 +277,10 @@ class QueueStatusMonitor {
     }
 
     /**
+     * Ping the socket broker and, when a persist snapshot exists, load it into a
+     * memory transport to estimate depth. Snapshot counts may lag when persistMode
+     * is shutdown.
+     *
      * @param array<string, mixed> $driverConfig
      * @return array<string, mixed>
      */
@@ -318,6 +338,9 @@ class QueueStatusMonitor {
     }
 
     /**
+     * Create a keyed transport (shm/redis/memcached) and call inspect() when
+     * available. Falls back to detect() only when inspect is missing.
+     *
      * @param array<string, mixed> $driverConfig
      * @param array<string, mixed> $queueConfig
      * @return array<string, mixed>
@@ -344,6 +367,9 @@ class QueueStatusMonitor {
         return $info;
     }
 
+    /**
+     * Infer broker, supervisor, smtp-worker, or worker from a normalized command line.
+     */
     private function guessRole(string $cmdNorm): string {
         if (preg_match('/--broker\b/', $cmdNorm)) {
             return 'broker';
@@ -359,6 +385,8 @@ class QueueStatusMonitor {
     }
 
     /**
+     * List php.exe processes via PowerShell CIM. Returns empty on command failure.
+     *
      * @return list<array{pid: int, command: string}>
      */
     private function listProcessesWindows(): array {
@@ -393,6 +421,8 @@ class QueueStatusMonitor {
     }
 
     /**
+     * List processes via `ps -eo pid=,args=`. Returns empty on command failure.
+     *
      * @return list<array{pid: int, command: string}>
      */
     private function listProcessesUnix(): array {
@@ -417,6 +447,9 @@ class QueueStatusMonitor {
         return $rows;
     }
 
+    /**
+     * Format a depth count for text output, using `n/a` when the value is null.
+     */
     private function fmtCount(mixed $v): string {
         if ($v === null) {
             return 'n/a';

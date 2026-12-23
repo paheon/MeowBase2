@@ -41,6 +41,10 @@ class RateLimitMiddleware extends RouteMiddleware {
     protected mixed $keyResolver;
 
     /**
+     * Configures limit, window, store, optional key resolver, and limiter name.
+     * Null limit, window, or store are taken from Router.ratelimit (defaults 60 hits / 3 seconds / file store).
+     * Throws InvalidArgumentException when limit or window is below 1, or the store name/instance is invalid.
+     *
      * @param null|callable(MeowBase, string): string $key
      */
     public function __construct(
@@ -107,6 +111,13 @@ class RateLimitMiddleware extends RouteMiddleware {
     }
 
     // Handle the request //
+    /**
+     * Records one hit for the client key and either walks $link or returns ROUTE_EXP_RATE_LIMIT.
+     * Writes a hop record into $this->routeInfo. When over the limit, sets Retry-After on the Response header list.
+     *
+     * @param string $relUrl Remaining path passed to the key resolver and next hop.
+     * @return int|array ROUTE_EXP_RATE_LIMIT, or the next hop's result.
+     */
     public function handle(string $relUrl = ''): int|array {
         $count = $this->store->hit($this->clientKey($relUrl), $this->window);
         $this->routeInfo = $this->createRouteInfo('', $relUrl, $relUrl, []);
@@ -122,6 +133,13 @@ class RateLimitMiddleware extends RouteMiddleware {
         return $this->walkLink($relUrl);
     }
 
+    /**
+     * Builds the rate-limit bucket key from the optional resolver, or from the limiter name plus client IP.
+     * Missing IP becomes 0.0.0.0.
+     *
+     * @param string $relUrl Remaining path passed to a custom key resolver.
+     * @return string Store key for this client.
+     */
     private function clientKey(string $relUrl): string {
         if ($this->keyResolver !== null) {
             return (string) ($this->keyResolver)($this->meow, $relUrl);

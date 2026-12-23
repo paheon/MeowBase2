@@ -38,6 +38,10 @@ class Mime {
 
     private ?\finfo $finfo = null;
 
+    /**
+     * Stores optional Shared MIME-Info file paths, detecting Unix defaults when a path is omitted.
+     * Marks the loaded maps as write-denied.
+     */
     public function __construct(
         ?string $globs2File = null,
         ?string $aliasesFile = null,
@@ -49,6 +53,9 @@ class Mime {
         $this->genericIconsFile = $genericIconsFile ?? self::detectMimeInfoPath('generic-icons');
     }
 
+    /**
+     * Closes the cached finfo handle when one was opened.
+     */
     public function __destruct() {
         if ($this->finfo instanceof \finfo) {
             finfo_close($this->finfo);
@@ -70,6 +77,8 @@ class Mime {
     }
 
     /**
+     * Returns the built-in extension-to-MIME map from MimeData.
+     *
      * @return array<string, string>
      */
     private static function defaultExtensions(): array {
@@ -77,12 +86,18 @@ class Mime {
     }
 
     /**
+     * Returns the built-in MIME alias-to-canonical map from MimeData.
+     *
      * @return array<string, string>
      */
     private static function defaultAliases(): array {
         return MimeData::aliases();
     }
 
+    /**
+     * Looks up $extension in the built-in map after lowercasing and stripping a leading dot.
+     * Returns the MIME type, or null when the extension is empty or unknown.
+     */
     private static function defaultExtensionToMime(string $extension): ?string {
         $extension = strtolower(ltrim($extension, '.'));
         if ($extension === '') {
@@ -92,6 +107,10 @@ class Mime {
         return self::defaultExtensions()[$extension] ?? null;
     }
 
+    /**
+     * Resolves $alias against the built-in alias map. When $reverse is true, finds an alias for a canonical type.
+     * Returns null when no match exists.
+     */
     private static function defaultAliasToMime(string $alias, bool $reverse = false): ?string {
         $alias = strtolower(trim($alias));
         $map = self::defaultAliases();
@@ -104,6 +123,10 @@ class Mime {
         return $found !== false ? (string) $found : null;
     }
 
+    /**
+     * Returns a generic freedesktop-style icon name from the major type of $mime.
+     * Unknown majors fall back to text-x-generic.
+     */
     private static function defaultIconFromMime(string $mime): string {
         $mime = strtolower(trim($mime));
         $major = explode('/', $mime, 2)[0] ?? '';
@@ -158,6 +181,10 @@ class Mime {
         return $data !== [];
     }
 
+    /**
+     * Returns a cached FILEINFO_MIME_TYPE finfo handle, opening it on first use.
+     * Returns null when the fileinfo extension is missing or finfo_open fails.
+     */
     private function getFinfo(): ?\finfo {
         if ($this->finfo instanceof \finfo) {
             return $this->finfo;

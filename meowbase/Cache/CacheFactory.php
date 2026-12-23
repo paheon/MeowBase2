@@ -27,6 +27,8 @@ use function DI\factory;
 class CacheFactory {
 
     /**
+     * Builds a Cache from Config::$data['Cache'], or from defaults when that section is missing.
+     *
      * @param Config $config
      * @return Cache
      */
@@ -35,6 +37,9 @@ class CacheFactory {
     }
 
     /**
+     * Builds the inner Symfony adapter from $cacheConfig, wraps it in a TagAwareAdapter,
+     * and returns a Cache. Adapter defaults to files; enable defaults to true.
+     *
      * @param array<string, mixed> $cacheConfig
      * @return Cache
      */
@@ -56,6 +61,9 @@ class CacheFactory {
     }
 
     /**
+     * Builds a TagAwareAdapter for $adapter, falling back to config adapter or files.
+     * $lifeTime of -1 uses config lifeTime or the default. Returns null only if the inner adapter is not an object.
+     *
      * @param array<string, mixed> $cacheConfig
      */
     public static function createTagAwareAdapter(
@@ -77,6 +85,10 @@ class CacheFactory {
     }
 
     /**
+     * Creates the inner Symfony adapter for $adapter. Redis and Memcached fall
+     * back to the filesystem adapter when their DSN cannot be built. Unknown
+     * names also use the filesystem adapter.
+     *
      * @param array<string, mixed> $cacheConfig
      * @return array{adapter: string, inner: object}
      */
@@ -93,6 +105,9 @@ class CacheFactory {
     }
 
     /**
+     * Builds an in-memory ArrayAdapter from adapterList.array settings, using
+     * $lifeTime when defaultLifetime is omitted.
+     *
      * @param array<string, mixed> $cacheConfig
      * @return array{adapter: string, inner: ArrayAdapter}
      */
@@ -111,6 +126,9 @@ class CacheFactory {
     }
 
     /**
+     * Builds a RedisAdapter from adapterList.redis. When no DSN can be built,
+     * returns a filesystem adapter instead.
+     *
      * @param array<string, mixed> $cacheConfig
      * @return array{adapter: string, inner: object}|null
      */
@@ -142,6 +160,9 @@ class CacheFactory {
     }
 
     /**
+     * Builds a MemcachedAdapter from adapterList.memcached. When no DSN can be
+     * built, returns a filesystem adapter instead.
+     *
      * @param array<string, mixed> $cacheConfig
      * @return array{adapter: string, inner: object}|null
      */
@@ -172,6 +193,8 @@ class CacheFactory {
     }
 
     /**
+     * Builds a FilesystemAdapter from adapterList.files namespace, path, and $lifeTime.
+     *
      * @param array<string, mixed> $cacheConfig
      * @return array{adapter: string, inner: FilesystemAdapter}
      */
@@ -438,11 +461,16 @@ class CacheFactory {
         return 'memcached:?' . implode('&', $queryParts);
     }
 
+    /**
+     * Returns true when $host looks like a Unix socket path (starts with / or contains .sock).
+     */
     private static function isMemcachedSocketHost(string $host): bool {
         return str_starts_with($host, '/') || str_contains($host, '.sock');
     }
 
     /**
+     * Parses a query-string options value into key/value pairs. Empty input yields [].
+     *
      * @return array<string, scalar>
      */
     private static function parseOptionsQuery(string $options): array {
@@ -457,6 +485,8 @@ class CacheFactory {
     }
 
     /**
+     * Appends $query to $dsn with ? or &. An empty query leaves $dsn unchanged.
+     *
      * @param array<string, scalar> $query
      */
     private static function appendQueryString(string $dsn, array $query): string {
@@ -467,10 +497,17 @@ class CacheFactory {
         return $dsn . (str_contains($dsn, '?') ? '&' : '?') . http_build_query($query);
     }
 
+    /**
+     * Returns true when $host looks like a Unix socket path (starts with / or contains .sock).
+     */
     private static function isRedisSocketHost(string $host): bool {
         return str_starts_with($host, '/') || str_contains($host, '.sock');
     }
 
+    /**
+     * Builds the userinfo prefix of a DSN (user:pass@, :pass@, or user@).
+     * Empty user and password yield an empty string. Values are URL-encoded.
+     */
     private static function buildAuthSegment(string $user, string $password): string {
         if ($user !== '' && $password !== '') {
             return rawurlencode($user) . ':' . rawurlencode($password) . '@';
@@ -485,6 +522,9 @@ class CacheFactory {
         return '';
     }
 
+    /**
+     * Registers Cache as a container singleton that calls createFromConfig().
+     */
     public static function registerContainerBindings(Container $container): void {
         $container->singleton(
             Cache::class,

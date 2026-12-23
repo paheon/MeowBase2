@@ -27,6 +27,10 @@ interface RouteExceptionInterface {
     public      const   ROUTE_EXP_PREFLIGHT       = 11;
 
     /**
+     * Turns a routing exception code into a controller recipe that webRun() can instantiate.
+     *
+     * @param int $exception ROUTE_EXP_* code.
+     * @param array $routeInfo Hop list to include in the recipe.
      * @return array{controller: class-string, method: string, routeInfo: array}|null
      */
     public function handle(int $exception, array $routeInfo = []): ?array;

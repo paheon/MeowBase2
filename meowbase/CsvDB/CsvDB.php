@@ -68,6 +68,10 @@ class CsvDB implements \Iterator {
 							];
 
 	// Constructor //
+	/**
+	 * Sets the CSV path, header (plus system fields), and creates the file if missing.
+	 * Does not load existing rows; call load() to read them.
+	 */
 	public function __construct(string $csvFile, ?array $header = null) {
 		
 		$this->denyWrite = array_merge($this->denyWrite, [ 
@@ -82,6 +86,9 @@ class CsvDB implements \Iterator {
 	}
 	
     // Iterator functions //
+    /**
+     * Returns the row at the current iterator position, or false when the key is missing.
+     */
     public function current():mixed {
 		$ptr = current($this->keyList);
 		if (!is_null($ptr) && isset($this->data[$ptr])) {
@@ -89,33 +96,63 @@ class CsvDB implements \Iterator {
 		}
 		return false;
     }
+    /**
+     * Returns the current keyList index used by the iterator.
+     */
     public function key():mixed {
         return key($this->keyList);
     }
 
+    /**
+     * Advances the iterator to the next keyList entry.
+     */
     public function next():void {
 		next($this->keyList);
     }
 
+    /**
+     * Resets the iterator to the first keyList entry.
+     */
     public function rewind():void {
 		reset($this->keyList);		
     }
 
+    /**
+     * Returns true while the iterator still points at a keyList entry.
+     */
     public function valid():bool {
         return key($this->keyList) !== null;
     }
 	
 	// Getter //
+	/**
+	 * Returns the in-memory row stored under csvRowID $rowID, or false when missing.
+	 */
 	public function getRow(int $rowID = 0):array|false {
 		// Use keyList to find data key if it maps rowID to data key
 		return $this->data[$rowID] ?? false;
 	}
 	
 	// Setter //
+	/**
+	 * Sets the CSV field separator and rebuilds the split regex.
+	 */
 	public function setSeperator(string $seperator):void	{   $this->seperator  = $seperator;     $this->rebuildSplitRegex();		}
+	/**
+	 * Sets the CSV enclosure character and rebuilds the split regex.
+	 */
 	public function setEnclosure(string $enclosure):void	{	$this->enclosure = $enclosure;      $this->rebuildSplitRegex();		}
+	/**
+	 * Sets the CSV escape character and rebuilds the split regex.
+	 */
 	public function setEscape(string $escape):void			{	$this->escape = $escape;			$this->rebuildSplitRegex();     }
+	/**
+	 * Sets the CSV line terminator and rebuilds the split regex.
+	 */
 	public function setTerminator(string $terminator):void	{	$this->terminator = $terminator;	$this->rebuildSplitRegex();     }
+	/**
+	 * Sets the CSV file path, appending .csv when the name has no extension.
+	 */
 	public function setCsvFile(string $fileName):void {
 		$this->csvFile = $fileName;
 		// Add .csv extension if not exist
@@ -124,6 +161,10 @@ class CsvDB implements \Iterator {
 	}
 
 	// Set csv file header //
+	/**
+	 * Replaces the header with system fields plus $header labels. A null header
+	 * keeps only csvRowID, csvCreate, and csvUpdate.
+	 */
 	public function setHeader(?array $header = null):void { 
 		$newHeader = [];
 		if (!is_null($header)) {
@@ -135,6 +176,11 @@ class CsvDB implements \Iterator {
 	}	
 	
 	// Set data to a row //
+	/**
+	 * Inserts or replaces an in-memory row. A non-negative $rowID or csvRowID
+	 * replaces when that id exists; otherwise a new id is assigned and create/update
+	 * timestamps are filled. Returns the csvRowID used. Does not write the file.
+	 */
 	public function setRow(array $rowRec, ?int $rowID = null):int {
 		// Prepare data //
 		$newRec = $this->fillupByHeader($rowRec);
@@ -185,12 +231,20 @@ class CsvDB implements \Iterator {
 	}
 
 	// Rebuild split regular expression //
+	/**
+	 * Rebuilds the regex used to split a CSV line from the current separator,
+	 * enclosure, and terminator.
+	 */
 	protected function rebuildSplitRegex():void {
 		//$regex = '/(?:\s*,\s*|\n|^)("(?:(?:"")*[^"]*)*"|[^",\n]*|(?:\n|$))/m';
    		$this->splitRegex = '/(?:\s*'.$this->seperator.'\s*|'.$this->terminator.'|^)('.$this->enclosure.'(?:(?:'.$this->enclosure.$this->enclosure.')*[^'.$this->enclosure.']*)*'.$this->enclosure.'|[^'.$this->enclosure.$this->seperator.$this->terminator.']*|(?:'.$this->terminator.'|$))/m';
 	}
 	
 	// Split a line into elements // 	
+	/**
+	 * Splits one CSV line into values, unescaping doubled enclosures. With $header,
+	 * values are keyed by field name; otherwise they are a numeric list.
+	 */
 	protected function splitLine(string $csvLine, array $header = []):array {
 		$elemList = [];
 		$keyList = [];
@@ -222,6 +276,11 @@ class CsvDB implements \Iterator {
 	}
 	
 	// Build a CSV line //
+	/**
+	 * Builds one CSV line ending with a newline. When $byHeader is true, fields
+	 * follow the current header order and missing values become empty. Values
+	 * that contain enclosure, separator, or whitespace are quoted.
+	 */
 	protected function composeLine(array $elemList, bool $byHeader = true):string {
 		$regex = '/['.$this->enclosure.$this->seperator.'\s\n\r]/';
 		if ($byHeader) {
@@ -251,6 +310,10 @@ class CsvDB implements \Iterator {
 	}
 
 	// Lock file (non-blocking) with retries //
+	/**
+	 * Tries a non-blocking exclusive flock up to $maxRetries times with a short sleep.
+	 * Returns true when locked. Failure sets lastError and may throw ERR_LOCK_FAILED.
+	 */
 	protected function lockWithRetry($fp, int $maxRetries = 100):bool {
 		$this->lastError = "";
 		$retries = 0; 
@@ -267,6 +330,10 @@ class CsvDB implements \Iterator {
 	}
 
 	// Fillup empty data field by header //	
+	/**
+	 * Returns a row with every header field present, using "" for missing keys.
+	 * Extra keys in $data are dropped. Uses $this->header when $header is null.
+	 */
 	protected function fillupByHeader(array $data, ?array $header = null):array {
 		$newData = [];
 		foreach($header ?? $this->header as $label) {
@@ -276,6 +343,10 @@ class CsvDB implements \Iterator {
 	}
 
 	// Evaluate criteria with AND/OR support
+	/**
+	 * Returns true when $row matches Medoo-style $criteria, including AND/OR
+	 * groups (keys may have a #comment suffix) and field[op] operators.
+	 */
 	protected function evaluateCriteria(array $row, array $criteria): bool {
 
 		// Handle AND/OR operators
@@ -324,6 +395,10 @@ class CsvDB implements \Iterator {
 	}
 
 	// Evaluate Medoo-style operators
+	/**
+	 * Compares a field value with =, !=, >, >=, <, <=, ~, !~, <>, ><.
+	 * Null means IS/IS NOT; arrays mean IN/NOT IN or BETWEEN. Unknown operators fail.
+	 */
 	protected function evaluateOperator(string $fieldValue, string $operator, mixed $compareValue): bool {
 		switch ($operator) {
 			case '=':
@@ -373,11 +448,19 @@ class CsvDB implements \Iterator {
 	}
 	
 	// Generate a empty record with header struture //
+	/**
+	 * Returns a row whose header keys are all set to $value (default empty string).
+	 */
 	public function genEmptyRec(mixed $value = ""):array {
 		return array_fill_keys(array_keys($this->header), $value);
 	}
 
 	// Create a empty csv file (write header only) //
+	/**
+	 * Writes a BOM and header line to the CSV path. When the file exists and
+	 * $overwrite is false, returns false and may throw ERR_REJECTED. Write failure
+	 * may throw ERR_INVALID_CONTENT.
+	 */
 	public function createCSVFile(bool $overwrite = false):bool {
 		$this->lastError = "";
 		if ($overwrite || !file_exists($this->csvFile)) {
@@ -397,10 +480,16 @@ class CsvDB implements \Iterator {
 	}
 
     // Append header label //
+	/**
+	 * Adds $label to the in-memory header. Does not rewrite the file.
+	 */
 	public function appendHeader(string $label):void {
 		$this->header[$label] = $label;
 	}
     // Remove header label //
+	/**
+	 * Removes $label from the in-memory header when present. Does not rewrite the file.
+	 */
 	public function removeHeader(string $label):void {
 		if (isset($this->header[$label])) {
 			unset($this->header[$label]);
@@ -408,25 +497,41 @@ class CsvDB implements \Iterator {
 	}
 	
 	// Clear //
+	/**
+	 * Drops all in-memory rows and resets the iterator. Does not write the file.
+	 */
 	public function clearRec():void {
 		$this->data = [];
 		$this->keyList = [];
 		$this->rewind();
 	}
+	/**
+	 * Empties the add/update/delete process queue.
+	 */
 	public function clearQueue():void {
 		$this->queue = [ "add" => [], "del" => [], "update" => [] ];
 	}
 	
 	// Queue process //
+	/**
+	 * Queues a row to append on runQueue(). Fills csvCreate when missing.
+	 */
 	public function queueAppend(array $rowRec):void {
 		// Add create tiem stamp //
 		$rowRec[CsvDB::REC_CREATE_DATE] = $rowRec[CsvDB::REC_CREATE_DATE] ?? date("Y-m-d H:i:s");
 		// Add record to add queue //
 		$this->queue["add"][] = $rowRec;
 	}
+	/**
+	 * Queues a delete whose rows match $criteria when runQueue() runs.
+	 */
 	public function queueDelete(array $criteria):void {
 		$this->queue["del"][] = $criteria;
 	}
+	/**
+	 * Queues an update of rows matching $criteria. Fills csvUpdate when missing.
+	 * System fields in $rowRec are ignored at apply time.
+	 */
 	public function queueUpdate(array $criteria, array $rowRec):void {
 		// Add update time stamp //
 		$rowRec[CsvDB::REC_UPDATE_DATE] = $rowRec[CsvDB::REC_UPDATE_DATE] ?? date("Y-m-d H:i:s");
@@ -439,6 +544,12 @@ class CsvDB implements \Iterator {
 	}
 	
 	// Process queue //
+	/**
+	 * Applies the queued deletes, updates, and appends under an exclusive lock,
+	 * writing a temp file then copying it over the CSV. Reloads in-memory rows.
+	 * Returns add/update/del maps plus exitCode and lineCount. Failures may throw.
+	 * When $forceUseHeader is true, the class header is written instead of the file header.
+	 */
 	public function runQueue(bool $forceUseHeader = false):array {
 
 		$this->lastError = "";
@@ -714,6 +825,11 @@ class CsvDB implements \Iterator {
 	}
 
 	// Read all data from csv file //
+	/**
+	 * Reads the CSV into memory, replacing current rows. Missing system fields
+	 * are filled; missing csvRowID uses the line number. Returns 0 on success or
+	 * an error code; failures may throw. Optional $fileName switches the path first.
+	 */
 	public function load(?string $fileName = null):int {		
 		$this->lastError = "";
 
@@ -808,6 +924,11 @@ class CsvDB implements \Iterator {
 	// Write all data to csv file //
 	//
 	// Return : 0 - no error (>0 error occured)
+	/**
+	 * Writes the current header and in-memory rows to a temp file, then copies
+	 * it over the CSV. Returns 0 on success or an error code; failures may throw.
+	 * Optional $fileName switches the path first.
+	 */
 	public function save(?string $fileName = null):int {
 		$this->lastError = "";
 
@@ -884,6 +1005,10 @@ class CsvDB implements \Iterator {
 	
 
 	// Search by field matching //
+	/**
+	 * Returns in-memory rows matching $criteria. When $field is set, results are
+	 * sorted by that header field. An unknown sort field sets lastError and may throw.
+	 */
 	public function search(array $criteria = [], ?string $field = null, bool $asc = true):array|false {
 		$result = [];
 		foreach($this->data as $rowID => $row) {
@@ -907,6 +1032,10 @@ class CsvDB implements \Iterator {
 	}
 
 	// Get minimum value of a field //
+	/**
+	 * Returns the smallest in-memory value of $field, or null when there are no rows.
+	 * An unknown field sets lastError, may throw, and returns null.
+	 */
 	public function getMin(string $field):mixed {
 		$field = trim($field);
 		if (!in_array($field, $this->header)) {
@@ -930,6 +1059,10 @@ class CsvDB implements \Iterator {
 	}
 
 	// Get maximum value of a field //
+	/**
+	 * Returns the largest in-memory value of $field, or null when there are no rows.
+	 * An unknown field sets lastError, may throw, and returns null.
+	 */
 	public function getMax(string $field):mixed {
 		$field = trim($field);
 		if (!in_array($field, $this->header)) {
@@ -953,6 +1086,9 @@ class CsvDB implements \Iterator {
 	}
 
 	// Search by custom function //
+	/**
+	 * Returns in-memory rows for which $function($row) is truthy.
+	 */
 	public function customSearch(callable $function):array|false {
 		$result = [];
 		foreach($this->data as $row) {
@@ -964,6 +1100,9 @@ class CsvDB implements \Iterator {
 	}	
 
 	// Order data by rowID (faster than orderBy) //
+	/**
+	 * Sorts keyList by csvRowID and rewinds the iterator. Does not rewrite the file.
+	 */
 	public function orderByRowID(bool $asc = true):void {
 		if ($asc) {
 			sort($this->keyList, SORT_NUMERIC);			
@@ -1004,6 +1143,11 @@ class CsvDB implements \Iterator {
 	}
 
 	// Sort data by one or more columns (Medoo-style ORDER; reorders keyList) //
+	/**
+	 * Reorders keyList by one or more header fields using Medoo-style ORDER.
+	 * Unknown or empty fields set lastError and may throw. Rewinds the iterator.
+	 * Does not rewrite the file.
+	 */
 	public function orderBy(string|array $column): void {
 		$orderMap = $this->normalizeOrder($column);
 		if ($orderMap === []) {

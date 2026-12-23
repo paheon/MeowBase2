@@ -45,6 +45,15 @@ class LatteView implements ViewInterface {
 
     protected ?Engine $engine = null;
 
+    /**
+     * Binds MeowBase, the Latte template directory, and the compiled-template cache directory.
+     * Defaults: MEOWBASE_APP_PATH/view, and MEOWBASE_DATA_PATH/tmp/latte or a temp-dir fallback.
+     * Enables exceptions. The Latte engine is created later by engine().
+     *
+     * @param MeowBase $meow Framework hub used for events.
+     * @param string|null $directory Template directory; null uses the app view path.
+     * @param string|null $cacheDirectory Compiled cache directory; null uses the data tmp path.
+     */
     public function __construct(MeowBase $meow, ?string $directory = null, ?string $cacheDirectory = null) {
         $this->denyWrite = array_merge($this->denyWrite, ['meow', 'directory', 'cacheDirectory', 'engine']);
         $this->meow = $meow;
@@ -117,6 +126,9 @@ class LatteView implements ViewInterface {
     }
 
     /**
+     * Renders a resolved Latte template to a string through the shared engine.
+     * On any Throwable, calls fail() with ERR_RENDER and does not return.
+     *
      * @param array<string, mixed> $data
      */
     private function capture(string $file, array $data): string {
@@ -128,6 +140,15 @@ class LatteView implements ViewInterface {
         }
     }
 
+    /**
+     * Validates a Latte template name and confirms the file exists under the view directory.
+     * Rejects empty names, NUL, "..", absolute paths, Windows drives, and phar: prefixes.
+     * Appends .latte when missing. Returns the relative name Latte's FileLoader expects, not a realpath.
+     * Calls fail() when the name is invalid, the directory is missing, the file is missing, or the path escapes the view root.
+     *
+     * @param string $name Template name relative to the view directory.
+     * @return string Validated relative template name, with .latte suffix.
+     */
     private function resolve(string $name): string {
         $name = str_replace('\\', '/', trim($name));
         if (
@@ -162,6 +183,13 @@ class LatteView implements ViewInterface {
         return $name;
     }
 
+    /**
+     * Records the error through ErrorCtrl, then throws RuntimeException. Never returns.
+     *
+     * @param string $message Error text.
+     * @param int $code One of the ERR_* constants.
+     * @param Throwable|null $previous Optional previous exception, used for render failures.
+     */
     private function fail(string $message, int $code, ?Throwable $previous = null): never {
         $this->throwException($message, $code, $previous);
         throw new RuntimeException($message, $code, $previous);

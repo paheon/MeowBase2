@@ -1,11 +1,11 @@
 <?php
 /**
- * View.php - PHP template renderer
+ * JsonView.php - JSON view
  *
- * assign() keeps data for later renders. render() includes a PHP template from
- * the view directory and returns the captured HTML. A template may call
- * layout() to wrap itself, partial() to include another template, and e() to
- * escape text. Missing templates and names that leave the view directory fail.
+ * assign() stores values. render() JSON-encodes the merged data and returns
+ * that string. The template name is unused. encode flags from the constructor
+ * are passed to json_encode(). Use Controller::json() when the response type
+ * should also become JSON.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -15,7 +15,6 @@
 namespace Paheon\MeowBase2\View;
 
 use InvalidArgumentException;
-use RuntimeException;
 use Paheon\MeowBase2\MeowBase;
 use Paheon\MeowBase2\Trait\ErrorCtrl;
 use Paheon\MeowBase2\Trait\PropertyCtrl;
@@ -32,38 +31,49 @@ class JsonView implements ViewInterface {
     protected MeowBase $meow;
 
     /** @var array<string, mixed> */
-    protected array  $data = [];
-    protected int    $encodeFlats = 0;
+    protected array $data = [];
+    protected int $encodeFlags = 0;
 
-    public function __construct(MeowBase $meow, int $encodeFlats = 0) {
+    /**
+     * Stores MeowBase and the json_encode flags used by render().
+     * Write-protects meow and uses InvalidArgumentException for ErrorCtrl.
+     *
+     * @param MeowBase $meow Framework hub used for events.
+     * @param int $encodeFlags Flags passed to json_encode().
+     */
+    public function __construct(MeowBase $meow, int $encodeFlags = 0) {
         $this->denyWrite = array_merge($this->denyWrite, ['meow']);
         $this->meow = $meow;
-        $this->encodeFlats = $encodeFlats;
+        $this->encodeFlags = $encodeFlags;
         $this->exceptionClass = InvalidArgumentException::class;
     }
 
     /**
-     * Render a template
-     * @param array<string, mixed> $data
+     * Stores values for later renders. An array merges keys; a string sets one key.
+     *
+     * @param string|array<string, mixed> $key Field name, or a map of fields.
+     * @param mixed $value Value used when $key is a string.
+     */
+    public function assign(string|array $key, mixed $value = null): void {
+        if (is_array($key)) {
+            $this->data = array_merge($this->data, $key);
+            return;
+        }
+        $this->data[$key] = $value;
+    }
+
+    /**
+     * JSON-encodes the assigned data merged with $data and fires onViewRenderEnd.
+     * $template is ignored. Returns null when json_encode fails.
+     *
+     * @param array<string, mixed> $data Values merged over the assigned data.
+     * @param string|null $template Unused. JSON output does not load a template.
+     * @return string|null JSON text, or null when encoding fails.
      */
     public function render(array $data = [], ?string $template = null): ?string {
-        // No Plain template
-        if (!$template) {
-            
-            $this->code = json_encode($template);
-        } 
-        $name = $template ?? ($this->template !== '' ? $this->template : null);
-        if ($name === null || $name === '') {
-            $this->meow->triggerEvent('onViewRenderEnd', $this);
-            return null;
-        }
-        $vars = array_merge($this->data, $data);
-        $body = $this->capture($this->resolve($name), $vars);
-        if ($this->layout !== '') {
-            $layout = $this->layout;
-            $this->layout = '';
-            $body = $this->capture($this->resolve($layout), array_merge($vars, ['content' => $body]));
-        }
-        return $body;
+        $payload = array_merge($this->data, $data);
+        $json = json_encode($payload, $this->encodeFlags);
+        $this->meow->triggerEvent('onViewRenderEnd', $this);
+        return $json === false ? null : $json;
     }
 }

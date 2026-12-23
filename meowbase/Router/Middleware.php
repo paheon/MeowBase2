@@ -24,6 +24,13 @@ abstract class Middleware implements MiddlewareInterface {
     protected MeowBase $meow;
     protected array $routeInfo = [];
 
+    /**
+     * Stores MeowBase and normalizes $link into the next-hop list.
+     * Enables exceptions and write-protects meow and routeInfo.
+     *
+     * @param MeowBase $meow Framework hub.
+     * @param RouteHandlerInterface|MiddlewareInterface|array|null $link Next hops after this middleware.
+     */
     public function __construct(
         MeowBase $meow,
         RouteHandlerInterface|MiddlewareInterface|array|null $link = null
@@ -34,6 +41,12 @@ abstract class Middleware implements MiddlewareInterface {
         $this->link = $this->normalizeLink($link);
     }
 
+    /**
+     * Runs this middleware hop and returns a ROUTE_EXP_* code or a success array.
+     *
+     * @param string $relUrl Remaining path from the parent hop.
+     * @return int|array Exception code or {controller, method, routeInfo}.
+     */
     abstract public function handle(string $relUrl = ''): int|array;
 
 }

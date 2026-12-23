@@ -352,3 +352,10 @@ if ($userManager->isLoggedIn()) {
 | `userGroupLink.table` / `userGroupLink.schema` | | `users_groups_link` | 使用者–群組關聯。 |
 | `userPerm.table` / `userPerm.schema` | | `users_perm` | 使用者直接權限。 |
 | `userGroupPerm.table` / `userGroupPerm.schema` | | `users_groups_perm` | 群組權限。 |
+| `userApiKey.table` / `userApiKey.schema` | | `user_api_key` | API key 的 prefix、雜湊、到期與撤銷。 |
+| `userJwtRevoke.table` / `userJwtRevoke.schema` | | `user_jwt_revoke` | 已撤銷的 JWT `jti`。 |
+| `auth.methods` | list | `['session']` | 啟用的認證方法。路由上的清單會和這個取交集。 |
+| `auth.require` | bool | `false` | `false`：沒有憑證就略過。已啟用方法的錯誤憑證是 401。 |
+| `auth.publicPaths` | list | `[]` | 精確路徑；項目以 `/` 結尾則是前綴。在方法與 `require` 之前檢查。 |
+| `auth.jwt.secret` / `ttl` / `issuer` | | `''` / `900` / `meowbase` | HS256 密鑰至少 32 bytes。`ttl` 單位是秒。 |
+| `auth.apiKey.ttl` / `prefixLength` | | `0` / `8` | `ttl` 為 0 表示撤銷前不過期。 |

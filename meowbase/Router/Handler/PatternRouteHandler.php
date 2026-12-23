@@ -23,6 +23,15 @@ class PatternRouteHandler extends RouteHandler {
 
     protected string $compiled = '';
 
+    /**
+     * Builds a RouteHandler and compiles hookPath into a named-capture regular expression.
+     * Invalid patterns fail during construction. compiled is write-protected.
+     *
+     * @param MeowBase $meow Framework hub.
+     * @param string $hookPath Pattern such as /user/{id} or /file/{name:.*}.
+     * @param RouteHandlerInterface|MiddlewareInterface|array|null $link Next hops after a match.
+     * @param string|array $methods '*' or HTTP method names.
+     */
     public function __construct(
         MeowBase $meow,
         string $hookPath,
@@ -34,6 +43,12 @@ class PatternRouteHandler extends RouteHandler {
         $this->compiled = $this->compile($this->hookPath);
     }
 
+    /**
+     * Matches $path against the compiled pattern and returns named captures as strings.
+     *
+     * @param string $path Normalized path to test.
+     * @return array<string, string>|null Named parameters, or null when the pattern does not match.
+     */
     public function match(string $path): ?array {
         $m = [];
         if (preg_match($this->compiled, $path, $m) !== 1) {
@@ -48,6 +63,13 @@ class PatternRouteHandler extends RouteHandler {
         return $params;
     }
 
+    /**
+     * Compiles a hook path with {name} and {name:regex} tokens into an anchored PCRE pattern.
+     * Bare {name} becomes [^/]+. Duplicate or invalid names, empty regex bodies, stray braces, and invalid PCRE call failPattern().
+     *
+     * @param string $hookPath Pattern path to compile.
+     * @return string Anchored regular expression with # delimiters.
+     */
     private function compile(string $hookPath): string {
         $regex = '';
         $names = [];
@@ -98,12 +120,22 @@ class PatternRouteHandler extends RouteHandler {
         return $compiled;
     }
 
+    /**
+     * Fails the pattern when a literal segment still contains { or }.
+     *
+     * @param string $literal Path text outside a {token}.
+     */
     private function assertNoBrace(string $literal): void {
         if (str_contains($literal, '{') || str_contains($literal, '}')) {
             $this->failPattern($this->hookPath);
         }
     }
 
+    /**
+     * Records an invalid-pattern error and throws through ErrorCtrl using RuntimeException.
+     *
+     * @param string $hookPath Pattern that failed to compile.
+     */
     private function failPattern(string $hookPath): void {
         $this->lastError = 'PatternRouteHandler: invalid pattern: ' . $hookPath;
         $this->exceptionClass = \RuntimeException::class;

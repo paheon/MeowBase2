@@ -24,6 +24,10 @@ class Profiler implements ProfilerInterface {
     public      bool        $enable;                                    // Enable profiler
 
     // Constructor //
+    /**
+     * Enables or disables recording, detects web vs CLI layout, and optionally records request and program start times.
+     * Always records a Profiler Start timestamp in the all group.
+     */
     function __construct(bool $enable = false, bool $recSysTime = true) {
 
         // Set properties //
@@ -51,20 +55,33 @@ class Profiler implements ProfilerInterface {
     }
 
     // timeRec Time Compare //
+    /**
+     * Compares two timestamps for uasort. Returns -1, 0, or 1.
+     */
     protected function timeCmp(float $a, float $b) : int {
         if ($a == $b) return 0;
         return ($a < $b) ? -1 : 1;
     }    
 
     // Set and Reset Group //
+    /**
+     * Sets the current recording group used when record() is called without an explicit group.
+     */
     public function setGroup(string $group) : void {
         $this->currGroup = $group;
     }
+    /**
+     * Restores the current recording group to GROUP_ALL.
+     */
     public function resetGroup() : void {
         $this->currGroup = self::GROUP_ALL;
     }
     
     // Record timeRec //
+    /**
+     * Stores a timestamped tag when the profiler is enabled. Uses $forceTime when given, otherwise microtime(true).
+     * A non-null $group also becomes the current group. Tags in a named group are also copied into GROUP_ALL.
+     */
     public function record(string $tag, ?string $group = null, ?float $forceTime = null) : void {
         // Check if profiler is enabled //
         if (!$this->enable) return;
@@ -84,6 +101,10 @@ class Profiler implements ProfilerInterface {
     }    
 
     // Performance Report //
+    /**
+     * Records Profiler End, then builds a text report of each group's tags with duration and share of total time.
+     * Converts newlines to HTML breaks when web layout is on. $webLayout overrides the constructor default when not null.
+     */
     public function report(?bool $webLayout = null) : string {
 
         // Mark the end of the report //

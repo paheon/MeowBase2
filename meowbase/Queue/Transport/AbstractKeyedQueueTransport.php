@@ -38,6 +38,9 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
 
     protected bool $ready = false;
 
+    /**
+     * Bind the key store and key prefix, write-deny those fields, and mark ready via init().
+     */
     public function __construct(QueueKeyStoreInterface $store, string $prefix = 'meowbase:queue') {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
@@ -47,16 +50,26 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         $this->init();
     }
 
+    /**
+     * Mark the keyed transport ready. Does not create remote keys.
+     */
     public function init(): bool {
         $this->ready = true;
 
         return true;
     }
 
+    /**
+     * Return true after init() has marked the transport ready.
+     */
     public function detect(): bool {
         return $this->ready;
     }
 
+    /**
+     * Persist a sealed pending record and push the id onto the pending list.
+     * Indexes correlationId when present. Throws on duplicate id. Returns the envelope id.
+     */
     public function dispatch(QueueEnvelope $envelope, string $channel = self::CHANNEL_REQUEST): string {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -80,6 +93,11 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         return $id;
     }
 
+    /**
+     * Under the channel lock, shift the next pending id, mark it processing,
+     * and decrypt the envelope. Polls until `$timeoutSec` when the queue is empty.
+     * Returns null when nothing is claimed.
+     */
     public function receive(string $channel = self::CHANNEL_REQUEST, ?float $timeoutSec = null): ?QueueEnvelope {
         $channel = $this->assertChannel($channel);
         $deadline = $timeoutSec !== null && $timeoutSec > 0 ? microtime(true) + $timeoutSec : null;
@@ -116,6 +134,10 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         return null;
     }
 
+    /**
+     * Under the channel lock, claim a pending message by id or correlation index,
+     * mark it processing, and decrypt. Polls until timeout. Returns null when unmatched.
+     */
     public function receiveById(string $id, string $channel = self::CHANNEL_RESPONSE, ?float $timeoutSec = null): ?QueueEnvelope {
         $channel = $this->assertChannel($channel);
         $deadline = $timeoutSec !== null && $timeoutSec > 0 ? microtime(true) + $timeoutSec : null;
@@ -162,6 +184,9 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         return null;
     }
 
+    /**
+     * Delete the message record and any correlation index after successful processing.
+     */
     public function ack(QueueEnvelope $envelope, string $channel = self::CHANNEL_REQUEST): void {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -169,6 +194,10 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         $this->deleteMessage($channel, $id, $envelope);
     }
 
+    /**
+     * Re-seal and save the envelope. When requeue is true, push the id back onto
+     * pending; otherwise mark failed and push onto the failed list.
+     */
     public function nack(QueueEnvelope $envelope, bool $requeue = true, string $channel = self::CHANNEL_REQUEST): void {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -190,6 +219,10 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         $this->store->listPush($this->failedKey($channel), $id);
     }
 
+    /**
+     * Stamp error and failedAt when needed, save a sealed failed record, and
+     * push the id onto the failed list.
+     */
     public function fail(QueueEnvelope $envelope, string $reason = '', string $channel = self::CHANNEL_REQUEST): void {
         $channel = $this->assertChannel($channel);
         $id = $envelope->id;
@@ -251,27 +284,46 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         ];
     }
 
+    /**
+     * Build the store key for the channel's pending id list.
+     */
     protected function pendingKey(string $channel): string {
         return "{$this->prefix}:{$channel}:pending";
     }
 
+    /**
+     * Build the store key for one message record on a channel.
+     */
     protected function msgKey(string $channel, string $id): string {
         return "{$this->prefix}:{$channel}:msg:{$id}";
     }
 
+    /**
+     * Build the store key for the channel's failed id list.
+     */
     protected function failedKey(string $channel): string {
         return "{$this->prefix}:{$channel}:failed";
     }
 
+    /**
+     * Build the store key that maps a correlation id to a message id.
+     */
     protected function corrKey(string $channel, string $correlationId): string {
         return "{$this->prefix}:{$channel}:corr:{$correlationId}";
     }
 
+    /**
+     * Build the store key used to lock receive/claim on a channel.
+     */
     protected function lockKey(string $channel): string {
         return "{$this->prefix}:{$channel}:lock";
     }
 
-    /** @return array{envelope: array<string, mixed>, status: string}|null */
+    /**
+     * Load a message record from the store. Returns null when missing or malformed.
+     *
+     * @return array{envelope: array<string, mixed>, status: string}|null
+     */
     protected function loadRecord(string $channel, string $id): ?array {
         $record = $this->store->get($this->msgKey($channel, $id));
         if (!is_array($record) || !isset($record['envelope'], $record['status'])) {
@@ -281,12 +333,21 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         return $record;
     }
 
-    /** @param array{envelope: array<string, mixed>, status: string} $record */
+    /**
+     * Persist a message record (sealed envelope plus status) under the message key.
+     *
+     * @param array{envelope: array<string, mixed>, status: string} $record
+     */
     protected function saveRecord(string $channel, string $id, array $record): void {
         $this->store->set($this->msgKey($channel, $id), $record);
     }
 
-    /** @param array{envelope: array<string, mixed>, status: string} $record */
+    /**
+     * Decrypt a stored record and rebuild the envelope. On decrypt failure,
+     * quarantines the message as failed and rethrows.
+     *
+     * @param array{envelope: array<string, mixed>, status: string} $record
+     */
     protected function recordToEnvelope(array $record, string $channel = self::CHANNEL_REQUEST): ?QueueEnvelope {
         $payload = $record['envelope'] ?? null;
         if (!is_array($payload)) {
@@ -307,6 +368,10 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
     }
 
     /**
+     * Mark a claimed message failed after decrypt error, move it off the pending
+     * list onto the failed list, and drop its correlation index. Leaves payload
+     * sealed so the failed record stays as stored.
+     *
      * @param array{envelope: array<string, mixed>, status: string} $record
      */
     protected function quarantineDecryptFailure(string $channel, string $id, array $record, string $reason): void {
@@ -339,6 +404,9 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         }
     }
 
+    /**
+     * Delete the message record and, when present, the correlation-id index key.
+     */
     protected function deleteMessage(string $channel, string $id, QueueEnvelope $envelope): void {
         $this->store->delete($this->msgKey($channel, $id));
         $correlationId = $envelope->stamps['correlationId'] ?? null;
@@ -347,6 +415,10 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         }
     }
 
+    /**
+     * Scan the pending list for a message whose cleartext id or correlationId
+     * matches `$lookupId`. Does not decrypt. Returns null when unmatched.
+     */
     protected function findPendingId(string $channel, string $lookupId): ?string {
         foreach ($this->store->listGetAll($this->pendingKey($channel)) as $pendingId) {
             $record = $this->loadRecord($channel, $pendingId);
@@ -370,6 +442,9 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         return null;
     }
 
+    /**
+     * Return the channel when it is request or response; otherwise throw.
+     */
     protected function assertChannel(string $channel): string {
         if ($channel !== self::CHANNEL_REQUEST && $channel !== self::CHANNEL_RESPONSE) {
             $this->exceptionClass = InvalidArgumentException::class;
@@ -380,6 +455,9 @@ class AbstractKeyedQueueTransport implements QueueTransportInterface {
         return $channel;
     }
 
+    /**
+     * Throw when no message record exists for the id on the channel.
+     */
     protected function assertKnown(string $channel, string $id): void {
         if ($this->loadRecord($channel, $id) === null) {
             $this->exceptionClass = RuntimeException::class;

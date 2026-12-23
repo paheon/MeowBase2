@@ -24,11 +24,17 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
     public const ERR_STORE_FAILED = 1;
     public const ERR_LOCK_TIMEOUT = 2;
 
+    /**
+     * Enable exceptions for APCu store and lock failures.
+     */
     public function __construct() {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
     }
 
+    /**
+     * Fetch a key from APCu. Returns null when the key is missing.
+     */
     public function get(string $key): mixed {
         $success = false;
         $value = apcu_fetch($key, $success);
@@ -36,6 +42,9 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
         return $success ? $value : null;
     }
 
+    /**
+     * Store a value in APCu. Throws when apcu_store fails.
+     */
     public function set(string $key, mixed $value): void {
         if (!apcu_store($key, $value)) {
             $this->lastError = 'APCu store failed for key: ' . $key;
@@ -43,10 +52,16 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
         }
     }
 
+    /**
+     * Delete a key from APCu.
+     */
     public function delete(string $key): void {
         apcu_delete($key);
     }
 
+    /**
+     * Append a string to the tail of an APCu list key under a per-list lock.
+     */
     public function listPush(string $key, string $value): void {
         $this->withListLock($key, function () use ($key, $value): void {
             $list = $this->listGetAll($key);
@@ -55,6 +70,10 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
         });
     }
 
+    /**
+     * Remove and return the head of an APCu list under a per-list lock.
+     * Returns null when the list is empty or missing.
+     */
     public function listShift(string $key): ?string {
         $shifted = null;
         $this->withListLock($key, function () use ($key, &$shifted): void {
@@ -75,6 +94,10 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
         return is_string($shifted) ? $shifted : null;
     }
 
+    /**
+     * Remove the first occurrence of a value from an APCu list under a per-list lock.
+     * Returns true when the value was present.
+     */
     public function listRemove(string $key, string $value): bool {
         $removed = false;
         $this->withListLock($key, function () use ($key, $value, &$removed): void {
@@ -98,6 +121,9 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
         return $removed;
     }
 
+    /**
+     * Return all string members of an APCu list, or an empty list when missing.
+     */
     public function listGetAll(string $key): array {
         $list = $this->get($key);
         if (!is_array($list)) {
@@ -107,6 +133,10 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
         return array_values(array_filter($list, static fn (mixed $v): bool => is_string($v)));
     }
 
+    /**
+     * Acquire an APCu add-lock with a random token, run the callback, then
+     * delete the lock only if the token still matches. Throws on lock timeout.
+     */
     public function withLock(string $lockKey, callable $callback, int $ttlSec = 3): mixed {
         $token = bin2hex(random_bytes(8));
         $deadline = microtime(true) + max(1, $ttlSec);
@@ -135,7 +165,11 @@ class ApcuQueueStore implements QueueKeyStoreInterface {
         }
     }
 
-    /** @param callable(): void $callback */
+    /**
+     * Run a list mutation while holding `{key}:listlock`.
+     *
+     * @param callable(): void $callback
+     */
     private function withListLock(string $key, callable $callback): void {
         $this->withLock($key . ':listlock', static function () use ($callback): void {
             $callback();

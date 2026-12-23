@@ -46,6 +46,10 @@ class SocketQueueSnapshot {
 
     protected string $persistMode;
 
+    /**
+     * Bind a snapshot file path and persist mode (`shutdown` or `mutation`).
+     * Empty path or unknown mode throws.
+     */
     public function __construct(string $persistPath, string $persistMode = self::MODE_SHUTDOWN) {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
@@ -59,6 +63,9 @@ class SocketQueueSnapshot {
     }
 
     /**
+     * Build a snapshot helper from socket driver config, using a default persist
+     * path under MEOWBASE_DATA_PATH or the system temp directory.
+     *
      * @param array<string, mixed> $config
      */
     public static function fromConfig(array $config): self {
@@ -72,22 +79,39 @@ class SocketQueueSnapshot {
         );
     }
 
+    /**
+     * Return the JSON snapshot file path.
+     */
     public function getPersistPath(): string {
         return $this->persistPath;
     }
 
+    /**
+     * Return the normalized persist mode (`shutdown` or `mutation`).
+     */
     public function getPersistMode(): string {
         return $this->persistMode;
     }
 
+    /**
+     * Return true when persistMode is mutation, so the broker writes after each change.
+     */
     public function shouldPersistOnMutation(): bool {
         return $this->persistMode === self::MODE_MUTATION;
     }
 
+    /**
+     * Return true when the snapshot file is present on disk.
+     */
     public function exists(): bool {
         return is_file($this->persistPath);
     }
 
+    /**
+     * Read the snapshot JSON and import it into the memory store, requeueing
+     * processing jobs. No-op when the file is missing. Throws on read, JSON,
+     * version, or structure errors.
+     */
     public function loadInto(MemoryQueueTransport $store): void {
         if (!is_file($this->persistPath)) {
             return;
@@ -131,6 +155,10 @@ class SocketQueueSnapshot {
         $store->importState(['channels' => $channels], true);
     }
 
+    /**
+     * Export store state and write it atomically via a temp file and rename.
+     * Creates the parent directory when needed. Throws on encode or I/O failure.
+     */
     public function saveFrom(MemoryQueueTransport $store): void {
         $payload = [
             'version' => self::VERSION,
@@ -168,6 +196,10 @@ class SocketQueueSnapshot {
         }
     }
 
+    /**
+     * Lowercase and validate persistMode. Returns `shutdown` or `mutation`;
+     * any other value throws InvalidArgumentException.
+     */
     public static function normalizePersistMode(string $mode): string {
         $mode = strtolower(trim($mode));
         if ($mode === self::MODE_SHUTDOWN || $mode === self::MODE_MUTATION) {
@@ -180,6 +212,9 @@ class SocketQueueSnapshot {
         $helper->throwException($helper->lastError, self::ERR_PERSIST_MODE);
     }
 
+    /**
+     * Create a constructor-less instance so static helpers can throw via ErrorCtrl.
+     */
     private static function newErrorController(): self {
         /** @var self $helper */
         $helper = (new ReflectionClass(self::class))->newInstanceWithoutConstructor();

@@ -16,8 +16,8 @@ meow-data/cache/*
 !meow-data/cache/*/.gitkeep
 meow-data/cache/config/MeowBase.conf
 !meow-data/config/
-!meow-data/config/**/
 meow-data/config/**
+!meow-data/config/**/
 !meow-data/config/**/000-*.php
 meow-data/config/**/myconfig.php
 meow-data/config/**/smtpconfig.php

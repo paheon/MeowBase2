@@ -31,6 +31,9 @@ class AuthMiddleware extends RouteMiddleware {
     protected ?array $permission;
 
     /**
+     * Stores UserManager, optional auth methods, and an optional permission check.
+     * A non-null $methods list makes authenticate() require credentials. users, methods, and permission are write-protected.
+     *
      * @param list<string>|null $methods
      * @param array<string, mixed>|null $permission
      */
@@ -48,6 +51,14 @@ class AuthMiddleware extends RouteMiddleware {
         $this->permission = $permission;
     }
 
+    /**
+     * Authenticates the request through UserManager, then optionally checks item/permission/level.
+     * A non-SKIP authenticate result is returned as-is. A failed permission check returns ROUTE_EXP_PROHITBITED.
+     * On success, walks $link with $relUrl.
+     *
+     * @param string $relUrl Remaining path passed to the next hop.
+     * @return int|array ROUTE_EXP_* code or a success array from the next hop.
+     */
     public function handle(string $relUrl = ''): int|array {
         $require = $this->methods === null ? null : true;
         $code = $this->users->authenticate($this->meow->request, $this->methods, $require);

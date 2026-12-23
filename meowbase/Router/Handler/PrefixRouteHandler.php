@@ -16,6 +16,13 @@ use Paheon\MeowBase2\Router\RouteHandler;
 
 class PrefixRouteHandler extends RouteHandler {
 
+    /**
+     * Matches $path when it equals the prefix or continues with a slash, and returns the remainder as rest.
+     * Prefix / matches every path. /api does not match /apiv2.
+     *
+     * @param string $path Normalized path to test.
+     * @return array{rest: string}|null Remainder without a leading slash, or null when the prefix does not match.
+     */
     public function match(string $path): ?array {
         $prefix = $this->hookPath;
         if ($path === $prefix) {

@@ -63,6 +63,7 @@ final class RouterTest extends TestCase {
         $container = new Container();
         $meow = new MeowBase($container, $container->get(Config::class), [], $web);
         $meow->cache = $meow->container->get(Cache::class);
+        $meow->router->cacheEnable = false;
         return $meow;
     }
 
@@ -93,6 +94,12 @@ final class RouterTest extends TestCase {
 
         self::assertFalse($router->cacheEnable);
         self::assertSame(120, $router->cacheExpire);
+
+        $nested = new Router($meow, [
+            'Router' => ['cacheEnable' => false, 'cacheExpire' => 3600],
+        ]);
+        self::assertFalse($nested->cacheEnable);
+        self::assertSame(3600, $nested->cacheExpire);
     }
 
     public function testRouteReturnsControllerClassFromExactHandler(): void {

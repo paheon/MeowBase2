@@ -34,17 +34,17 @@ MeowBase::webRun()
 6. onBeforeController → new $controller($meow, $routeInfo) → $controller->{$action}()
       └─ 設定 response->content / headers / statusCode
 7. onAfterController
-8. onBeforeResponse → response->send()
+8. onBeforeResponse → SecurityHeaders::apply() → response->send()
 9. onAfterResponse
 ```
 
 | 步驟 | 誰做 | 做什麼 |
 |------|------|--------|
 | 建立 Request | `MeowBase` 建構子 | 將 Method、Host、Uri、Query、Remote-Ip 標準化進 `info` |
-| 建立 Response | `MeowBase` 建構子 | 從 `MeowBase` 設定載入預設標頭；依輸出類型設 `contentType` |
-| 讀取輸入 | Controller / RouteHandler | `info['Method']`、`getPath()`、`getURL()`、`getQuery()` |
+| 建立 Response | `MeowBase` 建構子 | 從 `MeowBase` 設定載入預設標頭。`setContentType()` 依 `outputType` 設定 MIME。`$contentType` 參數沒有使用。 |
+| 讀取輸入 | Controller / RouteHandler | `info['Method']`、`getPath()`、`getURL()`、`getQuery()`、`getRawBody()`、`getJson()`、`getPost()`、`getFiles()`、`input()` |
 | 組裝輸出 | `Controller::run()` | 設定 `content`、`statusCode`、`header`，或回傳 typed `Response` |
-| 送出 | `MeowBase::webRun()` | 在 `onBeforeResponse` 之後呼叫 `response->send()` |
+| 送出 | `MeowBase::webRun()` | `onBeforeResponse` 之後套用 `SecurityHeaders`，再呼叫 `response->send()` |
 | 之後 | `onAfterResponse` | 計量 / 清理 |
 
 CLI 且 `webAccess = false` 時：`$meow->request` 與 `$meow->response` 為 `null`。測試可傳 `webAccess: true`，或獨立使用 `new Request()` / `new Response($meow, …)`。
@@ -139,6 +139,8 @@ $response->send();
 
 > **備註：** `TYPE_JSON` 原樣輸出內容（適合已編碼字串）；`TYPE_JSON_ENCODE` 會代你編碼陣列/物件。
 
+用 `$meow->request->getJson()` 讀 JSON 請求正文。表單欄位用 `$meow->request->getPost('title')`。`input('title')` 先查 query，再 POST，再 JSON。
+
 ### 4. Controller 設定 HTML；由 `MeowBase::webRun()` 送出
 
 ```php
@@ -172,7 +174,7 @@ $meow->registerEvent('onBeforeResponse', static function (MeowBase $meow): void 
 $meow->webRun();
 ```
 
-### 5. 重定向與檔案類型（目前 `TYPE_FILE` 注意事項）
+### 5. 重定向與檔案下載
 
 ```php
 // 重定向
@@ -180,9 +182,10 @@ $redirect = new Response($meow, Response::TYPE_REDIRECT);
 $redirect->content = 'https://example.com/login';
 $redirect->send(); // 設定 Location 標頭
 
-// 檔案下載 — filterFile() 目前有反向判斷：
-// if ($this->fileName) { throw "Missing file name"; }
-// 在修正前請勿依賴 TYPE_FILE。
+// 檔案下載。fileName 是空的會停在 "Missing file name"。
+$file = new Response($meow, Response::TYPE_FILE);
+$file->fileName = './storage/report.csv';
+$file->send();
 ```
 
 ## 常用 members（精簡）
@@ -191,6 +194,7 @@ $redirect->send(); // 設定 Location 標頭
 - `info`: 標準化伺服器變數的陣列。
 - `getPath()`: 回傳 URL 路徑（僅路徑部分）。
 - `getQuery()`: 回傳解析後的查詢字串陣列。
+- `getRawBody()` / `getJson()` / `getPost()` / `getFiles()` / `input()`: 讀取原始正文、JSON 正文、POST 欄位、上傳檔，以及從 query、POST 或 JSON 取出一個欄位。
 
 **Response:**
 - `TYPE_HTML`, `TYPE_JSON`, `TYPE_FILE`, `TYPE_REDIRECT`: 輸出類型常數。
@@ -206,10 +210,17 @@ Uses: [PropertyCtrl](Trait.md)
 
 | Method / Property | Type | Description |
 | :--- | :--- | :--- |
-| `__construct()` | `void` | 從 `getallheaders()` 與 `$_SERVER` 初始化請求資訊。 |
+| `__construct()` | `void` | 從 `getallheaders()` 與 `$_SERVER` 初始化請求資訊。`Remote-Ip` 一開始是 `REMOTE_ADDR`。 |
+| `applyTrustedProxies(array $trusted)` | `void` | 只有 `REMOTE_ADDR` 在 `$trusted` 裡時，才用轉發的客戶端位址取代 `Remote-Ip`。 |
 | `getPath(bool $withQuery = false)` | `string` | 回傳純 URL 路徑。（注意：`$withQuery` 僅決定底層 URL 產生時是否包含查詢字串，但 `getPath()` 回傳的結果一定會將其過濾掉。） |
-| `getURL(bool $withQuery = false)` | `string` | 回傳完整 URL，可選擇包含查詢字串。 |
+| `getURL(bool $withQuery = false)` | `string` | 回傳完整 URL，可選擇包含查詢字串。若 `Host` 已含連接埠，不會再附加 `SERVER_PORT`。 |
 | `getQuery()` | `array` | 回傳解析後的查詢字串關聯陣列。 |
+| `getRawBody()` | `string` | 回傳原始正文。`php://input` 只讀一次。 |
+| `setRawBody(string $body)` | `void` | 取代已快取的原始正文。 |
+| `getJson()` | `?array` | 把原始正文解成 JSON 陣列或物件。 |
+| `getPost(?string $name = null, mixed $default = null)` | `mixed` | 一個 POST 欄位，或整個 `$_POST`。 |
+| `getFiles()` | `array` | `$_FILES` 上傳對照。 |
+| `input(string $name, mixed $default = null)` | `mixed` | 先查 query，再 POST，再 JSON。 |
 | `__toString()` | `string` | 回傳 JSON 格式的 `info` 陣列字串。 |
 | `info` | `array` | *(via PropertyCtrl)* 標準化伺服器變數（例如 `Method`、`Host`、`Remote-Ip`）。 |
 | `url` | `?string` | *(via PropertyCtrl)* 快取的完整 URL（不含查詢字串）。 |
@@ -228,7 +239,7 @@ Uses: [PropertyCtrl](Trait.md), [ErrorCtrl](Trait.md)
 
 | Method / Property | Type | Description |
 | :--- | :--- | :--- |
-| `__construct(MeowBase $meow, string $outputType = self::TYPE_HTML, ?string $contentType = null, ?string $charset = 'utf-8')` | `void` | 初始化回應，設定類型、內容類型與字元集。 |
+| `__construct(MeowBase $meow, string $outputType = self::TYPE_HTML, ?string $contentType = null, ?string $charset = 'utf-8')` | `void` | 儲存 `outputType` 與字元集。MIME 由 `setContentType($outputType)` 決定。`$contentType` 參數沒有使用。 |
 | `send(array $header = [], mixed $content = null, int $statusCode = self::STATUS_NOT_DEFINED, ?string $statusCodeMessage = null)` | `bool` | 準備並傳送標頭與內容給客戶端。副作用 (Side effects)：會觸發事件（`onResponseSendBegin`, `onResponseSendAfterPrepare`, `onResponseSendEnd`）、修改 PHP `header()`、視設定清除輸出緩衝區（`ob_flush`, `ob_end_flush`）、輸出內容（`echo`），並將 `sendOut` 屬性設為 `true`。成功回傳 `true`，失敗回傳 `false`。 |
 | `TYPE_HTML` | `string` | Constant: `'html'` |
 | `TYPE_JSON` | `string` | Constant: `'json'` |
@@ -239,13 +250,13 @@ Uses: [PropertyCtrl](Trait.md), [ErrorCtrl](Trait.md)
 | `STATUS_NOT_DEFINED` | `int` | Constant: `0` |
 | `CACHE_MAX_AGE` | `int` | Constant: `31536000` |
 | `meow` | `MeowBase` | *(via PropertyCtrl)* MeowBase 實例。 **(唯讀)** |
-| `outputType` | `string` | *(via PropertyCtrl)* 輸出類型（例如 `TYPE_HTML`）。 **(唯讀)** |
+| `outputType` | `string` | *(via PropertyCtrl)* 輸出類型（例如 `TYPE_HTML`）。可寫。`send()` 會再依這個值呼叫 `setContentType()`。 |
 | `header` | `array` | *(via PropertyCtrl)* 欲傳送的 HTTP 標頭。 |
 | `content` | `mixed` | *(via PropertyCtrl)* 回應的主體內容。 |
 | `fileName` | `?string` | *(via PropertyCtrl)* 用於 `TYPE_FILE` 回應的檔案路徑。 |
 | `forceDownload` | `bool` | *(via PropertyCtrl)* 若為 true，設定標頭以強制下載檔案。 |
 | `readFromFile` | `bool` | *(via PropertyCtrl)* 若為 true，將 `fileName` 視為原始內容而非檔案路徑。 |
-| `contentType` | `?string` | *(via PropertyCtrl)* MIME 內容類型。 **(唯讀)** |
+| `contentType` | `?string` | *(via PropertyCtrl)* `setContentType()` 寫入的 MIME。可寫。`denyWrite` 只有 `meow`。 |
 | `charset` | `?string` | *(via PropertyCtrl)* 字元集（例如 `'utf-8'`）。 |
 | `statusCode` | `int` | *(via PropertyCtrl)* HTTP 狀態碼（預設為 200）。 |
 | `statusCodeMessage` | `?string` | *(via PropertyCtrl)* 自訂 HTTP 狀態訊息。 |

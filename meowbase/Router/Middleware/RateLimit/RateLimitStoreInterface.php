@@ -15,6 +15,13 @@ namespace Paheon\MeowBase2\Router\Middleware\RateLimit;
 
 interface RateLimitStoreInterface {
 
+    /**
+     * Records one request for $key and returns the hit count inside the current fixed window.
+     *
+     * @param string $key Bucket identity, typically limiter name plus client IP.
+     * @param int $window Window length in seconds.
+     * @return int Hits in the current window, including this one.
+     */
     public function hit(string $key, int $window): int;
 
 }

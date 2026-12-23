@@ -29,6 +29,9 @@ class CorsMiddleware extends RouteMiddleware {
     protected array $headers;
 
     /**
+     * Stores the allowed CORS origins, methods, and headers. Does not take a next-hop link.
+     * Those lists are write-protected after construction.
+     *
      * @param list<string> $origins
      * @param list<string> $methods
      * @param list<string> $headers
@@ -41,6 +44,14 @@ class CorsMiddleware extends RouteMiddleware {
         $this->headers = array_values($headers);
     }
 
+    /**
+     * Applies CORS rules for the current Origin and method.
+     * An empty origin list returns SKIP with no headers. A disallowed Origin returns PROHIBITED.
+     * Allowed OPTIONS writes preflight headers and returns PREFLIGHT. Other allowed requests write Allow-Origin and SKIP.
+     *
+     * @param string $relUrl Unused remaining path.
+     * @return int ROUTE_EXP_SKIP, ROUTE_EXP_PROHITBITED, or ROUTE_EXP_PREFLIGHT.
+     */
     public function handle(string $relUrl = ''): int|array {
         if ($this->origins === []) {
             return RouteExceptionInterface::ROUTE_EXP_SKIP;
@@ -67,6 +78,11 @@ class CorsMiddleware extends RouteMiddleware {
         return RouteExceptionInterface::ROUTE_EXP_SKIP;
     }
 
+    /**
+     * Reads Origin from the Request info map, then from HTTP_ORIGIN.
+     *
+     * @return string Trimmed Origin header, or an empty string when absent.
+     */
     private function requestOrigin(): string {
         $request = $this->meow->request ?? null;
         $origin = '';
@@ -79,6 +95,11 @@ class CorsMiddleware extends RouteMiddleware {
         return $origin;
     }
 
+    /**
+     * Reads the HTTP method from the Request info map, then from REQUEST_METHOD, uppercased.
+     *
+     * @return string Uppercase method name, or empty when unknown.
+     */
     private function requestMethod(): string {
         $request = $this->meow->request ?? null;
         $method = '';
@@ -91,6 +112,13 @@ class CorsMiddleware extends RouteMiddleware {
         return strtoupper($method);
     }
 
+    /**
+     * Writes Access-Control-Allow-Origin and Vary: Origin onto the MeowBase Response.
+     * Preflight also sets Allow-Methods and Allow-Headers. Does nothing when Response is missing. Does not send headers yet.
+     *
+     * @param string $origin Allowed Origin value to echo.
+     * @param bool $preflight True to include method and header allow lists.
+     */
     private function writeCorsHeaders(string $origin, bool $preflight): void {
         $response = $this->meow->response ?? null;
         if ($response === null) {

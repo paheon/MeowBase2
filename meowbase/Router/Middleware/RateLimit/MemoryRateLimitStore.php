@@ -33,6 +33,13 @@ class MemoryRateLimitStore implements RateLimitStoreInterface {
     /** @var null|callable(): int */
     private mixed $now;
 
+    /**
+     * Reads APCu key prefix and lock TTL from Router.ratelimit, then requires a usable APCu extension.
+     * Optional $now replaces time() for tests. Throws RuntimeException when APCu is unavailable.
+     *
+     * @param MeowBase $meow Framework hub used to read rate-limit config.
+     * @param callable|null $now Clock returning a Unix timestamp.
+     */
     public function __construct(MeowBase $meow, ?callable $now = null) {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
@@ -50,6 +57,11 @@ class MemoryRateLimitStore implements RateLimitStoreInterface {
         }
     }
 
+    /**
+     * Returns true when the APCu extension is loaded, apc.enabled is on, and CLI has apc.enable_cli when running under CLI.
+     *
+     * @return bool True when MemoryRateLimitStore can use APCu.
+     */
     public static function available(): bool {
         if (!extension_loaded('apcu') || !ini_get('apc.enabled') || !function_exists('apcu_fetch')) {
             return false;
@@ -60,6 +72,15 @@ class MemoryRateLimitStore implements RateLimitStoreInterface {
         return true;
     }
 
+    /**
+     * Increments the APCu counter for $key under a short-lived lock and returns the new count.
+     * Resets the window when the stored start is older than $window seconds, and stores the bucket with remaining TTL.
+     * Throws RuntimeException when the lock times out or APCu cannot store the counter.
+     *
+     * @param string $key Bucket identity.
+     * @param int $window Window length in seconds.
+     * @return int Hits in the current window, including this one.
+     */
     public function hit(string $key, int $window): int {
         $storageKey = $this->prefix . hash('sha256', $key);
         $lockKey = $storageKey . ':lock';
@@ -99,6 +120,12 @@ class MemoryRateLimitStore implements RateLimitStoreInterface {
         }
     }
 
+    /**
+     * Records lastError, throws through ErrorCtrl, then throws RuntimeException. Never returns.
+     *
+     * @param string $message Error text.
+     * @param int $code One of the ERR_* constants.
+     */
     private function fail(string $message, int $code): never {
         $this->lastError = $message;
         $this->throwException($message, $code);

@@ -10,7 +10,7 @@
  * failure.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 1.2.0
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\Mail
  */
@@ -33,10 +33,17 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
     public const ERR_PAYLOAD = 1;
     public const ERR_SEND = 2;
 
+    /**
+     * Stores MeowBase for config and logging, and enables exceptions for handler failures.
+     */
     public function __construct(protected MeowBase $meow) {
         $this->useException = true;
     }
 
+    /**
+     * Delivers a mail.send envelope by loading data.email into a Mailer and sending synchronously.
+     * Returns ['sent' => true] on success. Throws on invalid payload or send failure; logs each stage.
+     */
     public function handle(QueueEnvelope $envelope): ?array {
         $log = $this->meow->log;
         $startedAt = microtime(true);
@@ -102,11 +109,16 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
         return ['sent' => true];
     }
 
+    /**
+     * Builds a Mailer from MeowBase config without attaching a queue dispatcher, so send stays synchronous.
+     */
     protected function createMailer(): Mailer {
         return MailerFactory::createFromConfig($this->meow->config);
     }
 
     /**
+     * Returns envelope id, type, and service for structured log context.
+     *
      * @return array{envelopeId: string, type: string, service: string}
      */
     protected function baseEnvelopeContext(QueueEnvelope $envelope): array {
@@ -118,6 +130,8 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
     }
 
     /**
+     * Builds log fields from a mail payload: formatted To/From, subject, and the raw address maps.
+     *
      * @param array<string, mixed> $emailData
      * @return array{to: string, from: string, subject: string, toList: array<string, string>, fromList: array<string, string>}
      */
@@ -136,6 +150,9 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
     }
 
     /**
+     * Returns mail mode, host, port, and a log-friendly endpoint (host:port for SMTP, otherwise the mode name).
+     * Does not include credentials.
+     *
      * @return array{mode: string, host: string, port: int|null, endpoint: string}
      */
     protected function smtpEndpointFromConfig(): array {
@@ -156,6 +173,8 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
     }
 
     /**
+     * Formats an email => name map as a comma-separated list for logs. Empty maps become "(empty)".
+     *
      * @param array<string, string> $addresses
      */
     protected function formatAddressList(array $addresses): string {
@@ -173,6 +192,9 @@ class MailSendHandler implements QueueEnvelopeHandlerInterface {
         return implode(', ', $parts);
     }
 
+    /**
+     * Returns elapsed milliseconds since $startedAt (a microtime(true) value), rounded to one decimal.
+     */
     protected function durationMs(float $startedAt): float {
         return round((microtime(true) - $startedAt) * 1000, 1);
     }

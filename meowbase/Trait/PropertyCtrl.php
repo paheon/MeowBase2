@@ -7,7 +7,7 @@
  * services so properties stay explicit without a deep inheritance tree.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 2.0.0
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\Trait
  */
@@ -22,6 +22,10 @@ trait PropertyCtrl {
     protected	array	$varMap    = [];                // Variable Mapping [ "srcProp" => "destProp" ]
 
     // Get Property //
+    /**
+     * Reads $prop after varMap remapping. Returns null when the name is in denyRead or is unknown.
+     * Prefers a getXxx() method; for arrays, $elem selects one key. Sets opSuccess when a value is found.
+     */
 	private function _getProperty(string $prop, string $elem = ""):mixed {
         // Reset operation success flag //
         $this->opSuccess = false;        
@@ -52,6 +56,10 @@ trait PropertyCtrl {
 	}
 
     // Set Property //
+    /**
+     * Writes $value to $prop after varMap remapping. Returns false when the name is denied, unknown, or the type cannot be coerced.
+     * Prefers a setXxx() method. Arrays accept arrays or JSON strings; bools use isTrue; ints and floats accept several scalar types.
+     */
     private function _setProperty(string $prop, mixed $value):bool {
         // Reset operation success flag //
         $this->opSuccess = false;
@@ -112,16 +120,26 @@ trait PropertyCtrl {
     }
 
     // Getter //
+    /**
+     * Magic getter that reads $prop through _getProperty.
+     */
 	public function __get(string $prop):mixed {
         return $this->_getProperty($prop);
     }
 
 	// Setter //
+    /**
+     * Magic setter that writes $value through _setProperty. The boolean result is discarded.
+     */
 	public function __set(string $prop, mixed $value):void {
         $this->_setProperty($prop, $value);
     }
 
     // Get properties by array //
+    /**
+     * Reads each key in $propList and replaces the value when the read succeeds.
+     * Failed reads leave the original default in place. Returns the updated array.
+     */
     public function massGetter(array $propList):mixed {
         foreach($propList as $prop => $def) {
             $elem = $this->_getProperty($prop);
@@ -133,6 +151,9 @@ trait PropertyCtrl {
     }
 
     // Set properties from array //
+    /**
+     * Writes each key/value in $propList. Returns the entries that failed to set.
+     */
 	public function massSetter(array $propList):array {
 		$unsetList = [];
 		foreach($propList as $prop => $value) {
@@ -145,6 +166,10 @@ trait PropertyCtrl {
     }            
 
     // Get array element by path //
+    /**
+     * Walks a slash-separated $path inside array property $prop and returns the leaf value.
+     * Returns null when the property is missing, not an array, denied for read, or the path does not exist.
+     */
     public function getElemByPath(string $prop, string $path = ""):mixed {
         if (!property_exists($this, $prop) || !is_array($this->$prop)) {
             return null;
@@ -172,6 +197,10 @@ trait PropertyCtrl {
     }
 
     // Set array element by path //
+    /**
+     * Writes $value at a slash-separated $path inside array property $prop, creating missing keys along the way.
+     * Returns false when the property is missing, not an array, denied for write, or an intermediate key is not an array.
+     */
     public function setElemByPath(string $prop, string $path, mixed $value): bool {
         if (!property_exists($this, $prop) || !is_array($this->$prop)) {
             return false;
@@ -200,6 +229,10 @@ trait PropertyCtrl {
     }
 
     // Test for truvalue //
+    /**
+     * Interprets $value as a boolean. Bools pass through; non-empty arrays are true; objects, null, and callables are false.
+     * Strings starting with y/t/e/a or o (except "of") and non-zero numbers are true. Otherwise $matchValue can accept extra values.
+     */
 	public function isTrue(mixed $value, mixed $matchValue = null):bool {
 		if (is_bool($value)) {
             return $value;

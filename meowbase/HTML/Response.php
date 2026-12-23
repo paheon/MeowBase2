@@ -2,8 +2,10 @@
 /**
  * Response.php - Prepare and send the HTTP response
  *
- * Sets status, content type, headers, and body for HTML, JSON, file download, or
- * redirect, then send() delivers them. Created by MeowBase in web mode.
+ * Sets status, headers, and body for HTML, JSON, file download, or redirect,
+ * then send() delivers them. setContentType() picks the MIME type from
+ * outputType. The $contentType constructor argument is not used. Created by
+ * MeowBase in web mode.
  * MeowBase::webRun() calls send() after the controller action. Uses PropertyCtrl
  * and ErrorCtrl.
  *
@@ -61,6 +63,15 @@ class Response {
     protected   bool    $sendOut = false;
 
     // Send Out Content //
+    /**
+     * Stores MeowBase, output type, and charset, then copies default HTML headers from config.
+     * Sets Content-Type from $outputType. The $contentType argument is accepted but not used.
+     *
+     * @param MeowBase $meow Framework hub used for config, logging, and events.
+     * @param string $outputType One of the TYPE_* constants; defaults to HTML.
+     * @param string|null $contentType Unused.
+     * @param string|null $charset Character set appended to Content-Type when filters run.
+     */
     public function __construct(MeowBase $meow, string $outputType = self::TYPE_HTML, ?string $contentType = null, ?string $charset = 'utf-8') {
         $this->denyWrite = array_merge($this->denyWrite, [ 'meow' ]);
         $this->meow = $meow;
@@ -75,6 +86,13 @@ class Response {
         $this->setContentType($outputType);
     }
 
+    /**
+     * Maps an output-type constant to a MIME type and stores it on $this->contentType.
+     * JSON types become application/json, HTML and redirect become text/html, file becomes
+     * application/octet-stream, and raw or unknown types store null.
+     *
+     * @param string $contentType Output type constant, not a raw MIME string.
+     */
     public function setContentType(string $contentType): void {
         $this->contentType = match ($contentType) {
             self::TYPE_JSON => 'application/json',
@@ -87,6 +105,12 @@ class Response {
         };
     }
 
+    /**
+     * Merges configured raw-response headers in front of the current header list.
+     * Does not set Content-Type. Always returns true.
+     *
+     * @return bool True after headers are prepared.
+     */
     protected function filterRaw(): bool {
         $extraHeader = $this->meow->config->data['MeowBase']['htmlHeaders'][self::TYPE_RAW] ?? [];
         if ($extraHeader && is_array($extraHeader)) {
@@ -95,6 +119,13 @@ class Response {
         return true;
     }
 
+    /**
+     * Prepares HTML headers: optional charset override, configured HTML extra headers, then Content-Type.
+     * Always returns true.
+     *
+     * @param string|null $charset When set, replaces the stored charset.
+     * @return bool True after headers are prepared.
+     */
     protected function filterHTML(?string $charset = null): bool {
         if ($charset) {
             $this->charset = $charset;
@@ -107,6 +138,14 @@ class Response {
         return true;
     }
 
+    /**
+     * Prepares JSON headers and, when $encode is true, replaces $content with json_encode($content).
+     * Always returns true.
+     *
+     * @param bool $encode True to JSON-encode the body.
+     * @param string|null $charset When set, replaces the stored charset.
+     * @return bool True after headers and optional encoding.
+     */
     protected function filterJSON(bool $encode = false, ?string $charset = null): bool {
         if ($charset) {
             $this->charset = $charset;
@@ -117,15 +156,25 @@ class Response {
         }
         $this->header['Content-Type'] = $this->contentType . (($this->charset) ? "; charset=".$this->charset : "");
         if ($encode) {
-            $this->content = json_encode($data ?? $this->content);
+            $this->content = json_encode($this->content);
         }    
         return true;
     }
 
+    /**
+     * Prepares file-download headers from $fileName, including MIME type, length, and optional attachment disposition.
+     * Paths that start with / are prefixed with .; other paths are prefixed with ./. When $readFromFile is false, the file must exist on disk.
+     * Missing name, missing file, or missing MIME type sets lastError, logs, may throw, and returns false.
+     * The $download argument is unused; forceDownload on the object controls attachment headers.
+     *
+     * @param bool $download Unused.
+     * @return bool True when file headers were prepared; false on error.
+     */
     protected function filterFile(bool $download = false): bool {
 
         $this->lastError = "";
-        if ($this->fileName) {
+        // A file response needs a path. An empty name stops before the disk check.
+        if (!$this->fileName) {
             $this->lastError = "Missing file name";
             $this->meow->log->sysLog(__METHOD__." - ".$this->lastError, SysLog::ERROR);
             $this->throwException($this->lastError, self::ERR_OUTPUT);
@@ -184,6 +233,12 @@ class Response {
         return true;
     }
 
+    /**
+     * Clears or starts the output buffer and replaces headers with a Location pointing at $content.
+     * Null content becomes an empty string. Always returns true.
+     *
+     * @return bool True after the redirect headers are set.
+     */
     protected function filterRedirect(): bool {
         // Force to enable output buffer //
         if (ob_get_level() > 0) {
@@ -197,6 +252,18 @@ class Response {
     }
 
     // Send Out Content //
+    /**
+     * Prepares headers and body for the current output type, writes them to the client, and marks the response as sent.
+     * Optional arguments merge extra headers, replace content, and set the status. Fires onResponseSendBegin,
+     * onResponseSendAfterPrepare, and onResponseSendEnd. Redirects omit the body. Unknown types or filter failure
+     * log, may throw, and return false. Successful send flushes the output buffer and returns true.
+     *
+     * @param array $header Extra headers merged onto the current list.
+     * @param mixed $content When not null, replaces the stored body.
+     * @param int $statusCode HTTP status; STATUS_NOT_DEFINED leaves the current code.
+     * @param string|null $statusCodeMessage Optional reason phrase used in a custom status line.
+     * @return bool True when the response was sent; false when preparation failed.
+     */
     public function send(array $header = [], mixed $content = null, int $statusCode = self::STATUS_NOT_DEFINED, ?string $statusCodeMessage = null) {
         $lastError = "";
 
@@ -268,7 +335,11 @@ class Response {
             }
         }
         if ($customStatus) {
-            header($this->meow->request->info['Protocol'] . " " . $this->statusCode . " " . $this->statusCodeMessage);
+            $protocol = 'HTTP/1.1';
+            if ($this->meow->request !== null) {
+                $protocol = (string) ($this->meow->request->info['Protocol'] ?? 'HTTP/1.1');
+            }
+            header($protocol . " " . $this->statusCode . " " . $this->statusCodeMessage);
         }
 
         // Skip send content for Redirect //

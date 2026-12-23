@@ -103,23 +103,37 @@ class MailBoxFactory {
         return $webklex;
     }
 
+    /**
+     * Constructs a MailBox from Config Mail/MailBox settings.
+     */
     public static function createFromConfig(Config $config): MailBox {
         return new MailBox(self::buildMailBoxConfig($config));
     }
 
+    /**
+     * Binds MailBox in $container so it is built from Config.
+     */
     public static function registerContainerBindings(Container $container): void {
         $container->bind(
             MailBox::class,
+            /**
+             * Resolves MailBox from the container Config.
+             */
             static fn (ContainerInterface $c): MailBox => self::createFromConfig($c->get(Config::class))
         );
     }
 
     /**
+     * Returns PHP-DI definitions that construct MailBox from Config.
+     *
      * @return array<string, mixed>
      */
     public static function getDefinitionsFromContainer(): array {
         return [
             MailBox::class => factory(
+                /**
+                 * Resolves MailBox from the container Config.
+                 */
                 function (ContainerInterface $c): MailBox {
                     return self::createFromConfig($c->get(Config::class));
                 }

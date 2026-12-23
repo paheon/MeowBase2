@@ -7,7 +7,7 @@
  * UserManager. Uses UserCtrlTrait for date transforms and CachedDB helpers.
  *
  * @author Vincent Leung <meow@paheon.com>
- * @version 2.0.0
+ * @version 1.0.0
  * @license MIT
  * @package Paheon\MeowBase2\UserCtrl
  */
@@ -57,6 +57,9 @@ class User {
     protected DataSource $users;
 
     /**
+     * Binds the User DataSource using UserCtrl config, local overrides, and the default schema.
+     * Attaches inbound date transforms for loginTime, logoutTime, and lastActive.
+     *
      * @param array<string, mixed> $localConfig overrides for UserCtrl.{configName}.user
      */
     public function __construct(MeowBase $meow, DataSource $dataSource, array $localConfig = [], string $configName = 'system') {
@@ -76,14 +79,25 @@ class User {
         $this->schema = $this->users->schema;
     }
 
+    /**
+     * Returns the storage column name for an application user field.
+     * Falls back to $default, or to $fieldName when $default is null.
+     */
     public function getUserField(string $fieldName, ?string $default = null): string {
         return $this->sourceField($this->users, $fieldName, $default ?? $fieldName);
     }
 
+    /**
+     * No-op. User records and caches are owned by UserManager, not this store.
+     */
     public function reset(): void {
         // Records are managed by UserManager.
     }
 
+    /**
+     * Loads one user by id. Negative ids fail immediately.
+     * $forceLoad bypasses CachedDB cache when available. $checkExists is unused. Returns null and may throw when the id is invalid or missing.
+     */
     public function getUserByID(int $userID, bool $forceLoad = false, bool $checkExists = false): ?array {
         $this->lastError = '';
 
@@ -102,6 +116,10 @@ class User {
         return $result;
     }
 
+    /**
+     * Selects users by a list of ids, or all users when the list is empty.
+     * Returns an empty array and may throw when no rows match. $forceLoad bypasses cache when available.
+     */
     public function getMultiUserByID(array $userID = [], bool $forceLoad = false): ?array {
         $this->lastError = '';
 
@@ -115,6 +133,10 @@ class User {
         return $rows;
     }
 
+    /**
+     * Loads one user by login name. An empty name fails immediately.
+     * Returns null and may throw when the name is empty or not found. $forceLoad bypasses cache when available.
+     */
     public function getUserByLoginName(string $loginName, bool $forceLoad = false): ?array {
         $this->lastError = '';
 
@@ -133,6 +155,10 @@ class User {
         return $result;
     }
 
+    /**
+     * Inserts a user using an already-hashed password. Rejects an empty or duplicate login name.
+     * Converts date fields to storage format. Returns the new user id, or a negative error code after possibly throwing.
+     */
     public function createUser(string $loginName, string $passwordHash, array $fieldList = []): int {
         $this->lastError = '';
 
@@ -171,6 +197,10 @@ class User {
         return $userID;
     }
 
+    /**
+     * Updates fields for an existing user. An empty field list is a no-op success.
+     * Requires $userID, reloads the user first, and converts date fields for storage. Returns false and may throw on failure.
+     */
     public function updateUser(array $fieldList, ?int $userID = null): bool {
         $this->lastError = '';
 
@@ -200,6 +230,10 @@ class User {
         return true;
     }
 
+    /**
+     * Deletes the user row for the given id after confirming the user exists.
+     * Requires $userID. Returns false and may throw when the id is missing or the delete affects no rows.
+     */
     public function delUser(?int $userID = null): bool {
         $this->lastError = '';
 
@@ -225,10 +259,18 @@ class User {
         return true;
     }
 
+    /**
+     * Writes an already-hashed password onto the user record via updateUser().
+     * Requires $userID. Returns false when the update fails.
+     */
     public function updatePassword(string $passwordHash, ?int $userID = null): bool {
         return $this->updateUser(['password' => $passwordHash], $userID);
     }
 
+    /**
+     * Records login or logout status for a user. Login sets status LOGIN, lastActive, and optional sessionID/loginTime.
+     * Logout sets status LOGOUT and logoutTime. Requires $userID. Returns false and may throw when the user is missing.
+     */
     public function updateUserStatus(
         bool $login,
         int $lastActiveTime,

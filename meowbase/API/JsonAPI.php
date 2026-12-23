@@ -85,6 +85,15 @@ class JsonAPI {
     protected   bool      $sslVerifyPeer;
     protected   bool      $sslVerifyHost;
 
+    /**
+     * Stores the logger and base URL, then applies timeout, retry, encoding, SSL, and API-key settings from $config.
+     * The API key, when present, is stored as a SHA-256 hash. Defaults: timeout 30s, maxRetry 10, follow redirects,
+     * SSL peer/host verification off, and x-api-key as the key header.
+     *
+     * @param Url $url Base URL helper for later request() calls.
+     * @param SysLog $log Logger used when cURL fails.
+     * @param array<string, mixed> $config Optional host, key, timeout, and transport settings.
+     */
     public function __construct(Url $url, SysLog $log, array $config = []) {
         $this->log = $log;
         $this->apiURL = $url;
@@ -106,12 +115,23 @@ class JsonAPI {
     }
 
     // Set API host //
+    /**
+     * Sets the API host and rebuilds the Url helper from that host string.
+     *
+     * @param string $apiHost Base host or URL used for later requests.
+     */
     public function setApiHost(string $apiHost): void {
         $this->apiHost = $apiHost;
         $this->apiURL = new Url($this->apiHost, true);
     }
 
     // Simple setter for API key operations (e.g. encryption, etc.)//
+    /**
+     * Stores the API key as a SHA-256 hash, or null to clear it.
+     * If the key header name is empty, resets it to x-api-key.
+     *
+     * @param string|null $apiKey Raw key to hash, or null to clear the stored key.
+     */
     public function setApiKey(?string $apiKey): void {
         if (!is_null($apiKey)) {
             $apiKey = hash('sha256', $apiKey);
@@ -123,18 +143,39 @@ class JsonAPI {
     }
 
     // Compare API key with user's API key //
+    /**
+     * Compares the stored SHA-256 hash with the raw value from the incoming request header.
+     * Returns false when the header is missing. The header value is not hashed before the comparison.
+     *
+     * @return bool True when a header key is present and equals the stored hash.
+     */
     public function compareApiKey(): bool {
         $apiKey = $this->getUserApiKey();
         return ($apiKey) ? $this->apiKey === $apiKey : false;
     }
 
     // Get user's API key from headers //
+    /**
+     * Reads the configured API-key header from getallheaders() and returns its value.
+     *
+     * @return string|null Header value, or null when the header is absent.
+     */
     public function getUserApiKey(): ?string {
         $headerList = getallheaders();
         return $headerList[$this->apiKeyHeader] ?? null;
     }
 
     // Convert header to array //
+    /**
+     * Splits a raw HTTP header block into lines, and optionally parses those lines into a map.
+     * When $decode is true, "Name: value" lines become keys, the status line becomes http-protocol /
+     * http-respond-code / http-respond-message, and other lines are kept under numeric indexes.
+     * When $decode is false, returns the exploded lines unchanged.
+     *
+     * @param string $header Raw header text, typically from a cURL response.
+     * @param bool $decode True to parse into an associative array.
+     * @return array Parsed map, or the raw line list when $decode is false.
+     */
     public static function headerToArray(string $header, bool $decode = true): array {
         $lines = explode("\n", $header);
         if ($decode) {
@@ -161,6 +202,14 @@ class JsonAPI {
     }
 
     // Send API Response //
+    /**
+     * Sends HTTP headers, echoes $data (JSON-encoding arrays), and by default ends the script with die(0).
+     * A string header is sent as-is; an array of header lines is sent one by one. Passing a falsy $header skips headers.
+     *
+     * @param string|array $data Body to echo; arrays are json_encode()'d.
+     * @param string|array $header Header line or list of header lines.
+     * @param bool $die True to terminate the request after echoing.
+     */
     public function response(string|array $data = [], string|array $header = 'Content-Type: application/json', bool $die = true): void {
         if ($header) {
             if (is_array($header)) {
@@ -178,6 +227,19 @@ class JsonAPI {
         if ($die) die(0);
     }
     // Get Page Content by URL //
+    /**
+     * Performs a cURL HTTP request against the configured API host and returns the raw header and body.
+     * GET and HEAD append query parameters to the URL; other methods send them as the POST body.
+     * Adds the stored API-key header when a key is set. On cURL failure, logs the error, records lastError,
+     * may throw via ErrorCtrl, and returns null.
+     *
+     * @param string $path Path appended to the base URL.
+     * @param string $method HTTP method.
+     * @param string|array $params Query or body fields.
+     * @param string|array $headers Extra request headers.
+     * @param bool $useRawParams True to send $params without http_build_query.
+     * @return array{header: string, body: string}|null Raw response parts, or null on cURL error.
+     */
     public function request(string $path = '', 
                             string $method = self::METHOD_GET, 
                             string|array $params = "", 

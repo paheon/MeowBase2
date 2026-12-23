@@ -51,7 +51,12 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
     /** @var list<string> */
     protected array $notifyBuffer = [];
 
-    /** @param array{listen?: string, timeoutSec?: float|int|string} $config */
+    /**
+     * Require a listen address, normalize it, and store the connect timeout
+     * (minimum 0.1 seconds). Throws when listen is missing.
+     *
+     * @param array{listen?: string, timeoutSec?: float|int|string} $config
+     */
     public function __construct(array $config) {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
@@ -65,6 +70,9 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         $this->timeoutSec = max(0.1, (float)($config['timeoutSec'] ?? 5.0));
     }
 
+    /**
+     * Drop any existing connection, reconnect, ping the broker, and mark ready.
+     */
     public function init(): bool {
         $this->disconnect();
         $this->ensureConnected();
@@ -74,6 +82,9 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         return true;
     }
 
+    /**
+     * Return true when a ping to the broker succeeds; false on RuntimeException.
+     */
     public function detect(): bool {
         try {
             $this->ping();
@@ -84,6 +95,10 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         }
     }
 
+    /**
+     * Send a sealed envelope to the broker on the given channel. Returns the
+     * broker message id, or the envelope id when the broker omits one.
+     */
     public function dispatch(QueueEnvelope $envelope, string $channel = self::CHANNEL_REQUEST): string {
         $result = $this->call([
             'op' => 'dispatch',
@@ -94,6 +109,10 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         return (string)($result['messageId'] ?? $envelope->id);
     }
 
+    /**
+     * Ask the broker for the next envelope on a channel. Decrypts payload data
+     * and fails the claimed message if decrypt or rebuild fails. Returns null when empty.
+     */
     public function receive(string $channel = self::CHANNEL_REQUEST, ?float $timeoutSec = null): ?QueueEnvelope {
         $result = $this->call([
             'op' => 'receive',
@@ -104,6 +123,10 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         return $this->envelopeFromResult($result, $channel);
     }
 
+    /**
+     * Ask the broker to claim a specific id or correlation id. Decrypts on success
+     * and fails the claimed message if rebuild fails. Returns null when not found.
+     */
     public function receiveById(string $id, string $channel = self::CHANNEL_RESPONSE, ?float $timeoutSec = null): ?QueueEnvelope {
         $result = $this->call([
             'op' => 'receiveById',
@@ -115,6 +138,9 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         return $this->envelopeFromResult($result, $channel);
     }
 
+    /**
+     * Tell the broker the envelope was processed successfully so it can be removed.
+     */
     public function ack(QueueEnvelope $envelope, string $channel = self::CHANNEL_REQUEST): void {
         $this->call([
             'op' => 'ack',
@@ -123,6 +149,10 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         ]);
     }
 
+    /**
+     * Tell the broker processing failed. Requeues when `$requeue` is true;
+     * otherwise the broker marks the job failed.
+     */
     public function nack(QueueEnvelope $envelope, bool $requeue = true, string $channel = self::CHANNEL_REQUEST): void {
         $this->call([
             'op' => 'nack',
@@ -132,6 +162,9 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         ]);
     }
 
+    /**
+     * Tell the broker to permanently fail the envelope with an optional reason.
+     */
     public function fail(QueueEnvelope $envelope, string $reason = '', string $channel = self::CHANNEL_REQUEST): void {
         $this->call([
             'op' => 'fail',
@@ -141,11 +174,17 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         ]);
     }
 
+    /**
+     * Return true when a live broker connection exists so waitForNotify can block.
+     */
     public function supportsNotify(): bool {
         return is_resource($this->connection);
     }
 
     /**
+     * Subscribe to response ids and wait up to `$timeoutSec` for a notify frame.
+     * Does not claim or ack the envelope. Returns a matching lookup id, or null.
+     *
      * @param list<string> $ids
      */
     public function waitForNotify(array $ids, float $timeoutSec): ?string {
@@ -188,6 +227,9 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
     }
 
     /**
+     * Send one JSON-line request, skipping notify frames, and return the matching
+     * result. Reconnects once on write failure. Throws on read, frame, or broker errors.
+     *
      * @param array<string, mixed> $request
      * @return array<string, mixed>
      */
@@ -261,6 +303,9 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         return [];
     }
 
+    /**
+     * Send a ping op and throw when the broker does not reply with pong true.
+     */
     protected function ping(): void {
         $result = $this->call(['op' => 'ping']);
         if (($result['pong'] ?? false) !== true) {
@@ -270,6 +315,9 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         }
     }
 
+    /**
+     * Open a blocking socket to the broker when none is connected. Throws on connect failure.
+     */
     protected function ensureConnected(): void {
         if (is_resource($this->connection)) {
             return;
@@ -294,6 +342,9 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         $this->connection = $connection;
     }
 
+    /**
+     * Close the broker socket if open and clear the ready flag.
+     */
     protected function disconnect(): void {
         if (is_resource($this->connection)) {
             @fclose($this->connection);
@@ -302,6 +353,9 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
         $this->ready = false;
     }
 
+    /**
+     * Read one line from the broker socket. Returns null when disconnected or fgets fails.
+     */
     protected function readLine(): ?string {
         if (!is_resource($this->connection)) {
             return null;
@@ -313,6 +367,8 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
     }
 
     /**
+     * Buffer a notify frame's lookupId, keeping at most 64 recent ids.
+     *
      * @param array<string, mixed> $frame
      */
     protected function ingestFrame(array $frame): void {
@@ -330,6 +386,8 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
     }
 
     /**
+     * Remove and return the first buffered notify id that is in `$ids`, or null.
+     *
      * @param list<string> $ids
      */
     protected function takeBufferedNotify(array $ids): ?string {
@@ -345,6 +403,10 @@ class SocketQueueTransport implements QueueTransportInterface, QueueResponseNoti
     }
 
     /**
+     * Decrypt and rebuild an envelope from a broker result. On failure, best-effort
+     * fails the already-claimed message, then rethrows. Returns null when the
+     * broker sent no envelope.
+     *
      * @param array<string, mixed> $result
      */
     private function envelopeFromResult(array $result, string $channel): ?QueueEnvelope {

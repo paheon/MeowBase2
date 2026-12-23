@@ -13,5 +13,11 @@
 namespace Paheon\MeowBase2\Router;
 
 interface MiddlewareInterface {
+    /**
+     * Runs this middleware and returns a ROUTE_EXP_* code or a success array.
+     *
+     * @param string $relUrl Remaining path from the parent hop.
+     * @return int|array Exception code or [controller => class-string, method => string, routeInfo => list].
+     */
     public function handle(string $relUrl = ''): int|array;
 }

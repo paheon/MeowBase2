@@ -49,6 +49,10 @@ class QueueDispatcher {
     /** @var array<int, string> handlerId => envelope lookup id, or '*' for catch-all */
     protected array $handlerIndex = [];
 
+    /**
+     * Bind the transport and clamp defaultRetry to zero or greater.
+     * The transport property is write-denied after construction.
+     */
     public function __construct(QueueTransportInterface $transport, int $defaultRetry = 0) {
         $this->denyWrite = array_merge($this->denyWrite, ['transport']);
         $this->exceptionClass = RuntimeException::class;
@@ -57,11 +61,19 @@ class QueueDispatcher {
         $this->defaultRetry = max(0, $defaultRetry);
     }
 
+    /**
+     * Set the retry count applied to new envelopes that omit a retry stamp.
+     * Negative values are stored as 0.
+     */
     public function setDefaultRetry(int $defaultRetry): void {
         $this->defaultRetry = max(0, $defaultRetry);
     }
 
     /**
+     * Enqueue a new request envelope. Fills retry, attempts, and expectResponse
+     * stamps when missing. Returns the envelope id, or empty string if the
+     * transport is not ready.
+     *
      * @param array<string, mixed> $data
      * @param array<string, mixed> $stamps
      */
@@ -84,6 +96,11 @@ class QueueDispatcher {
         return $this->transport->dispatch($envelope, QueueTransportInterface::CHANNEL_REQUEST);
     }
 
+    /**
+     * Enqueue an existing envelope on the request channel, filling retry,
+     * attempts, and expectResponse stamps when missing. Returns the transport
+     * message id, or empty string if the transport is not ready.
+     */
     public function dispatchEnvelope(QueueEnvelope $envelope): string {
         if (!$envelope->hasStamp('retry')) {
             $envelope = $envelope->withStamp('retry', $this->defaultRetry);
@@ -103,6 +120,9 @@ class QueueDispatcher {
     }
 
     /**
+     * Dispatch a request with expectResponse forced to false so workers skip the
+     * response channel. Returns the envelope id.
+     *
      * @param array<string, mixed> $data
      * @param array<string, mixed> $stamps
      */
@@ -112,6 +132,10 @@ class QueueDispatcher {
     }
 
     /**
+     * Dispatch a request with expectResponse true and block until the matching
+     * response arrives or `$timeoutSec` elapses. Returns the response envelope
+     * or null on timeout.
+     *
      * @param array<string, mixed> $data
      * @param array<string, mixed> $stamps
      */
@@ -127,6 +151,11 @@ class QueueDispatcher {
         return $this->waitForResponse($id, $timeoutSec);
     }
 
+    /**
+     * Register a callback for one response id. Replaces any existing handler for
+     * that id. Optional timeout invokes `$onTimeout` during tick(). Returns a
+     * handler id that offResponse() can cancel.
+     */
     public function onResponse(
         string $id,
         callable $handler,
@@ -156,6 +185,10 @@ class QueueDispatcher {
         return $handlerId;
     }
 
+    /**
+     * Register a catch-all callback invoked for every delivered response.
+     * Returns a handler id that offResponse() can cancel.
+     */
     public function onAnyResponse(callable $handler): int {
         $handlerId = $this->handlerSerial++;
         $this->anyResponses[$handlerId] = $handler;
@@ -164,10 +197,19 @@ class QueueDispatcher {
         return $handlerId;
     }
 
+    /**
+     * Remove a pending or catch-all handler by id. Returns false when the id is unknown.
+     */
     public function offResponse(int $handlerId): bool {
         return $this->dropHandler($handlerId, false);
     }
 
+    /**
+     * Expire timed-out handlers, then try to deliver pending responses.
+     * When nothing is ready and `$timeoutSec` is positive, waits on transport
+     * notify if supported, otherwise sleeps briefly and polls again.
+     * Returns how many handlers fired.
+     */
     public function tick(?float $timeoutSec = 0.0): int {
         $this->expirePending();
         $ids = array_keys($this->pendingResponses);
@@ -221,11 +263,19 @@ class QueueDispatcher {
         return $fired;
     }
 
+    /**
+     * Return true when the transport can push response-ready notifications.
+     */
     protected function canNotify(): bool {
         return $this->transport instanceof QueueResponseNotifierInterface
             && $this->transport->supportsNotify();
     }
 
+    /**
+     * Block until the response for `$id` is delivered or the timeout expires.
+     * Registers a temporary onResponse handler and ticks until capture or deadline.
+     * Returns the envelope, or null on timeout.
+     */
     public function waitForResponse(string $id, ?float $timeoutSec = 5.0): ?QueueEnvelope {
         $timeout = $timeoutSec ?? 5.0;
         $captured = null;
@@ -260,6 +310,9 @@ class QueueDispatcher {
         return $captured;
     }
 
+    /**
+     * Drop pending handlers whose timeout has passed and invoke their onTimeout callbacks.
+     */
     protected function expirePending(): void {
         $now = microtime(true);
         foreach ($this->pendingResponses as $id => $row) {
@@ -274,6 +327,10 @@ class QueueDispatcher {
         }
     }
 
+    /**
+     * Claim one response by id, ack it, run the matching handler and catch-all
+     * callbacks, then drop the handler. Returns false when no response is ready.
+     */
     protected function deliverOne(string $id): bool {
         if (!isset($this->pendingResponses[$id])) {
             return false;
@@ -294,6 +351,10 @@ class QueueDispatcher {
         return true;
     }
 
+    /**
+     * Unregister a handler. When `$runTimeout` is true, invokes the pending
+     * handler's onTimeout callback. Returns false when the handler id is unknown.
+     */
     protected function dropHandler(int $handlerId, bool $runTimeout): bool {
         if (!isset($this->handlerIndex[$handlerId])) {
             return false;
@@ -314,6 +375,10 @@ class QueueDispatcher {
         return true;
     }
 
+    /**
+     * Claim a response envelope by id from the response channel and ack it.
+     * Returns null when none is available within the timeout.
+     */
     public function receiveResponse(string $id, ?float $timeoutSec = null): ?QueueEnvelope {
         $channel = QueueTransportInterface::CHANNEL_RESPONSE;
         $envelope = $this->transport->receiveById($id, $channel, $timeoutSec);
@@ -325,6 +390,10 @@ class QueueDispatcher {
         return $envelope;
     }
 
+    /**
+     * Initialize the transport and confirm detect(). Throws RuntimeException when
+     * the transport is not usable.
+     */
     protected function ensureReady(): bool {
         $this->transport->init();
         if (!$this->transport->detect()) {

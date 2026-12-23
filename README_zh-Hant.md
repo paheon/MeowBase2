@@ -62,7 +62,7 @@ Composer 把 `Paheon\MeowBase2\` 對應到 `meowbase/`，把 `Paheon\MeowBase2\A
 │   ├── spool/
 │   └── tmp/
 ├── docs/user-guide/       使用指南（English 與正體中文）
-├── example/               範例腳本（`demo.php`、`sendmail.php`）
+├── example/               範例腳本（`web-page.php`、`web-app.php`、`api.php`、`cli-app.php`、`demo.php`）
 └── tests/                 PHPUnit 測試與 fixtures
 ```
 

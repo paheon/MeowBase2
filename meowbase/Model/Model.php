@@ -4,11 +4,11 @@
  *
  * A controller builds the DataSource instances (adapter + schema) and injects
  * them here. One DataSource, a list, or a name => DataSource map are all
- * accepted. find/update/delete take a where array (same shape as DataSource
- * and CachedDB). all/insert use one named source. merge() builds a partial
- * view: the callback chooses which fields to keep from the other sources.
- * The default source is $defaultSource when set, otherwise the first injected
- * source. run() fires onModelRunBegin / onModelRunEnd.
+ * accepted. An empty list throws ERR_MISSING_SOURCE. find/select/update/delete
+ * take a where array. insert writes one row. merge() calls the callback for
+ * each matching row and keeps the array it returns. The default source is
+ * $defaultSource when set, otherwise the first injected source. There is no
+ * run() method.
  *
  * @author Vincent Leung <meow@paheon.com>
  * @version 1.0.0
@@ -45,6 +45,10 @@ class Model {
     protected string $defaultSource = '';
 
     /**
+     * Stores the injected DataSource map and picks the default source name.
+     * A single DataSource is stored under the name "default". An empty list,
+     * a missing default name, or a non-DataSource entry throws.
+     *
      * @param DataSource|array<int|string, DataSource> $dataSource One source, a list, or a name => source map. Built by the controller.
      */
     public function __construct(MeowBase $meow, array|DataSource|null $dataSource = null, string $defaultSource = '') {
@@ -55,7 +59,7 @@ class Model {
         $this->sources = $this->normalizeSources($dataSource ?? []);
         if ($defaultSource) {
             if (!isset($this->sources[$defaultSource])) {
-                $this->lastError = 'Default DataSource "' . $this->defaultSource . '" was not injected';
+                $this->lastError = 'Default DataSource "' . $defaultSource . '" was not injected';
                 $this->throwException($this->lastError, self::ERR_DEFAULT_SOURCE);
             }
             $this->defaultSource = $defaultSource;
@@ -80,6 +84,10 @@ class Model {
     }
 
     /**
+     * Forwards to DataSource::get() on the named (or default) source and returns
+     * the first matching application-field row, or null when none match.
+     * Copies the DataSource lastError onto this model.
+     *
      * @param array<string, mixed> $where
      */
     public function find(array $where, ?string $source = null): ?array {
@@ -90,6 +98,9 @@ class Model {
     }
 
     /**
+     * Forwards to DataSource::select() on the named (or default) source and
+     * returns every matching application-field row. Copies lastError from the source.
+     *
      * @param array<string, mixed>|null $where
      * @return array<int, array<string, mixed>>
      */
@@ -101,6 +112,9 @@ class Model {
     }
 
     /**
+     * Forwards a single-row insert to DataSource::insert() on the named (or default)
+     * source. Returns true on success and copies lastError from the source.
+     *
      * @param array<string, mixed> $data
      */
     public function insert(array $data, ?string $source = null): bool {
@@ -111,6 +125,9 @@ class Model {
     }
 
     /**
+     * Forwards to DataSource::update() on the named (or default) source.
+     * Returns the number of rows changed and copies lastError from the source.
+     *
      * @param array<string, mixed> $where
      * @param array<string, mixed> $data
      */
@@ -122,6 +139,9 @@ class Model {
     }
 
     /**
+     * Forwards to DataSource::delete() on the named (or default) source.
+     * Returns the number of rows removed and copies lastError from the source.
+     *
      * @param array<string, mixed> $where
      */
     public function delete(array $where, ?string $source = null): int {
@@ -156,6 +176,10 @@ class Model {
     }
 
     /**
+     * Turns a DataSource, list, or name map into a name => DataSource array.
+     * Integer keys become numeric names. Empty names, duplicates, a missing
+     * source, or a non-DataSource value throw.
+     *
      * @param DataSource|array<int|string, mixed> $dataSource
      * @return array<string, DataSource>
      */
@@ -194,6 +218,10 @@ class Model {
         return $sources;
     }
 
+    /**
+     * Returns the default source name: $defaultSource when set, otherwise the
+     * first key in $sources (empty string when no sources were injected).
+     */
     protected function resolvedDefaultName(): string {
         if ($this->defaultSource !== '') {
             return $this->defaultSource;

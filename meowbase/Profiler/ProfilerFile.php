@@ -21,6 +21,10 @@ class ProfilerFile extends Profiler {
     protected   bool    $writeEnable = false;                        // Allow to write record to file
 
     // Constructor //
+    /**
+     * Sets record and report file paths, runs the parent constructor, then truncates the record file.
+     * Writes the initial timestamps to disk and clears in-memory records. Disables the profiler if the record file cannot be prepared.
+     */
     function __construct(string $recordFile, string $reportFile, bool $enable = false, bool $recSysTime = true) {
 
         // Set properties //
@@ -49,6 +53,10 @@ class ProfilerFile extends Profiler {
     }
 
     // Save time record to log file //
+    /**
+     * Appends one group:urlencoded-tag:time line to the record file.
+     * Returns false and disables further writes when writing is off or the append fails.
+     */
     protected function writeLog(string $group, string $tag, string|float $time) : bool {
         if (!$this->writeEnable) return false;
         $result = file_put_contents($this->recordFile, $group.":".urlencode($tag).":".$time."\n", FILE_APPEND);
@@ -60,6 +68,10 @@ class ProfilerFile extends Profiler {
     }    
 
     // Record timeRec //
+    /**
+     * Writes a timestamped tag to the record file when the profiler and file writes are enabled.
+     * A non-null $group also becomes the current group. Named-group tags are also written under GROUP_ALL.
+     */
     public function record(string $tag, ?string $group = null, ?float $forceTime = null) : void {
         // Check if record file is writable and profiler is enabled //
         if (!$this->writeEnable || !$this->enable) return;
@@ -79,6 +91,10 @@ class ProfilerFile extends Profiler {
     }    
 
     // Performance Report //
+    /**
+     * Writes Profiler End, rebuilds records from the record file, and returns the same style of report as Profiler.
+     * Also writes the report to reportFile. Returns an error string when the record or report file cannot be used.
+     */
     public function report(?bool $webLayout = null) : string {
 
         // Mark the end of the report //

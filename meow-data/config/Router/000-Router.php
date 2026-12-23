@@ -3,6 +3,8 @@
  * 000-Router.php - Router configuration (merged into Config::$data['Router'])
  *
  * RouteCache flags used by Router: cacheEnable and cacheExpire (seconds).
+ * They sit under the inner Router key. Router::__construct reads that inner key
+ * when the top-level array does not already set those flags.
  * When enabled, Router::route() may reuse a cached controller recipe for a hot URL
  * instead of walking the hop chain. Route definitions themselves are registered in
  * application code, not in this file.

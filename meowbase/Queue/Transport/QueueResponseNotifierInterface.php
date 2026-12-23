@@ -17,6 +17,9 @@ namespace Paheon\MeowBase2\Queue\Transport;
 
 interface QueueResponseNotifierInterface {
 
+    /**
+     * Return true when this transport can wait for a push notification instead of polling.
+     */
     public function supportsNotify(): bool;
 
     /**

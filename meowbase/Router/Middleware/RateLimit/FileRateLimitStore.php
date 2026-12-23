@@ -30,6 +30,14 @@ class FileRateLimitStore implements RateLimitStoreInterface {
     /** @var null|callable(): int */
     private mixed $now;
 
+    /**
+     * Chooses the counter directory from the argument, Router.ratelimit.filePath, MEOWBASE_DATA_PATH/tmp/rate-limit, or the system temp dir.
+     * Optional $now replaces time() for tests. Enables RuntimeException on failure.
+     *
+     * @param MeowBase $meow Framework hub used to read rate-limit config.
+     * @param string|null $directory Directory for per-key JSON counters.
+     * @param callable|null $now Clock returning a Unix timestamp.
+     */
     public function __construct(MeowBase $meow, ?string $directory = null, ?callable $now = null) {
         $this->exceptionClass = RuntimeException::class;
         $this->useException = true;
@@ -48,6 +56,15 @@ class FileRateLimitStore implements RateLimitStoreInterface {
         $this->now = $now;
     }
 
+    /**
+     * Increments the on-disk counter for $key under an exclusive flock and returns the new count.
+     * Creates the directory and a SHA-256-named JSON file as needed. Resets the window when start is older than $window seconds.
+     * Throws RuntimeException when the directory, file, or lock cannot be obtained.
+     *
+     * @param string $key Bucket identity.
+     * @param int $window Window length in seconds.
+     * @return int Hits in the current window, including this one.
+     */
     public function hit(string $key, int $window): int {
         if (!is_dir($this->directory) && !@mkdir($this->directory, 0777, true) && !is_dir($this->directory)) {
             $this->fail('Rate limit directory cannot be created.', self::ERR_DIRECTORY);
@@ -79,6 +96,12 @@ class FileRateLimitStore implements RateLimitStoreInterface {
         }
     }
 
+    /**
+     * Records lastError, throws through ErrorCtrl, then throws RuntimeException. Never returns.
+     *
+     * @param string $message Error text.
+     * @param int $code One of the ERR_* constants.
+     */
     private function fail(string $message, int $code): never {
         $this->lastError = $message;
         $this->throwException($message, $code);

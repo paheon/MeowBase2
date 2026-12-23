@@ -259,15 +259,23 @@ class QueueDsn {
         return 'memcached:?' . implode('&', $queryParts);
     }
 
+    /**
+     * Return true when the Redis host is a Unix socket path (starts with `/` or contains `.sock`).
+     */
     private static function isRedisSocketHost(string $host): bool {
         return str_starts_with($host, '/') || str_contains($host, '.sock');
     }
 
+    /**
+     * Return true when the Memcached host is a Unix socket path (starts with `/` or contains `.sock`).
+     */
     private static function isMemcachedSocketHost(string $host): bool {
         return str_starts_with($host, '/') || str_contains($host, '.sock');
     }
 
     /**
+     * Parse an options query string into key/value pairs. Empty input yields an empty array.
+     *
      * @return array<string, scalar>
      */
     private static function parseOptionsQuery(string $options): array {
@@ -282,6 +290,9 @@ class QueueDsn {
     }
 
     /**
+     * Append query parameters to a DSN, using `?` or `&` as needed. Returns the
+     * original DSN when the query array is empty.
+     *
      * @param array<string, scalar> $query
      */
     private static function appendQueryString(string $dsn, array $query): string {
@@ -292,6 +303,10 @@ class QueueDsn {
         return $dsn . (str_contains($dsn, '?') ? '&' : '?') . http_build_query($query);
     }
 
+    /**
+     * Build the URL auth prefix (`user:pass@`, `:pass@`, or `user@`) for a DSN.
+     * Returns an empty string when both user and password are empty.
+     */
     private static function buildAuthSegment(string $user, string $password): string {
         if ($user !== '' && $password !== '') {
             return rawurlencode($user) . ':' . rawurlencode($password) . '@';

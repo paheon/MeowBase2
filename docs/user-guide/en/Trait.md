@@ -191,7 +191,7 @@ echo $host->getElemByPath('options', 'ui/theme'); // dark
 | Method | Description |
 | :--- | :--- |
 | `registerEvent(string $event, callable $callback): int` | Registers a callback for a specific event name. Returns a unique handler ID. |
-| `triggerEvent(string $event, mixed $caller = null, array $args = []): array` | Triggers all callbacks registered for the event. Returns an array of their return values, keyed by `handlerID`. |
+| `triggerEvent(string $event, mixed $caller = null, array $args = []): ?array` | Triggers all callbacks registered for the event. Returns their values keyed by `handlerID`, or `null` when the event has no handlers. |
 | `unregisterEvent(string $event, int $handlerID = 0): bool` | Unregisters a specific handler ID from an event, or all handlers if ID is `0`. |
 
 ### `ErrorCtrl`
